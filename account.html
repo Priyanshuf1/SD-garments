@@ -294,7 +294,7 @@
 
   </main>
 
-  <script src="/assets/js/wishlist.js?v=20261106"></script>
+  <script src="/assets/js/wishlist.js?v=20261127"></script>
   <script src="/assets/js/auth.js?v=20261127"></script>
   <script>
     let currentUser = null;
@@ -454,6 +454,7 @@
           try {
             const userQuery = currentUser?.id ? `?userId=${encodeURIComponent(currentUser.id)}&email=${encodeURIComponent(currentUser.email || '')}` : (currentUser?.email ? `?email=${encodeURIComponent(currentUser.email)}` : '');
             const res = await fetch(`/api/auth/me${userQuery}`, {
+              credentials: 'same-origin',
               headers: token ? { 'Authorization': `Bearer ${token}` } : {}
             });
             const data = await res.json();
@@ -542,6 +543,7 @@
         try {
            const token = window.AuthEngine?.getToken?.() || localStorage.getItem('genrage_token');
            const res = await fetch(`/api/orders?${queryParams.toString()}`, {
+             credentials: 'same-origin',
              headers: token ? { 'Authorization': `Bearer ${token}` } : {}
            });
           if (res.ok) {
@@ -792,9 +794,10 @@
         } else {
           const res = await fetch('/api/auth/change-password', {
             method: 'POST',
+            credentials: 'same-origin',
             headers: {
               'Content-Type': 'application/json',
-              'Authorization': `Bearer ${localStorage.getItem('genrage_auth_token') || ''}`
+              ...(localStorage.getItem('genrage_token') ? { 'Authorization': `Bearer ${localStorage.getItem('genrage_token')}` } : {})
             },
             body: JSON.stringify({ currentPassword: currentPwd, newPassword: newPwd })
           });

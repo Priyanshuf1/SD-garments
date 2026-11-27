@@ -119,6 +119,7 @@
 
         const token = localStorage.getItem('genrage_token');
         const res = await fetch(`/api/cart?userId=${encodeURIComponent(identifier)}&email=${encodeURIComponent(user.email || '')}`, {
+          credentials: 'same-origin',
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
         if (res.ok) {
@@ -415,7 +416,15 @@
         if (!Array.isArray(cart)) cart = [];
       } catch (e) { cart = []; }
 
-      const existingIndex = cart.findIndex(item => (String(item.id) === String(p.id) || item.handle === p.handle) && item.size === this.selectedSize);
+      const variants = Array.isArray(p.variants) ? p.variants : [];
+      const matchedVariant = variants.find(v => String(v.title || '').trim().toLowerCase() === String(this.selectedSize || '').trim().toLowerCase()) || variants[0] || {};
+      const selectedVariantId = matchedVariant.id || null;
+
+      const existingIndex = cart.findIndex(item => (
+        selectedVariantId && item.variantId
+          ? String(item.variantId) === String(selectedVariantId)
+          : ((String(item.id) === String(p.id) || item.handle === p.handle) && item.size === this.selectedSize)
+      ));
 
       if (existingIndex > -1) {
         cart[existingIndex].quantity += this.quantity;
@@ -423,6 +432,7 @@
         cart.push({
           id: p.id || Date.now(),
           handle: p.handle || 'product',
+          variantId: selectedVariantId,
           title: p.title,
           size: this.selectedSize,
           price: price,
@@ -452,18 +462,25 @@
 
     syncWithServer(cart) {
       try {
+        const token = localStorage.getItem('genrage_token');
         const userRaw = localStorage.getItem('genrage_user');
-        if (!userRaw) return;
-        const user = JSON.parse(userRaw);
-        if (!user || (!user.id && !user.email)) return;
-        const identifier = user.id || user.email;
+        const user = userRaw ? JSON.parse(userRaw) : null;
+        if (!token && (!user || (!user.id && !user.email))) return;
+        const identifier = user?.id || user?.email || '';
+        const finalCart = cart || this.getCart();
+        if (user) {
+          user.cart = finalCart;
+          try { localStorage.setItem('genrage_user', JSON.stringify(user)); } catch (_) {}
+        }
         fetch('/api/cart/sync', {
           method: 'POST',
+          credentials: 'same-origin',
+          keepalive: true,
           headers: {
             'Content-Type': 'application/json',
-            ...(localStorage.getItem('genrage_token') ? { 'Authorization': `Bearer ${localStorage.getItem('genrage_token')}` } : {})
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
           },
-          body: JSON.stringify({ userId: identifier, email: user.email, cart: cart || this.getCart() })
+          body: JSON.stringify({ userId: identifier, email: user?.email || '', cart: finalCart })
         }).catch(() => {});
       } catch (e) {}
     },

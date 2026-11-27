@@ -1953,7 +1953,7 @@
 </footer>
 
   <!-- Scripts -->
-  <script src="/assets/js/wishlist.js?v=20261106"></script>
+  <script src="/assets/js/wishlist.js?v=20261127"></script>
   <script src="/assets/js/auth.js?v=20261127"></script>
 
   <!-- ============================================================== -->
@@ -3193,17 +3193,22 @@
         const prod = this.allProducts.find(p => String(p.id) === String(prodId));
         if (!prod) return;
 
-        const existing = this.cart.find(i => String(i.id) === String(prodId));
+        const firstVar = prod.variants?.[0] || {};
+        const defaultSize = firstVar.title || 'M';
+        const variantId = firstVar.id || null;
+        const existing = this.cart.find(i => (variantId && i.variantId ? String(i.variantId) === String(variantId) : (String(i.id) === String(prodId) && (i.size || 'M') === defaultSize)));
         if (existing) {
           existing.quantity = (existing.quantity || 1) + 1;
         } else {
           this.cart.push({
             id: prod.id,
+            handle: prod.handle || undefined,
+            variantId: variantId,
             title: prod.title,
-            price: prod.variants?.[0]?.price || prod.price || 1899,
+            price: firstVar.price || prod.price || 1899,
             image: prod.images?.[0]?.src || prod.image || '',
             quantity: 1,
-            size: 'M'
+            size: defaultSize
           });
         }
 
@@ -3248,13 +3253,34 @@
 
       saveCartToStorage() {
         try {
-          localStorage.setItem('genrage_cart', JSON.stringify(this.cart));
+          const serialized = JSON.stringify(this.cart);
+          localStorage.setItem('genrage_cart', serialized);
+          localStorage.setItem('genrage_cart_v1', serialized);
+          if (window.QuickBuyEngine && typeof window.QuickBuyEngine.syncWithServer === 'function') {
+            window.QuickBuyEngine.syncWithServer(this.cart);
+          } else {
+            const userRaw = localStorage.getItem('genrage_user');
+            const user = userRaw ? JSON.parse(userRaw) : null;
+            const token = localStorage.getItem('genrage_token');
+            if (token || (user && (user.id || user.email))) {
+              fetch('/api/cart/sync', {
+                method: 'POST',
+                credentials: 'same-origin',
+                keepalive: true,
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+                },
+                body: JSON.stringify({ cart: this.cart })
+              }).catch(() => {});
+            }
+          }
         } catch (e) {}
       },
 
       loadCartFromStorage() {
         try {
-          const raw = localStorage.getItem('genrage_cart');
+          const raw = localStorage.getItem('genrage_cart') || localStorage.getItem('genrage_cart_v1');
           if (raw) this.cart = JSON.parse(raw);
         } catch (e) {}
         this.updateCartUi();
@@ -3344,7 +3370,7 @@
       CollectionEngine.init();
     }
   </script>
-<script src="/assets/js/quick-buy.js"></script>
+<script src="/assets/js/quick-buy.js?v=20261127"></script>
 <script src="/assets/js/allyrich-loader.js"></script>
 <script src="/assets/js/chat-widget.js"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>

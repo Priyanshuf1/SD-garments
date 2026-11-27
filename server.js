@@ -304,11 +304,11 @@ async function reserveLocalInventory(items) {
   for (const item of items) {
     const product = products.find(p => String(p.id) === String(item.id) || p.handle === item.handle);
     const variant = product?.variants?.find(v => String(v.id) === String(item.variantId)) || product?.variants?.[0];
-    if (!variant || variant.available === false || Number(variant.inventory_quantity ?? 0) < item.quantity) {
+    if (!variant || variant.available === false || Number(variant.inventory_quantity ?? 100) < item.quantity) {
       for (const change of changed) change.variant.inventory_quantity += change.quantity;
       return false;
     }
-    variant.inventory_quantity = Number(variant.inventory_quantity ?? 0) - item.quantity;
+    variant.inventory_quantity = Number(variant.inventory_quantity ?? 100) - item.quantity;
     if (variant.inventory_quantity <= 0) variant.available = false;
     changed.push({ variant, quantity: item.quantity });
   }
@@ -358,8 +358,7 @@ async function reserveInventory(items) {
       return false;
     }
   } else {
-    reserveLocalInventory(items);
-    success = true;
+    success = await reserveLocalInventory(items);
   }
   if (success) {
     await redis.cacheDel('alleyrich:catalog:products:*');
@@ -377,7 +376,14 @@ async function releaseInventory(items) {
       }
     }
   } else {
-    releaseLocalInventory(items);
+    if (db && db.isConfigured && db.variants) {
+      for (const item of items || []) {
+        if (item.variantId) {
+          await db.variants.incrementStock(item.variantId, item.quantity).catch(() => {});
+        }
+      }
+    }
+    await releaseLocalInventory(items);
   }
   await redis.cacheDel('alleyrich:catalog:products:*');
 }
@@ -1078,10 +1084,13 @@ async function deleteOrderFromSupabase(orderId) {
   }
 }
 
-async function syncProductToSupabase(product) {
+async function syncProductToSupabase(product, { forceStock = false } = {}) {
   if (db && db.isConfigured) {
     try {
-      await db.products.upsert(product);
+      const savedProd = await db.products.upsert(product);
+      if (db.variants && typeof db.variants.syncFromProduct === 'function') {
+        await db.variants.syncFromProduct({ ...product, id: savedProd?.id || product.id }, null, { forceStock });
+      }
     } catch (e) {
       console.warn('AWS RDS product upsert warning:', e.message);
     }
@@ -1639,13 +1648,14 @@ async function handleTrackOrder(req, res, parsedUrl) {
 
 // 24/7 AI Streetwear Support Concierge Handler
 async function handleAiChat(req, res) {
-  const chatLimit = security.checkRateLimit(`ai_chat:${security.getClientIp(req)}`, 30, 60);
+  const clientIp = security.getClientIp(req);
+  const chatLimit = security.checkRateLimit(`ai_chat:${clientIp}`, 30, 60);
   if (!chatLimit.allowed) return sendJson(res, 429, { success: false, reply: 'Please slow down and try again shortly.' }, { 'Retry-After': String(chatLimit.resetAfterSeconds) });
   const payload = await parseBody(req);
-    const turnstileCheck = await security.verifyTurnstileToken(payload.turnstileToken || req.headers['cf-turnstile-response'], clientIp);
-    if (!turnstileCheck.success) {
-      return sendJson(res, 400, { success: false, message: turnstileCheck.message });
-    }
+  const turnstileCheck = await security.verifyTurnstileToken(payload.turnstileToken || req.headers['cf-turnstile-response'], clientIp);
+  if (!turnstileCheck.success) {
+    return sendJson(res, 400, { success: false, message: turnstileCheck.message });
+  }
   const userMsg = (payload.message || '').trim();
   const customerIdentity = await getAuthenticatedIdentity(req);
   const canAccessOrderData = Boolean(customerIdentity || security.isAdminAuthorized(req));
@@ -2035,7 +2045,7 @@ async function handleCreateProduct(req, res) {
     images: productImages
   };
 
-  const supaId = await syncProductToSupabase(newProduct);
+  const supaId = await syncProductToSupabase(newProduct, { forceStock: true });
   if (supaId) {
     newProduct.id = supaId;
   }
@@ -2142,7 +2152,7 @@ async function handleUpdateProduct(req, res, id) {
   products[index] = current;
   memoryProducts = products;
   writeJsonFile('products.json', { products });
-  await syncProductToSupabase(current);
+  await syncProductToSupabase(current, { forceStock: true });
   memoryProductsLastFetch = Date.now();
   await redis.cacheDel('alleyrich:catalog:products:*');
 
@@ -2388,7 +2398,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
     }
 
     // Check available inventory
-    const inStock = (variant?.available !== false) && Number(variant?.inventory_quantity ?? 1) >= qty;
+    const inStock = (variant?.available !== false) && Number(variant?.inventory_quantity ?? 100) >= qty;
     if (!inStock) {
       throw { statusCode: 409, message: `${prod.title} is out of stock.` };
     }
@@ -2413,6 +2423,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
 
   // Authoritative Coupon Rule Engine
   let discountPaise = 0;
+  let shippingFreeByCoupon = false;
   let appliedCoupon = null;
   const couponCode = cleanText(cartData.couponCode || cartData.discountCode || cartData.coupon || '', 50).toUpperCase();
 
@@ -2461,14 +2472,17 @@ async function calculateAuthoritativeCart(cartData, client = null) {
       }
 
       if (rule.is_active !== false && !isExpired && !isGlobalLimitReached && !perUserLimitReached && subtotalPaise >= minPaise) {
-        if (rule.type === 'fixed') {
+        if (rule.type === 'shipping') {
+          shippingFreeByCoupon = true;
+          discountPaise = 0;
+        } else if (rule.type === 'fixed') {
           discountPaise = Math.round(Number(rule.value || 0) * 100);
         } else {
           discountPaise = Math.round((subtotalPaise * Number(rule.value || 0)) / 100);
         }
 
         const maxDiscPaise = Number(rule.max_discount_paise || 0);
-        if (maxDiscPaise > 0) {
+        if (maxDiscPaise > 0 && rule.type !== 'shipping') {
           discountPaise = Math.min(discountPaise, maxDiscPaise);
         }
         discountPaise = Math.max(0, Math.min(subtotalPaise, discountPaise));
@@ -2476,6 +2490,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
           code: rule.code,
           type: rule.type,
           value: rule.value,
+          freeShipping: shippingFreeByCoupon,
           discount_paise: discountPaise,
           discount: discountPaise / 100
         };
@@ -2484,7 +2499,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
   }
 
   // Authoritative Shipping & Fees in integer paise
-  const shippingPaise = subtotalPaise >= FREE_SHIPPING_THRESHOLD_PAISE ? 0 : DEFAULT_SHIPPING_FEE_PAISE;
+  const shippingPaise = (shippingFreeByCoupon || subtotalPaise >= FREE_SHIPPING_THRESHOLD_PAISE) ? 0 : DEFAULT_SHIPPING_FEE_PAISE;
   const isCod = !String(cartData.paymentMethod || '').toLowerCase().includes('cashfree') &&
                 !String(cartData.paymentMethod || '').toLowerCase().includes('razorpay');
   const codFeePaise = (isCod && COD_FEE_PAISE > 0) ? COD_FEE_PAISE : 0;
@@ -2688,6 +2703,7 @@ async function handleCreateOrder(req, res, isCheckout = false) {
   }
 
   let paymentSessionId = null;
+  let dbTxSucceeded = false;
 
   // DB Transaction for Atomic Stock Decrement & Coupon Ledger
   if (db && db.isConfigured && typeof db.runInTransaction === 'function') {
@@ -2715,6 +2731,7 @@ async function handleCreateOrder(req, res, isCheckout = false) {
         // Insert order inside transaction
         await db.orders.create(newOrder, client);
       });
+      dbTxSucceeded = true;
     } catch (txErr) {
       if (txErr && txErr.statusCode === 409) {
         return sendJson(res, 409, { success: false, message: txErr.message });
@@ -2771,10 +2788,16 @@ async function handleCreateOrder(req, res, isCheckout = false) {
       gatewayOrder = await createCashfreeOrder(req, newOrder);
     } catch (error) {
       await releaseInventory(cart.items);
+      if (dbTxSucceeded && db && db.isConfigured && db.orders) {
+        await db.orders.updateStatus(orderId, { status: 'cancelled', payment_status: 'Failed', fulfillment_status: 'Cancelled' }).catch(() => {});
+      }
       return sendJson(res, error.statusCode || 502, { success: false, message: 'Unable to initialise the payment gateway. Please try again.' });
     }
     if (!gatewayOrder.configured) {
       await releaseInventory(cart.items);
+      if (dbTxSucceeded && db && db.isConfigured && db.orders) {
+        await db.orders.updateStatus(orderId, { status: 'cancelled', payment_status: 'Failed', fulfillment_status: 'Cancelled' }).catch(() => {});
+      }
       return sendJson(res, 503, { success: false, message: 'Online payments are temporarily unavailable. Please choose COD.' });
     }
     newOrder.cashfreeOrderId = gatewayOrder.cashfreeOrderId;
@@ -2809,7 +2832,7 @@ async function handleCreateOrder(req, res, isCheckout = false) {
         if (payload.customer?.state) cust.state = payload.customer.state;
         if (payload.customer?.pincode) cust.pincode = payload.customer.pincode;
         if (payload.customer?.country) cust.country = payload.customer.country;
-        cust.totalOrders = (cust.totalOrders || 0) + 1;
+        cust.ordersCount = (Number(cust.ordersCount ?? cust.totalOrders) || 0) + 1;
         cust.totalSpent = (cust.totalSpent || 0) + newOrder.total;
       } else {
         newCust = {
@@ -3714,7 +3737,12 @@ async function handleDeleteOrder(req, res, id) {
 async function appHandler(req, res) {
   try {
     const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-    let pathname = decodeURIComponent(parsedUrl.pathname);
+    let pathname = '/';
+    try {
+      pathname = decodeURIComponent(parsedUrl.pathname);
+    } catch (_) {
+      return sendJson(res, 400, { success: false, message: 'Malformed URL encoding.' });
+    }
     applyCors(req, res);
 
   // Handle Shopify dummy telemetry, web-pixels & monorail to keep console clean
@@ -3802,15 +3830,17 @@ async function appHandler(req, res) {
 
   // Never expose server-side modules, migration scripts, dependency trees or
   // database schema files through the static-file fallback.
-  const privateStaticPrefixes = ['/lib/', '/scripts/', '/supabase/', '/node_modules/', '/.git/'];
+  const privateStaticPrefixes = ['/lib/', '/scripts/', '/supabase/', '/node_modules/', '/.git/', '/migrations/', '/tests/', '/artifacts/', '/tmp/'];
   if (privateStaticPrefixes.some(prefix => normalizedPath.toLowerCase().startsWith(prefix))) {
     return sendJson(res, 404, { success: false, message: 'Not found' });
   }
 
-  // 2. Block direct root server source files (.js, .json, .lock, .md, .yml)
+  // 2. Block direct root server source files (.js, .json, .lock, .md, .yml, .sql, Dockerfile, etc.)
   const isDirectRootFile = normalizedPath.lastIndexOf('/') === 0;
-  const blockedRootExtensions = ['.js', '.json', '.lock', '.yml', '.yaml', '.md', '.sh', '.bat', '.ps1'];
-  if (isDirectRootFile && blockedRootExtensions.includes(path.extname(normalizedPath).toLowerCase())) {
+  const blockedRootExtensions = ['.js', '.json', '.lock', '.yml', '.yaml', '.md', '.sh', '.bat', '.ps1', '.sql', '.env'];
+  const blockedRootBasenames = ['dockerfile', '.dockerignore', '.gitignore', 'caddyfile'];
+  const rootBase = path.basename(normalizedPath).toLowerCase();
+  if (isDirectRootFile && (blockedRootBasenames.includes(rootBase) || blockedRootExtensions.includes(path.extname(normalizedPath).toLowerCase()))) {
     if (normalizedPath !== '/cart.js') {
       return sendJson(res, 403, { success: false, message: 'Forbidden: Direct access to server source files is prohibited.' });
     }
@@ -3861,9 +3891,22 @@ async function appHandler(req, res) {
         supabaseStatus = 'error: ' + e.message;
       }
     }
+    let postgresStatus = 'disconnected';
+    if (db && db.isConfigured && db.pool) {
+      try {
+        await Promise.race([
+          db.query('SELECT 1 AS ok;'),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000))
+        ]);
+        postgresStatus = 'connected';
+      } catch (e) {
+        postgresStatus = 'error: ' + e.message;
+      }
+    }
     return sendJson(res, 200, {
       status: 'ok',
       service: 'SD-garments',
+      postgres: postgresStatus,
       supabase: supabaseStatus,
       redis: redis.isRedisAvailable() ? 'connected' : 'fallback',
       uptimeSeconds: Math.floor(process.uptime()),
@@ -3872,14 +3915,12 @@ async function appHandler(req, res) {
   }
 
   // -------------------------------------------------------------
-  // Admin Portal Page Route
-  // -------------------------------------------------------------
-  // -------------------------------------------------------------
   // Admin Portal Page Route (/admin, /admin/*, /allyrich-hq, /admin-panel, etc.)
   // -------------------------------------------------------------
-  if ((pathname.startsWith('/admin') && !pathname.startsWith('/api/admin')) ||
-      (pathname.startsWith('/allyrich-hq') && !pathname.startsWith('/api/allyrich-hq')) ||
-      pathname === '/admin.html' || pathname === '/admin-panel' || pathname === '/admin-login' || pathname === '/admin-portal') {
+  const normAdminPath = normalizedPath.toLowerCase();
+  if ((normAdminPath.startsWith('/admin') && !normAdminPath.startsWith('/api/admin')) ||
+      (normAdminPath.startsWith('/allyrich-hq') && !normAdminPath.startsWith('/api/allyrich-hq')) ||
+      normAdminPath === '/admin.html' || normAdminPath === '/admin-panel' || normAdminPath === '/admin-login' || normAdminPath === '/admin-portal') {
     const clientIp = security.getClientIp(req);
     if (!security.isAdminIpAllowed(clientIp)) {
       return sendJson(res, 403, { success: false, message: 'Access denied: IP address not authorized in administrator allowlist.' });
@@ -4299,9 +4340,24 @@ async function appHandler(req, res) {
       const products = await getAllProducts();
       const cData = readJsonFile('collections.json', { collections: [] });
       const orders = await getAllOrders();
-      const discounts = readJsonFile('discounts.json', []);
-      const customers = readJsonFile('customers.json', []);
+      let discounts = readJsonFile('discounts.json', []);
+      let customers = readJsonFile('customers.json', []);
       const reviews = readJsonFile('reviews.json', []);
+
+      if (db && db.isConfigured) {
+        try {
+          const rdsCusts = await db.customers.getAll();
+          if (Array.isArray(rdsCusts) && rdsCusts.length > 0) customers = rdsCusts;
+        } catch (_) {}
+        try {
+          if (db.coupons) {
+            const rdsCoupons = await db.coupons.getAll();
+            if (Array.isArray(rdsCoupons) && rdsCoupons.length > 0) {
+              discounts = rdsCoupons.map(c => ({ ...c, isActive: c.is_active !== false }));
+            }
+          }
+        } catch (_) {}
+      }
 
       const collections = cData.collections || [];
 
@@ -4469,6 +4525,32 @@ async function appHandler(req, res) {
       let discounts = readJsonFile('discounts.json', []);
 
       if (req.method === 'GET' && apiRoute === 'discounts') {
+        if (db && db.isConfigured && db.coupons) {
+          try {
+            const rdsCoupons = await db.coupons.getAll();
+            if (Array.isArray(rdsCoupons) && rdsCoupons.length > 0) {
+              const jsonByCode = new Map(discounts.map(d => [String(d.code || '').toUpperCase(), d]));
+              discounts = rdsCoupons.map(c => {
+                const match = jsonByCode.get(String(c.code || '').toUpperCase()) || {};
+                return {
+                  id: match.id || `dsc_${String(c.code).toLowerCase()}`,
+                  code: c.code,
+                  type: c.type || match.type || 'percentage',
+                  value: Number(c.value ?? match.value ?? 0),
+                  minOrderValue: c.min_order_paise !== undefined ? Number(c.min_order_paise) / 100 : Number(match.minOrderValue || 0),
+                  maxDiscount: c.max_discount_paise !== undefined ? Number(c.max_discount_paise) / 100 : Number(match.maxDiscount || 0),
+                  usageCount: Number(c.usage_count ?? match.usageCount ?? 0),
+                  usageLimit: c.global_usage_limit ?? match.usageLimit ?? null,
+                  perUserLimit: Number(c.per_user_limit ?? match.perUserLimit ?? 1),
+                  isActive: c.is_active !== false,
+                  expiresAt: c.expires_at || match.expiresAt || null,
+                  description: match.description || `${c.value}${c.type === 'fixed' ? ' off' : '% off'}`,
+                  createdAt: c.created_at || match.createdAt
+                };
+              });
+            }
+          } catch (_) {}
+        }
         return sendJson(res, 200, { success: true, discounts });
       }
 
@@ -4479,36 +4561,51 @@ async function appHandler(req, res) {
           code: (payload.code || 'SALE10').toUpperCase(),
           type: payload.type || 'percentage',
           value: Number(payload.value) || 10,
-          minOrderValue: Number(payload.minOrderValue) || 999,
-          maxDiscount: Number(payload.maxDiscount) || 500,
+          minOrderValue: payload.minOrderValue !== undefined ? Number(payload.minOrderValue) : 999,
+          maxDiscount: payload.maxDiscount !== undefined ? Number(payload.maxDiscount) : 500,
           usageCount: 0,
           usageLimit: payload.usageLimit ? Number(payload.usageLimit) : null,
+          perUserLimit: payload.perUserLimit ? Number(payload.perUserLimit) : 1,
           isActive: payload.isActive !== false,
+          expiresAt: payload.expiresAt || null,
           description: payload.description || 'Special promo discount',
           createdAt: new Date().toISOString()
         };
         discounts.unshift(newDiscount);
         writeJsonFile('discounts.json', discounts);
+        if (db && db.isConfigured && db.coupons) {
+          await db.coupons.upsert(newDiscount).catch(() => {});
+        }
         return sendJson(res, 201, { success: true, discount: newDiscount });
       }
 
       if (req.method === 'PUT') {
         const id = apiRoute.replace('discounts/', '');
         const payload = await parseBody(req);
-        const discount = discounts.find(d => String(d.id) === String(id));
+        const discount = discounts.find(d => String(d.id) === String(id) || String(d.code || '').toUpperCase() === id.toUpperCase());
         if (!discount) return sendJson(res, 404, { success: false, message: 'Discount not found' });
 
         if (payload.isActive !== undefined) discount.isActive = Boolean(payload.isActive);
         if (payload.value !== undefined) discount.value = Number(payload.value);
+        if (payload.minOrderValue !== undefined) discount.minOrderValue = Number(payload.minOrderValue);
+        if (payload.maxDiscount !== undefined) discount.maxDiscount = Number(payload.maxDiscount);
+        if (payload.expiresAt !== undefined) discount.expiresAt = payload.expiresAt || null;
         if (payload.code) discount.code = payload.code.toUpperCase();
         writeJsonFile('discounts.json', discounts);
+        if (db && db.isConfigured && db.coupons) {
+          await db.coupons.upsert(discount).catch(() => {});
+        }
         return sendJson(res, 200, { success: true, discount });
       }
 
       if (req.method === 'DELETE') {
         const id = apiRoute.replace('discounts/', '');
-        const filtered = discounts.filter(d => String(d.id) !== String(id));
+        const target = discounts.find(d => String(d.id) === String(id) || String(d.code || '').toUpperCase() === id.toUpperCase());
+        const filtered = discounts.filter(d => String(d.id) !== String(id) && String(d.code || '').toUpperCase() !== id.toUpperCase());
         writeJsonFile('discounts.json', filtered);
+        if (db && db.isConfigured && db.coupons) {
+          await db.coupons.delete(target ? target.code : id.replace(/^dsc_/i, '')).catch(() => {});
+        }
         return sendJson(res, 200, { success: true, message: 'Discount deleted' });
       }
     }
@@ -4532,19 +4629,34 @@ async function appHandler(req, res) {
     // 7. Customers API
     if (apiRoute.startsWith('customers')) {
       let customers = readJsonFile('customers.json', []);
+      if (db && db.isConfigured && db.customers) {
+        try {
+          const rdsCusts = await db.customers.getAll();
+          if (Array.isArray(rdsCusts) && rdsCusts.length > 0) {
+            const byEmail = new Map();
+            customers.forEach(c => { if (c.email) byEmail.set(c.email.toLowerCase(), c); });
+            rdsCusts.forEach(rc => {
+              if (!rc.email) return;
+              const existing = byEmail.get(rc.email.toLowerCase()) || {};
+              byEmail.set(rc.email.toLowerCase(), { ...existing, ...rc });
+            });
+            customers = Array.from(byEmail.values());
+          }
+        } catch (_) {}
+      }
 
       if (req.method === 'GET' && apiRoute === 'customers') {
         const query = parsedUrl.searchParams.get('search')?.toLowerCase();
         let filtered = customers;
         if (query) {
           filtered = filtered.filter(c =>
-            c.name.toLowerCase().includes(query) ||
-            c.email.toLowerCase().includes(query) ||
-            c.phone.toLowerCase().includes(query) ||
-            c.city.toLowerCase().includes(query)
+            String(c.name || '').toLowerCase().includes(query) ||
+            String(c.email || '').toLowerCase().includes(query) ||
+            String(c.phone || '').toLowerCase().includes(query) ||
+            String(c.city || '').toLowerCase().includes(query)
           );
         }
-        return sendJson(res, 200, { success: true, count: filtered.length, customers: filtered });
+        return sendJson(res, 200, { success: true, count: filtered.length, customers: filtered.map(c => { const s = { ...c }; delete s.password; delete s.passwordHash; delete s.password_hash; return s; }) });
       }
 
       if (req.method === 'POST' && apiRoute === 'customers') {
@@ -4552,7 +4664,7 @@ async function appHandler(req, res) {
         const newCustomer = {
           id: `CUST-${Date.now().toString().slice(-4)}`,
           name: payload.name || 'New Customer',
-          email: payload.email || 'customer@example.com',
+          email: (payload.email || 'customer@example.com').toLowerCase().trim(),
           phone: payload.phone || '+91 99999 99999',
           city: payload.city || 'Mumbai',
           state: payload.state || 'Maharashtra',
@@ -4560,17 +4672,23 @@ async function appHandler(req, res) {
           totalSpent: Number(payload.totalSpent) || 1599,
           lastOrderDate: new Date().toISOString(),
           tags: Array.isArray(payload.tags) ? payload.tags : (payload.tags ? payload.tags.split(',').map(s => s.trim()) : ['Verified']),
-          status: payload.status || 'Active'
+          status: payload.status || 'Active',
+          wishlist: Array.isArray(payload.wishlist) ? payload.wishlist : [],
+          cart: Array.isArray(payload.cart) ? payload.cart : []
         };
         customers.unshift(newCustomer);
         writeJsonFile('customers.json', customers);
+        if (db && db.isConfigured && db.customers) {
+          await db.customers.upsert(newCustomer).catch(() => {});
+        }
         return sendJson(res, 201, { success: true, customer: newCustomer });
       }
 
       if (req.method === 'PUT') {
         const id = apiRoute.replace('customers/', '');
         const payload = await parseBody(req);
-        const customer = customers.find(c => String(c.id) === String(id));
+        let jsonCustomers = readJsonFile('customers.json', []);
+        let customer = jsonCustomers.find(c => String(c.id) === String(id)) || customers.find(c => String(c.id) === String(id));
         if (!customer) return sendJson(res, 404, { success: false, message: 'Customer not found' });
 
         if (payload.name) customer.name = payload.name;
@@ -4584,14 +4702,25 @@ async function appHandler(req, res) {
         if (payload.address !== undefined) customer.address = payload.address;
         if (payload.pincode !== undefined) customer.pincode = payload.pincode;
 
-        writeJsonFile('customers.json', customers);
+        const idx = jsonCustomers.findIndex(c => String(c.id) === String(customer.id));
+        if (idx >= 0) jsonCustomers[idx] = customer; else jsonCustomers.unshift(customer);
+        writeJsonFile('customers.json', jsonCustomers);
+        if (db && db.isConfigured && db.customers) {
+          await db.customers.upsert(customer).catch(() => {});
+          if (payload.wishlist !== undefined && customer.email) {
+            await db.customers.updateWishlist(customer.email, customer.wishlist).catch(() => {});
+          }
+        }
         return sendJson(res, 200, { success: true, customer });
       }
 
       if (req.method === 'DELETE') {
         const id = apiRoute.replace('customers/', '');
-        const filtered = customers.filter(c => String(c.id) !== String(id));
+        const filtered = readJsonFile('customers.json', []).filter(c => String(c.id) !== String(id));
         writeJsonFile('customers.json', filtered);
+        if (db && db.isConfigured) {
+          await db.query('DELETE FROM customers WHERE id = $1 OR LOWER(email) = LOWER($1);', [String(id)]).catch(() => {});
+        }
         return sendJson(res, 200, { success: true, message: 'Customer deleted' });
       }
     }
@@ -4887,13 +5016,18 @@ async function appHandler(req, res) {
 
       if (req.method === 'DELETE') {
         const subId = apiRoute.replace('subscribers/', '').replace('subscribers', '').trim();
+        if (db && db.isConfigured && db.subscribers && typeof db.subscribers.delete === 'function') {
+          try {
+            await db.subscribers.delete(subId);
+          } catch (e) {}
+        }
         if (supabase.isConfigured && supabase.subscribers) {
           try {
             await supabase.subscribers.delete(subId);
           } catch (e) {}
         }
         let subscribers = readJsonFile('subscribers.json', []);
-        subscribers = subscribers.filter(s => String(s.id) !== String(subId) && s.email !== subId);
+        subscribers = subscribers.filter(s => String(s.id) !== String(subId) && String(s.email || '').toLowerCase() !== subId.toLowerCase());
         writeJsonFile('subscribers.json', subscribers);
         return sendJson(res, 200, { success: true, message: 'Subscriber removed' });
       }
@@ -5343,7 +5477,7 @@ async function appHandler(req, res) {
             if (rdsProfile.state) authedUser.state = rdsProfile.state;
             if (rdsProfile.pincode) authedUser.pincode = rdsProfile.pincode;
             if (rdsProfile.country) authedUser.country = rdsProfile.country;
-            if (Array.isArray(rdsProfile.wishlist)) authedUser.wishlist = Array.from(new Set([...(authedUser.wishlist || []), ...rdsProfile.wishlist]));
+            if (Array.isArray(rdsProfile.wishlist)) authedUser.wishlist = rdsProfile.wishlist;
             if (Array.isArray(rdsProfile.cart)) authedUser.cart = rdsProfile.cart;
           }
         } catch (e) {}
@@ -5617,10 +5751,10 @@ async function appHandler(req, res) {
               if (rdsProfile.state) localCust.state = rdsProfile.state;
               if (rdsProfile.pincode) localCust.pincode = rdsProfile.pincode;
               if (rdsProfile.country) localCust.country = rdsProfile.country;
-              if (Array.isArray(rdsProfile.wishlist) && rdsProfile.wishlist.length > 0) {
-                localCust.wishlist = Array.from(new Set([...(localCust.wishlist || []), ...rdsProfile.wishlist]));
+              if (Array.isArray(rdsProfile.wishlist)) {
+                localCust.wishlist = rdsProfile.wishlist;
               }
-              if (Array.isArray(rdsProfile.cart) && rdsProfile.cart.length > 0) {
+              if (Array.isArray(rdsProfile.cart)) {
                 localCust.cart = rdsProfile.cart;
               }
             }
@@ -5629,8 +5763,9 @@ async function appHandler(req, res) {
 
         // Hydrate cart from Redis distributed cache if available
         try {
-          const redisCart = await redis.getUserCart(email) || await redis.getUserCart(localCust.id);
-          if (Array.isArray(redisCart) && redisCart.length > 0) {
+          let redisCart = await redis.getUserCart(email);
+          if (redisCart === null) redisCart = await redis.getUserCart(localCust.id);
+          if (redisCart !== null && Array.isArray(redisCart)) {
             localCust.cart = redisCart;
           }
         } catch (e) {}
@@ -6047,10 +6182,10 @@ async function appHandler(req, res) {
             if (rdsProfile.state) customer.state = rdsProfile.state;
             if (rdsProfile.pincode) customer.pincode = rdsProfile.pincode;
             if (rdsProfile.country) customer.country = rdsProfile.country;
-            if (Array.isArray(rdsProfile.wishlist) && rdsProfile.wishlist.length > 0) {
-              customer.wishlist = Array.from(new Set([...(customer.wishlist || []), ...rdsProfile.wishlist]));
+            if (Array.isArray(rdsProfile.wishlist)) {
+              customer.wishlist = rdsProfile.wishlist;
             }
-            if (Array.isArray(rdsProfile.cart) && rdsProfile.cart.length > 0) {
+            if (Array.isArray(rdsProfile.cart)) {
               customer.cart = rdsProfile.cart;
             }
           }
@@ -6059,8 +6194,9 @@ async function appHandler(req, res) {
 
       // Merge latest cart from Redis cache
       try {
-        const redisCart = await redis.getUserCart(customer.email) || (customer.id ? await redis.getUserCart(customer.id) : null);
-        if (Array.isArray(redisCart) && redisCart.length > 0) {
+        let redisCart = await redis.getUserCart(customer.email);
+        if (redisCart === null && customer.id) redisCart = await redis.getUserCart(customer.id);
+        if (redisCart !== null && Array.isArray(redisCart)) {
           customer.cart = redisCart;
         }
       } catch (e) {}
@@ -6146,7 +6282,17 @@ async function appHandler(req, res) {
       // Persist directly to AWS RDS / PostgreSQL database
       if (db && db.isConfigured) {
         try {
-          await db.customers.upsert(customer);
+          const rdsSaved = await db.customers.upsert(customer);
+          if (rdsSaved && rdsSaved.id) {
+            customer.id = rdsSaved.id;
+            writeJsonFile('customers.json', customers);
+          }
+          if (Array.isArray(payload.wishlist) && customer.email) {
+            await db.customers.updateWishlist(customer.email, customer.wishlist);
+          }
+          if (Array.isArray(payload.cart) && customer.email) {
+            await db.customers.updateCart(customer.email, customer.cart);
+          }
         } catch (dbErr) {
           console.warn('AWS RDS customer upsert warning:', dbErr.message);
         }
@@ -6190,8 +6336,17 @@ async function appHandler(req, res) {
       const userId = identity.id;
 
       let list = [];
-      const customer = customers.find(c => String(c.id) === String(userId));
+      const customer = customers.find(c => String(c.id) === String(userId) || (identity.email && c.email && c.email.toLowerCase() === identity.email));
       if (customer && Array.isArray(customer.wishlist)) list = customer.wishlist;
+
+      if (db && db.isConfigured) {
+        try {
+          const rdsCust = (identity.email ? await db.customers.getByEmail(identity.email) : null) || await db.customers.getById(userId);
+          if (rdsCust && Array.isArray(rdsCust.wishlist)) {
+            list = rdsCust.wishlist;
+          }
+        } catch (e) {}
+      }
 
       if (supabase.isConfigured && userId.includes('-')) {
         try {
@@ -6212,10 +6367,100 @@ async function appHandler(req, res) {
 
     // POST /api/auth/logout
     if (authRoute === 'logout' && req.method === 'POST') {
+      const tok = getBearerToken(req);
+      if (tok) {
+        await security.revokeCustomerSession(tok).catch(() => {});
+      }
+      security.clearSessionCookie(res, 'alleyrich_session', req);
       return sendJson(res, 200, { success: true, message: 'Logged out successfully' });
     }
 
     return sendJson(res, 404, { success: false, message: 'Auth route not found' });
+  }
+
+  async function evaluateCouponValidation(payload) {
+    const code = cleanText(payload.code || payload.discountCode || payload.couponCode || '', 50).toUpperCase();
+    const subtotal = Math.max(0, Number(payload.subtotal ?? payload.cartTotal ?? payload.total ?? payload.amount) || 0);
+    if (!code) {
+      return { status: 400, body: { success: false, valid: false, message: 'Please enter a discount code.' } };
+    }
+
+    let rule = null;
+    if (db && db.isConfigured && db.coupons) {
+      try {
+        const dbRule = await db.coupons.get(code);
+        if (dbRule) {
+          rule = {
+            code: dbRule.code,
+            type: dbRule.type || 'percentage',
+            value: Number(dbRule.value || 0),
+            minOrderValue: dbRule.min_order_paise !== undefined ? Number(dbRule.min_order_paise) / 100 : 0,
+            maxDiscount: dbRule.max_discount_paise !== undefined ? Number(dbRule.max_discount_paise) / 100 : 0,
+            usageCount: Number(dbRule.usage_count || 0),
+            usageLimit: dbRule.global_usage_limit || null,
+            perUserLimit: Number(dbRule.per_user_limit || 1),
+            isActive: dbRule.is_active !== false,
+            expiresAt: dbRule.expires_at || null
+          };
+        }
+      } catch (_) {}
+    }
+    if (!rule) {
+      const discounts = readJsonFile('discounts.json', []);
+      rule = discounts.find(d => String(d.code || '').toUpperCase() === code) || null;
+    }
+
+    if (!rule || rule.isActive === false) {
+      return { status: 404, body: { success: false, valid: false, message: `Coupon code '${code}' is invalid or expired.` } };
+    }
+    if (rule.expiresAt && new Date() > new Date(rule.expiresAt)) {
+      return { status: 400, body: { success: false, valid: false, message: `Coupon code '${code}' has expired.` } };
+    }
+    if (rule.usageLimit && Number(rule.usageCount || 0) >= Number(rule.usageLimit)) {
+      return { status: 400, body: { success: false, valid: false, message: `Coupon '${code}' has reached its maximum usage limit.` } };
+    }
+    const minVal = Number(rule.minOrderValue || 0);
+    if (subtotal < minVal) {
+      return {
+        status: 400,
+        body: {
+          success: false,
+          valid: false,
+          message: `Coupon '${code}' requires a minimum order subtotal of ₹${minVal.toLocaleString('en-IN')}.`
+        }
+      };
+    }
+
+    const freeShipping = rule.type === 'shipping';
+    let discountAmount = 0;
+    if (freeShipping) {
+      discountAmount = 0;
+    } else if (rule.type === 'fixed') {
+      discountAmount = Number(rule.value || 0);
+    } else {
+      discountAmount = subtotal * (Number(rule.value || 0) / 100);
+    }
+    if (!freeShipping && rule.maxDiscount) {
+      discountAmount = Math.min(discountAmount, Number(rule.maxDiscount));
+    }
+    discountAmount = Math.max(0, Math.min(subtotal, Math.round(discountAmount)));
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        valid: true,
+        freeShipping,
+        discountAmount,
+        discountRule: {
+          code: rule.code,
+          type: rule.type,
+          value: rule.value,
+          freeShipping,
+          description: rule.description || (freeShipping ? 'Complimentary express doorstep delivery' : `${rule.value}${rule.type === 'fixed' ? ' off' : '% off'}`)
+        }
+      }
+    };
   }
 
   // -------------------------------------------------------------
@@ -6223,57 +6468,8 @@ async function appHandler(req, res) {
   // -------------------------------------------------------------
   if ((pathname === '/api/discounts/validate' || pathname === '/api/coupons/validate') && req.method === 'POST') {
     const payload = await parseBody(req);
-    const code = cleanText(payload.code || payload.discountCode || payload.couponCode || '', 50).toUpperCase();
-    const subtotal = Math.max(0, Number(payload.subtotal ?? payload.cartTotal ?? payload.total ?? payload.amount) || 0);
-
-    if (!code) {
-      return sendJson(res, 400, { success: false, valid: false, message: 'Please enter a discount code.' });
-    }
-
-    const discounts = readJsonFile('discounts.json', []);
-    const rule = discounts.find(d => d.isActive !== false && String(d.code || '').toUpperCase() === code);
-
-    if (!rule) {
-      return sendJson(res, 404, { success: false, valid: false, message: `Coupon code '${code}' is invalid or expired.` });
-    }
-
-    if (rule.usageLimit && Number(rule.usageCount || 0) >= Number(rule.usageLimit)) {
-      return sendJson(res, 400, { success: false, valid: false, message: `Coupon '${code}' has reached its maximum usage limit.` });
-    }
-
-    const minVal = Number(rule.minOrderValue || 0);
-    if (subtotal < minVal) {
-      return sendJson(res, 400, {
-        success: false,
-        valid: false,
-        message: `Coupon '${code}' requires a minimum order subtotal of ₹${minVal.toLocaleString('en-IN')}.`
-      });
-    }
-
-    let discountAmount = 0;
-    if (rule.type === 'fixed') {
-      discountAmount = Number(rule.value || 0);
-    } else {
-      discountAmount = subtotal * (Number(rule.value || 0) / 100);
-    }
-
-    if (rule.maxDiscount) {
-      discountAmount = Math.min(discountAmount, Number(rule.maxDiscount));
-    }
-
-    discountAmount = Math.max(0, Math.min(subtotal, Math.round(discountAmount)));
-
-    return sendJson(res, 200, {
-      success: true,
-      valid: true,
-      discountAmount,
-      discountRule: {
-        code: rule.code,
-        type: rule.type,
-        value: rule.value,
-        description: rule.description || `${rule.value}${rule.type === 'fixed' ? ' off' : '% off'}`
-      }
-    });
+    const out = await evaluateCouponValidation(payload);
+    return sendJson(res, out.status, out.body);
   }
 
   // Phase 4: Generic Provider Webhook Router (/api/webhooks/:provider or /webhooks/:provider)
@@ -6332,57 +6528,8 @@ async function appHandler(req, res) {
     // POST /api/checkout/validate-discount or /api/discounts/validate
     if ((checkoutRoute === 'validate-discount' || checkoutRoute === 'validate-coupon') && req.method === 'POST') {
       const payload = await parseBody(req);
-      const code = cleanText(payload.code || payload.discountCode || payload.couponCode || '', 50).toUpperCase();
-      const subtotal = Math.max(0, Number(payload.subtotal ?? payload.cartTotal ?? payload.total ?? payload.amount) || 0);
-
-      if (!code) {
-        return sendJson(res, 400, { success: false, valid: false, message: 'Please enter a discount code.' });
-      }
-
-      const discounts = readJsonFile('discounts.json', []);
-      const rule = discounts.find(d => d.isActive !== false && String(d.code || '').toUpperCase() === code);
-
-      if (!rule) {
-        return sendJson(res, 404, { success: false, valid: false, message: `Coupon code '${code}' is invalid or expired.` });
-      }
-
-      if (rule.usageLimit && Number(rule.usageCount || 0) >= Number(rule.usageLimit)) {
-        return sendJson(res, 400, { success: false, valid: false, message: `Coupon '${code}' has reached its maximum usage limit.` });
-      }
-
-      const minVal = Number(rule.minOrderValue || 0);
-      if (subtotal < minVal) {
-        return sendJson(res, 400, {
-          success: false,
-          valid: false,
-          message: `Coupon '${code}' requires a minimum order subtotal of ₹${minVal.toLocaleString('en-IN')}.`
-        });
-      }
-
-      let discountAmount = 0;
-      if (rule.type === 'fixed') {
-        discountAmount = Number(rule.value || 0);
-      } else {
-        discountAmount = subtotal * (Number(rule.value || 0) / 100);
-      }
-
-      if (rule.maxDiscount) {
-        discountAmount = Math.min(discountAmount, Number(rule.maxDiscount));
-      }
-
-      discountAmount = Math.max(0, Math.min(subtotal, Math.round(discountAmount)));
-
-      return sendJson(res, 200, {
-        success: true,
-        valid: true,
-        discountAmount,
-        discountRule: {
-          code: rule.code,
-          type: rule.type,
-          value: rule.value,
-          description: rule.description || `${rule.value}${rule.type === 'fixed' ? ' off' : '% off'}`
-        }
-      });
+      const out = await evaluateCouponValidation(payload);
+      return sendJson(res, out.status, out.body);
     }
 
     // POST /api/checkout/create-order
@@ -6527,89 +6674,6 @@ async function appHandler(req, res) {
     }
   }
 
-  // Admin Subscribers API
-  if (pathname.startsWith('/api/admin/subscribers')) {
-    // POST /api/admin/subscribers/broadcast
-    if (pathname === '/api/admin/subscribers/broadcast' && req.method === 'POST') {
-      const payload = await parseBody(req);
-      const subject = (payload.subject || '').trim();
-      const headline = (payload.headline || '').trim();
-      const message = (payload.message || '').trim();
-
-      if (!subject || !message) {
-        return sendJson(res, 400, { success: false, message: 'Subject and message are required for broadcast' });
-      }
-
-      const subs = await getUnifiedSubscribers();
-      const uniqueEmails = Array.from(new Set(
-        subs.map(s => (s.email || '').toLowerCase().trim()).filter(e => e && e.includes('@'))
-      ));
-
-      const hasEmailEngine = Boolean(process.env.BREVO_API_KEY || process.env.RESEND_API_KEY);
-      let sentCount = 0;
-
-      for (const email of uniqueEmails) {
-        if (hasEmailEngine) {
-          const delivered = await sendTransactionalEmail({
-            to: email,
-            subject: subject,
-            htmlContent: `
-              <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,sans-serif; max-width:580px; margin:0 auto; padding:32px 24px; background:#0d0d0d; color:#ffffff; border:1px solid #222222; border-radius:6px;">
-                <div style="text-align:center; padding-bottom:24px; border-bottom:1px solid #1f1f1f;">
-                  <h1 style="font-size:24px; font-weight:900; letter-spacing:0.25em; text-transform:uppercase; margin:0; color:#ffffff;">ALLEYRICH</h1>
-                  <p style="font-size:11px; letter-spacing:0.12em; color:#888888; margin:6px 0 0; text-transform:uppercase;">Architectural Streetwear &bull; Homegrown in India</p>
-                </div>
-                <div style="padding:28px 0;">
-                  ${headline ? `<h2 style="font-size:18px; font-weight:800; color:#ffffff; letter-spacing:0.08em; text-transform:uppercase; margin:0 0 16px;">${headline}</h2>` : ''}
-                  <div style="font-size:14px; line-height:1.7; color:#cccccc; margin-bottom:28px;">
-                    ${message.replace(/\n/g, '<br>')}
-                  </div>
-                  <div style="text-align:center; margin:30px 0;">
-                    <a href="https://alleyrich.com/collections.html" style="display:inline-block; background:#ffffff; color:#000000; text-decoration:none; padding:14px 28px; font-weight:800; font-size:12px; letter-spacing:0.1em; text-transform:uppercase; border-radius:2px;">EXPLORE COLLECTION</a>
-                  </div>
-                </div>
-                <div style="border-top:1px solid #1f1f1f; padding-top:20px; font-size:11px; color:#666666; text-align:center; line-height:1.6;">
-                  You are receiving this communication as an exclusive member of the ALLEYRICH Inner Circle.<br>
-                  &copy; ${new Date().getFullYear()} ALLEYRICH. All rights reserved.
-                </div>
-              </div>
-            `,
-            tags: ['subscribers-broadcast']
-          });
-          if (delivered) sentCount++;
-        } else {
-          sentCount++;
-        }
-      }
-
-      console.log(`✅ [BROADCAST CAMPAIGN] Dispatched to ${sentCount}/${uniqueEmails.length} subscribers.`);
-      return sendJson(res, 200, {
-        success: true,
-        count: sentCount,
-        total: uniqueEmails.length,
-        message: `Successfully broadcasted to ${sentCount} subscriber${sentCount === 1 ? '' : 's'}.`
-      });
-    }
-
-    if (pathname === '/api/admin/subscribers' && req.method === 'GET') {
-      const subs = await getUnifiedSubscribers();
-      return sendJson(res, 200, { success: true, count: subs.length, subscribers: subs });
-    }
-
-    if (req.method === 'DELETE') {
-      const subId = pathname.replace('/api/admin/subscribers/', '').trim();
-      if (supabase.isConfigured && supabase.subscribers) {
-        try {
-          await supabase.subscribers.delete(subId);
-        } catch (e) {}
-      }
-      let subscribers = readJsonFile('subscribers.json', []);
-      subscribers = subscribers.filter(s => String(s.id) !== String(subId) && s.email !== subId);
-      writeJsonFile('subscribers.json', subscribers);
-      return sendJson(res, 200, { success: true, message: 'Subscriber removed' });
-    }
-  }
-
   // -------------------------------------------------------------
   // Storefront Public Customer Wishlist & Profile Endpoint
   // -------------------------------------------------------------
@@ -6618,6 +6682,14 @@ async function appHandler(req, res) {
     const emailQuery = (parsedUrl.searchParams.get('email') || '').toLowerCase().trim();
     let customers = readJsonFile('customers.json', []);
     let customer = customers.find(c => String(c.id) === String(custId) || (emailQuery && c.email && c.email.toLowerCase() === emailQuery));
+    if (!customer && db && db.isConfigured && db.customers) {
+      try {
+        customer = await db.customers.getById(custId) || (emailQuery ? await db.customers.getByEmail(emailQuery) : null);
+        if (customer) {
+          customers.unshift(customer);
+        }
+      } catch (_) {}
+    }
 
     if (!security.isAdminAuthorized(req)) {
       const identity = await getAuthenticatedIdentity(req);
@@ -6670,7 +6742,17 @@ async function appHandler(req, res) {
       // Sync directly to AWS RDS PostgreSQL
       if (db && db.isConfigured) {
         try {
-          await db.customers.upsert(customer);
+          const rdsSaved = await db.customers.upsert(customer);
+          if (rdsSaved && rdsSaved.id) {
+            customer.id = rdsSaved.id;
+            writeJsonFile('customers.json', customers);
+          }
+          if (Array.isArray(payload.wishlist) && customer.email) {
+            await db.customers.updateWishlist(customer.email, customer.wishlist);
+          }
+          if (Array.isArray(payload.cart) && customer.email) {
+            await db.customers.updateCart(customer.email, customer.cart);
+          }
         } catch (dbErr) {
           console.warn('AWS RDS customer update error:', dbErr.message);
         }
@@ -6766,7 +6848,11 @@ async function appHandler(req, res) {
       // Update AWS RDS PostgreSQL customer wishlist
       if (db && db.isConfigured && (email || cust?.email)) {
         try {
-          await db.customers.updateWishlist(email || cust?.email, wishlist);
+          const targetEmail = email || cust?.email;
+          const updatedRow = await db.customers.updateWishlist(targetEmail, wishlist);
+          if (!updatedRow) {
+            await db.customers.upsert({ id: lookupId, email: targetEmail, wishlist });
+          }
         } catch (e) {
           console.warn('Wishlist sync to AWS RDS error:', e.message);
         }
@@ -6799,8 +6885,8 @@ async function appHandler(req, res) {
       if (db && db.isConfigured) {
         try {
           const rdsCust = await db.customers.getByEmail(email) || await db.customers.getById(lookupId);
-          if (rdsCust && Array.isArray(rdsCust.wishlist) && rdsCust.wishlist.length > 0) {
-            list = Array.from(new Set([...list, ...rdsCust.wishlist]));
+          if (rdsCust && Array.isArray(rdsCust.wishlist)) {
+            list = rdsCust.wishlist;
           }
         } catch (e) {}
       }
@@ -6845,7 +6931,11 @@ async function appHandler(req, res) {
       // Update AWS RDS PostgreSQL customer cart
       if (db && db.isConfigured && (email || cust?.email)) {
         try {
-          await db.customers.updateCart(email || cust?.email, cart);
+          const targetEmail = email || cust?.email;
+          const updatedRow = await db.customers.updateCart(targetEmail, cart);
+          if (!updatedRow) {
+            await db.customers.upsert({ id: lookupId, email: targetEmail, cart });
+          }
         } catch (e) {
           console.warn('Cart sync to AWS RDS error:', e.message);
         }
@@ -7005,7 +7095,12 @@ async function appHandler(req, res) {
   if (pathname.startsWith('/pages/')) {
     let pName = pathname.replace('/pages/', '').split('?')[0];
     if (!pName.endsWith('.html')) pName += '.html';
-    return serveCachedHtml(req, res, path.join(PUBLIC_DIR, 'pages', pName));
+    const pagesRoot = path.resolve(PUBLIC_DIR, 'pages') + path.sep;
+    const pageTarget = path.resolve(PUBLIC_DIR, 'pages', pName);
+    if (!pageTarget.startsWith(pagesRoot)) {
+      return sendJson(res, 403, { success: false, message: 'Forbidden' });
+    }
+    return serveCachedHtml(req, res, pageTarget);
   }
 
   // Serve Single Product Page

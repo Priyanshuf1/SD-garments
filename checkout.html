@@ -309,7 +309,7 @@
           </div>
           <div style="display:flex; justify-content:space-between; color:#2e7d32; font-weight:700;">
             <span>Express Shipping</span>
-            <span>FREE</span>
+            <span id="chk-shipping">FREE</span>
           </div>
           <div id="row-discount" style="display:none; justify-content:space-between; color:#e50914; font-weight:700;">
             <span>Discount</span>
@@ -364,6 +364,7 @@
     let discountApplied = false;
     let appliedDiscountAmount = 0;
     let appliedDiscountCode = "";
+    let appliedFreeShipping = false;
     let selectedPayment = 'cashfree';
     let cashfreePaymentSessionId = null;
     let currentCreatedOrderId = null;
@@ -496,9 +497,15 @@
         discount = Math.max(0, Math.min(subtotal, appliedDiscountAmount));
       }
 
-      const total = Math.max(0, subtotal - discount);
+      const shippingFee = (subtotal === 0 || appliedFreeShipping || subtotal >= 1999) ? 0 : 99;
+      const total = Math.max(0, subtotal - discount + shippingFee);
 
       document.getElementById('chk-subtotal').textContent = `Rs. ${subtotal.toLocaleString('en-IN')}`;
+      const shipEl = document.getElementById('chk-shipping');
+      if (shipEl) {
+        shipEl.textContent = shippingFee === 0 ? 'FREE' : `Rs. ${shippingFee}`;
+        shipEl.style.color = shippingFee === 0 ? '#2e7d32' : '#111';
+      }
       if (discountApplied && discount > 0) {
         document.getElementById('row-discount').style.display = 'flex';
         document.getElementById('chk-discount').textContent = `- Rs. ${discount.toLocaleString('en-IN')}`;
@@ -528,6 +535,7 @@
       try {
         const res = await fetch('/api/discounts/validate', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code, subtotal })
         });
@@ -537,16 +545,22 @@
           discountApplied = true;
           appliedDiscountAmount = Number(data.discountAmount || 0);
           appliedDiscountCode = data.discountRule?.code || code;
+          appliedFreeShipping = Boolean(data.freeShipping || data.discountRule?.type === 'shipping');
+          resetCheckoutIdempotency();
           if (msgEl) {
             msgEl.style.display = 'block';
             msgEl.style.color = '#2e7d32';
-            msgEl.textContent = `✓ Code ${appliedDiscountCode} applied! Saved ₹${appliedDiscountAmount.toLocaleString('en-IN')}`;
+            msgEl.textContent = appliedFreeShipping
+              ? `✓ Code ${appliedDiscountCode} applied! Complimentary express delivery unlocked.`
+              : `✓ Code ${appliedDiscountCode} applied! Saved ₹${appliedDiscountAmount.toLocaleString('en-IN')}`;
           }
           renderSummary();
         } else {
           discountApplied = false;
           appliedDiscountAmount = 0;
           appliedDiscountCode = '';
+          appliedFreeShipping = false;
+          resetCheckoutIdempotency();
           if (msgEl) {
             msgEl.style.display = 'block';
             msgEl.style.color = '#e50914';
@@ -555,34 +569,56 @@
           renderSummary();
         }
       } catch (err) {
-        // Fallback for offline/network latency
-        if (code === 'ALLEYRICH10' || code === 'ALLYRICH10' || code === 'STREET10' || code === 'WELCOME') {
-          discountApplied = true;
-          appliedDiscountAmount = Math.round(subtotal * 0.1);
-          appliedDiscountCode = code;
-          if (msgEl) {
-            msgEl.style.display = 'block';
-            msgEl.style.color = '#2e7d32';
-            msgEl.textContent = `✓ Code ${code} applied! 10% discount subtracted.`;
-          }
-          renderSummary();
-        } else {
-          if (msgEl) {
-            msgEl.style.display = 'block';
-            msgEl.style.color = '#e50914';
-            msgEl.textContent = 'Could not validate promo code. Please try again.';
-          }
+        discountApplied = false;
+        appliedDiscountAmount = 0;
+        appliedDiscountCode = '';
+        appliedFreeShipping = false;
+        if (msgEl) {
+          msgEl.style.display = 'block';
+          msgEl.style.color = '#e50914';
+          msgEl.textContent = 'Could not validate promo code. Please try again.';
         }
+        renderSummary();
       }
     }
 
-    
-    let checkoutIdempotencyKey = (function() {
+    function generateIdempKey() {
       if (window.crypto && window.crypto.randomUUID) {
         return window.crypto.randomUUID();
       }
       return 'idemp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 11);
-    })();
+    }
+
+    let checkoutIdempotencyKey = generateIdempKey();
+    function resetCheckoutIdempotency() {
+      checkoutIdempotencyKey = generateIdempKey();
+    }
+
+    async function clearCartAfterOrder() {
+      try {
+        localStorage.removeItem('genrage_cart');
+        localStorage.removeItem('genrage_cart_v1');
+        const userRaw = localStorage.getItem('genrage_user');
+        const user = userRaw ? JSON.parse(userRaw) : null;
+        if (user) {
+          user.cart = [];
+          localStorage.setItem('genrage_user', JSON.stringify(user));
+        }
+        const token = window.AuthEngine?.getToken?.() || localStorage.getItem('genrage_token');
+        if (token || user?.email || user?.id) {
+          await fetch('/api/cart/sync', {
+            method: 'POST',
+            credentials: 'same-origin',
+            keepalive: true,
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({ cart: [] })
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    }
 
     async function submitOrder() {
       if (!checkoutItems || !Array.isArray(checkoutItems) || checkoutItems.length === 0) {
@@ -606,12 +642,15 @@
       let subtotal = 0;
       checkoutItems.forEach(i => subtotal += Number(i.price || i.variants?.[0]?.price || 1899) * (i.quantity || 1));
       const discount = discountApplied ? appliedDiscountAmount : 0;
-      const total = Math.max(0, subtotal - discount);
+      const shippingFee = (subtotal === 0 || appliedFreeShipping || subtotal >= 1999) ? 0 : 99;
+      const total = Math.max(0, subtotal - discount + shippingFee);
 
       const orderPayload = {
         customer: { name, phone, email, address, city, state, pincode },
         items: checkoutItems.map(i => ({
           id: i.id,
+          handle: i.handle || undefined,
+          variantId: i.variantId || undefined,
           title: i.title,
           size: i.size || 'M',
           price: Number(i.price || i.variants?.[0]?.price || 1899),
@@ -622,6 +661,7 @@
         discount,
         discountCode: discountApplied ? appliedDiscountCode : null,
         total,
+        idempotencyKey: checkoutIdempotencyKey,
         paymentMethod: selectedPayment === 'cashfree' ? 'Cashfree 1-Click UPI' : 'Cash on Delivery (COD)'
       };
 
@@ -646,9 +686,15 @@
       submitBtn.textContent = 'PROCESSING ORDER...';
 
       try {
+        const authToken = window.AuthEngine?.getToken?.() || localStorage.getItem('genrage_token');
         const res = await fetch('/api/checkout/create-order', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': checkoutIdempotencyKey,
+            ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
+          },
           body: JSON.stringify(orderPayload)
         });
         const data = await res.json();
@@ -665,11 +711,12 @@
             document.getElementById('modal-order-id').textContent = `Order ID: ${currentCreatedOrderId}`;
             document.getElementById('cashfree-modal').style.display = 'flex';
           } else {
-            // COD - directly redirect
-            localStorage.removeItem('genrage_cart');
+            // COD - clear local & cloud cart before redirect
+            await clearCartAfterOrder();
             window.location.href = `/order-success?orderId=${currentCreatedOrderId}`;
           }
         } else {
+          resetCheckoutIdempotency();
           alert('Failed to create order: ' + (data.message || 'Unknown error'));
         }
       } catch (err) {
@@ -690,6 +737,7 @@
         await cashfree.checkout({ paymentSessionId: cashfreePaymentSessionId, redirectTarget: '_modal' });
         const res = await fetch('/api/checkout/verify-payment', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             orderId: currentCreatedOrderId,
@@ -698,7 +746,7 @@
         });
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.message || 'Payment was not confirmed');
-        localStorage.removeItem('genrage_cart');
+        await clearCartAfterOrder();
         window.location.href = `/order-success?orderId=${currentCreatedOrderId}&cashfree=paid`;
       } catch (err) {
         alert('Payment verification error: ' + err.message);

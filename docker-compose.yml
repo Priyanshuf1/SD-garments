@@ -26,6 +26,7 @@ services:
       - DB_NAME=${DB_NAME:-alleyrich_production}
       - DB_USER=${DB_USER:-alleyrich_admin}
       - DB_PASSWORD=${DB_PASSWORD:-AlleyRichSecurePass2026}
+      - REDIS_URL=redis://redis:6379
       - CASHFREE_ENV=production
       - CASHFREE_APP_ID=${CASHFREE_APP_ID:-}
       - CASHFREE_SECRET_KEY=${CASHFREE_SECRET_KEY:-}
@@ -48,6 +49,8 @@ services:
       - DELHIVERY_ENV=${DELHIVERY_ENV:-production}
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     networks:
       - alleyrich-network
@@ -79,10 +82,28 @@ services:
     networks:
       - alleyrich-network
 
+  # 3. Distributed Session, OTP, Cart & Rate-Limit Cache (Redis)
+  redis:
+    image: redis:7-alpine
+    container_name: alleyrich-redis
+    restart: always
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - alleyrich-network
+
 networks:
   alleyrich-network:
     driver: bridge
 
 volumes:
   postgres-data:
+    driver: local
+  redis-data:
     driver: local

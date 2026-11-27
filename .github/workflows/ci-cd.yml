@@ -28,6 +28,9 @@ jobs:
       - name: Install Project Dependencies
         run: npm ci
 
+      - name: Test PostgreSQL Adapter, Security & E2E Fixes
+        run: node tests/test_db_adapter_and_e2e_fixes.js
+
       - name: Test Legal & Compliance Policies (DPDP Act, Terms, Refunds)
         run: node test_legal_policies.js
 

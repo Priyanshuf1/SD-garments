@@ -41,6 +41,27 @@ const GenrageApp = {
     localStorage.setItem(this.STORAGE_CART, json);
     localStorage.setItem('genrage_cart_v1', json);
     this.updateCartUI();
+    try {
+      if (window.QuickBuyEngine && typeof window.QuickBuyEngine.syncWithServer === 'function') {
+        window.QuickBuyEngine.syncWithServer(this.cart);
+      } else {
+        const token = localStorage.getItem('genrage_token');
+        const userRaw = localStorage.getItem('genrage_user');
+        const user = userRaw ? JSON.parse(userRaw) : null;
+        if (token || (user && (user.id || user.email))) {
+          fetch('/api/cart/sync', {
+            method: 'POST',
+            credentials: 'same-origin',
+            keepalive: true,
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({ cart: this.cart })
+          }).catch(() => {});
+        }
+      }
+    } catch (_) {}
   },
 
   saveWishlist() {
@@ -225,7 +246,8 @@ const GenrageApp = {
     const price = parseFloat(variant.price || 1499);
     const img = (product.images && product.images[0]) ? product.images[0].src : '';
 
-    const existingIndex = this.cart.findIndex(item => item.id === product.id && item.size === size);
+    const variantId = variant.id || null;
+    const existingIndex = this.cart.findIndex(item => (variantId && item.variantId ? String(item.variantId) === String(variantId) : (item.id === product.id && item.size === size)));
 
     if (existingIndex > -1) {
       this.cart[existingIndex].quantity += quantity;
@@ -233,6 +255,7 @@ const GenrageApp = {
       this.cart.push({
         id: product.id,
         handle: product.handle,
+        variantId: variantId,
         title: product.title,
         size: size,
         price: price,

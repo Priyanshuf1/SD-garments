@@ -249,6 +249,7 @@ const WishlistEngine = {
 
       // Keepalive ensures request completes even if user navigates away or closes tab!
       fetch('/api/wishlist/sync', {
+        credentials: 'same-origin',
         method: 'POST',
         // The server binds the write to this signed session, not to userId/email.
         headers: {
@@ -393,8 +394,9 @@ const WishlistEngine = {
       const userRaw = localStorage.getItem('genrage_user');
       if (userRaw) {
         const user = JSON.parse(userRaw);
-        if (user && user.id) {
-          fetch(`/api/wishlist?userId=${encodeURIComponent(user.id)}`, {
+        if (user && (user.id || user.email)) {
+          fetch(`/api/wishlist?userId=${encodeURIComponent(user.id || '')}&email=${encodeURIComponent(user.email || '')}`, {
+            credentials: 'same-origin',
             headers: localStorage.getItem('genrage_token') ? { 'Authorization': `Bearer ${localStorage.getItem('genrage_token')}` } : {}
           })
             .then(r => r.json())
