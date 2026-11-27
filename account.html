@@ -694,6 +694,7 @@
       const profileData = {
         name: document.getElementById('prof-name')?.value?.trim() || '',
         phone: document.getElementById('prof-phone')?.value?.trim() || '',
+        email: document.getElementById('prof-email')?.value?.trim() || currentUser?.email || '',
         address: document.getElementById('prof-address')?.value?.trim() || '',
         locality: document.getElementById('prof-locality')?.value?.trim() || '',
         city: document.getElementById('prof-city')?.value?.trim() || '',
@@ -710,6 +711,7 @@
           const token = localStorage.getItem('genrage_token');
           const res = await fetch('/api/auth/profile', {
             method: 'PUT',
+            credentials: 'same-origin',
             headers: {
               'Content-Type': 'application/json',
               ...(token ? { 'Authorization': `Bearer ${token}` } : {})
@@ -738,7 +740,14 @@
             alertSuccess.style.display = 'block';
           }
         } else {
-          throw new Error(result?.message || result?.error || 'Failed to save profile');
+          const errMsg = result?.message || result?.error || 'Failed to save profile';
+          if (errMsg.toLowerCase().includes('authenticated')) {
+            if (window.AuthEngine?.openAuthModal) {
+              window.AuthEngine.openAuthModal('otp');
+            }
+            throw new Error('Your session has expired. Please sign in or verify with Instant OTP to save your profile.');
+          }
+          throw new Error(errMsg);
         }
       } catch (err) {
         if (alertError) {

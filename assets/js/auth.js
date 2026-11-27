@@ -233,6 +233,7 @@ const AuthEngine = {
 
       const res = await fetch('/api/auth/profile', {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${this.getToken() || ''}`
