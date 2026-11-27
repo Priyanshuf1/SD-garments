@@ -358,7 +358,7 @@
     </div>
   </div>
 
-  <script src="/assets/js/auth.js?v=20261127"></script>
+  <script src="/assets/js/auth.js?v=20261128"></script>
   <script>
     let checkoutItems = [];
     let discountApplied = false;
@@ -474,18 +474,19 @@
 
       let subtotal = 0;
 
+      const escChk = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       container.innerHTML = checkoutItems.map(item => {
         const price = Number(item.price || item.variants?.[0]?.price || 1899);
         const qty = Number(item.quantity || 1);
         subtotal += price * qty;
-        const img = item.image || item.images?.[0]?.src || '/images/photo_1.webp';
+        const img = escChk(item.image || item.images?.[0]?.src || '/images/photo_1.webp');
 
         return `
           <div class="order-item">
-            <img src="${img}" alt="${item.title}">
+            <img src="${img}" alt="${escChk(item.title)}">
             <div style="flex:1;">
-              <div style="font-weight:700; font-size:0.85rem; line-height:1.2;">${item.title}</div>
-              <div style="font-size:0.75rem; color:#666; margin-top:2px;">Qty: ${qty} • Size: ${item.size || 'Regular'}</div>
+              <div style="font-weight:700; font-size:0.85rem; line-height:1.2;">${escChk(item.title)}</div>
+              <div style="font-size:0.75rem; color:#666; margin-top:2px;">Qty: ${qty} • Size: ${escChk(item.size || 'Regular')}</div>
               <div style="font-weight:800; font-size:0.85rem; margin-top:3px;">Rs. ${(price * qty).toLocaleString('en-IN')}</div>
             </div>
           </div>
@@ -733,6 +734,11 @@
         return;
       }
       try {
+        try {
+          if (checkoutVerificationToken) {
+            sessionStorage.setItem('cf_verify_' + currentCreatedOrderId, checkoutVerificationToken);
+          }
+        } catch (_) {}
         const cashfree = window.Cashfree({ mode: window.location.hostname === 'alleyrich.com' || window.location.hostname === 'www.alleyrich.com' ? 'production' : 'sandbox' });
         await cashfree.checkout({ paymentSessionId: cashfreePaymentSessionId, redirectTarget: '_modal' });
         const res = await fetch('/api/checkout/verify-payment', {
@@ -746,6 +752,7 @@
         });
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.message || 'Payment was not confirmed');
+        try { sessionStorage.removeItem('cf_verify_' + currentCreatedOrderId); } catch (_) {}
         await clearCartAfterOrder();
         window.location.href = `/order-success?orderId=${currentCreatedOrderId}&cashfree=paid`;
       } catch (err) {

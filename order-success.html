@@ -104,6 +104,58 @@
     if (waBtn && orderId) {
       waBtn.href = 'https://wa.me/919876543210?text=' + encodeURIComponent('Hi ALLEYRICH, please send live WhatsApp delivery updates for order #' + orderId + '.');
     }
+
+    // Handle Cashfree return_url full-page redirect fallback cleanly
+    (async function verifyRedirectedCashfreePayment() {
+      try {
+        if (params.get('cashfree') === 'paid' && orderId) {
+          const pendingToken = sessionStorage.getItem('cf_verify_' + orderId);
+          if (!pendingToken) return;
+          const res = await fetch('/api/checkout/verify-payment', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ orderId, checkoutToken: pendingToken })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.success) {
+            sessionStorage.removeItem('cf_verify_' + orderId);
+            localStorage.removeItem('genrage_cart');
+            localStorage.removeItem('genrage_cart_v1');
+            const userRaw = localStorage.getItem('genrage_user');
+            const user = userRaw ? JSON.parse(userRaw) : null;
+            if (user) {
+              user.cart = [];
+              localStorage.setItem('genrage_user', JSON.stringify(user));
+            }
+            const token = localStorage.getItem('genrage_token');
+            if (token || user?.email || user?.id) {
+              fetch('/api/cart/sync', {
+                method: 'POST',
+                credentials: 'same-origin',
+                keepalive: true,
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+                },
+                body: JSON.stringify({ cart: [] })
+              }).catch(() => {});
+            }
+          } else if (res.status === 400) {
+            const title = document.querySelector('.success-card h1');
+            const subtitle = document.querySelector('.success-card p');
+            const checkCircle = document.querySelector('.check-circle');
+            if (title) title.textContent = 'Payment Pending / Unconfirmed';
+            if (subtitle) subtitle.textContent = 'We could not confirm payment for this order yet. If any amount was deducted, it will update automatically or you can retry at checkout.';
+            if (checkCircle) {
+              checkCircle.textContent = '!';
+              checkCircle.style.background = '#fff3cd';
+              checkCircle.style.color = '#856404';
+            }
+          }
+        }
+      } catch (_) {}
+    })();
   </script>
 </body>
 </html>

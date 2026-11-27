@@ -287,32 +287,35 @@
 
     open(product) {
       this.currentProduct = product;
-      this.selectedSize = 'M';
       this.quantity = 1;
 
       const content = document.getElementById('quick-buy-content');
       if (!content) return;
 
-      const variant = (product.variants && product.variants[0]) ? product.variants[0] : {};
-      const price = Number(variant.price || product.price || 1000);
-      const rawCompare = variant.compare_at_price !== undefined ? variant.compare_at_price : (product.compare_at_price !== undefined ? product.compare_at_price : null);
+      const escQb = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const variants = (product.variants && product.variants.length > 0)
+        ? product.variants
+        : ['S', 'M', 'L', 'XL', 'XXL'].map(sz => ({ title: sz, price: product.price || 1000, available: true }));
+      const isAvail = (v) => v && v.available !== false && Number(v.inventory_quantity ?? 100) > 0;
+      const firstAvail = variants.find(isAvail) || variants[0] || {};
+      const anyAvail = variants.some(isAvail);
+      this.selectedSize = firstAvail.title || firstAvail.option1 || 'Default';
+
+      const price = Number(firstAvail.price || product.price || 1000);
+      const rawCompare = firstAvail.compare_at_price !== undefined ? firstAvail.compare_at_price : (product.compare_at_price !== undefined ? product.compare_at_price : null);
       const comparePrice = (rawCompare !== null && rawCompare !== '') ? Number(rawCompare) : 0;
       const hasDiscount = comparePrice > price && comparePrice > 0;
       const discountPct = hasDiscount ? Math.round(((comparePrice - price) / comparePrice) * 100) : 0;
       const img = (product.images && product.images[0]) ? (product.images[0].src || product.images[0]) : (product.image || '');
 
-      const availableSizes = (product.variants && product.variants.length > 0)
-        ? product.variants.map(v => v.title || v.option1 || 'Regular').filter(Boolean)
-        : ['S', 'M', 'L', 'XL', 'XXL'];
-
       content.innerHTML = `
         <div class="qb-product-header">
-          <img src="${img || '/images/photo_1.webp'}" alt="${product.title}" class="qb-thumb">
+          <img src="${escQb(img || '/images/photo_1.webp')}" alt="${escQb(product.title)}" class="qb-thumb">
           <div class="qb-meta">
-            <div class="qb-vendor">${product.vendor || 'ALLEYRICH'}</div>
-            <div class="qb-title" title="${product.title}">${product.title}</div>
+            <div class="qb-vendor">${escQb(product.vendor || 'ALLEYRICH')}</div>
+            <div class="qb-title" title="${escQb(product.title)}">${escQb(product.title)}</div>
             <div class="qb-pricing">
-              <span class="qb-price-current">₹ ${price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              <span class="qb-price-current" id="qb-price-current">₹ ${price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               ${hasDiscount ? `<span class="qb-price-compare">₹ ${comparePrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>` : ''}
               ${hasDiscount ? `<span class="qb-save-badge">-${discountPct}%</span>` : ''}
             </div>
@@ -321,15 +324,20 @@
 
         <div class="qb-section-label">
           <span>SELECT SIZE</span>
-          <a href="/products/${product.handle || ''}" style="color:#666; font-size:0.7rem; text-decoration:underline;">View Details →</a>
+          <a href="/products/${encodeURIComponent(product.handle || '')}" style="color:#666; font-size:0.7rem; text-decoration:underline;">View Details →</a>
         </div>
 
         <div class="qb-sizes" id="qb-size-container">
-          ${availableSizes.map(sz => `
-            <button type="button" class="qb-size-pill ${sz === 'M' ? 'selected' : ''}" data-size="${sz}">
-              ${sz}
+          ${variants.map((v, idx) => {
+            const sz = v.title || v.option1 || 'Default';
+            const ok = isAvail(v);
+            const isSel = v === firstAvail || (sz === this.selectedSize && ok);
+            return `
+            <button type="button" class="qb-size-pill ${isSel ? 'selected' : ''}" data-idx="${idx}" data-size="${escQb(sz)}" ${!ok ? 'disabled style="opacity:0.4;text-decoration:line-through;cursor:not-allowed;" title="Sold Out"' : ''}>
+              ${escQb(sz)}
             </button>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
 
         <div class="qb-actions-row">
@@ -338,12 +346,12 @@
             <span class="qb-qty-val" id="qb-qty-val">1</span>
             <button type="button" class="qb-qty-btn" id="qb-qty-plus">+</button>
           </div>
-          <button type="button" class="qb-btn-add" id="qb-btn-add">
-            ADD TO BAG
+          <button type="button" class="qb-btn-add" id="qb-btn-add" ${!anyAvail ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>
+            ${anyAvail ? 'ADD TO BAG' : 'SOLD OUT'}
           </button>
         </div>
 
-        <button type="button" class="qb-btn-buy-now" id="qb-btn-buy-now">
+        <button type="button" class="qb-btn-buy-now" id="qb-btn-buy-now" ${!anyAvail ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>
           ⚡ BUY NOW (1-CLICK CHECKOUT)
         </button>
 
@@ -358,9 +366,15 @@
       const sizeButtons = content.querySelectorAll('.qb-size-pill');
       sizeButtons.forEach(btn => {
         btn.onclick = () => {
+          if (btn.disabled) return;
           sizeButtons.forEach(b => b.classList.remove('selected'));
           btn.classList.add('selected');
           this.selectedSize = btn.getAttribute('data-size');
+          const vObj = variants[Number(btn.getAttribute('data-idx'))];
+          if (vObj && vObj.price !== undefined) {
+            const priceEl = document.getElementById('qb-price-current');
+            if (priceEl) priceEl.textContent = `₹ ${Number(vObj.price).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          }
         };
       });
 
@@ -405,8 +419,13 @@
     addToCartAndOpenDrawer() {
       if (!this.currentProduct) return;
       const p = this.currentProduct;
-      const variant = (p.variants && p.variants[0]) ? p.variants[0] : {};
-      const price = Number(variant.price || p.price || 1899);
+      const variants = Array.isArray(p.variants) ? p.variants : [];
+      const matchedVariant = variants.find(v => String(v.title || v.option1 || '').trim().toLowerCase() === String(this.selectedSize || '').trim().toLowerCase()) || variants[0] || {};
+      if (matchedVariant.available === false || Number(matchedVariant.inventory_quantity ?? 100) <= 0) {
+        return;
+      }
+      const selectedVariantId = matchedVariant.id || null;
+      const price = Number(matchedVariant.price || p.price || 1899);
       const img = (p.images && p.images[0]) ? (p.images[0].src || p.images[0]) : (p.image || '');
 
       let cart = [];
@@ -415,10 +434,6 @@
         if (raw) cart = JSON.parse(raw);
         if (!Array.isArray(cart)) cart = [];
       } catch (e) { cart = []; }
-
-      const variants = Array.isArray(p.variants) ? p.variants : [];
-      const matchedVariant = variants.find(v => String(v.title || '').trim().toLowerCase() === String(this.selectedSize || '').trim().toLowerCase()) || variants[0] || {};
-      const selectedVariantId = matchedVariant.id || null;
 
       const existingIndex = cart.findIndex(item => (
         selectedVariantId && item.variantId

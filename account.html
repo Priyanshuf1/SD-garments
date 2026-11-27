@@ -295,7 +295,7 @@
   </main>
 
   <script src="/assets/js/wishlist.js?v=20261127"></script>
-  <script src="/assets/js/auth.js?v=20261127"></script>
+  <script src="/assets/js/auth.js?v=20261128"></script>
   <script>
     let currentUser = null;
 
@@ -379,17 +379,26 @@
       if (btn) btn.textContent = 'SEARCHING...';
       if (resContainer) resContainer.innerHTML = '<div style="text-align:center; padding:2rem; color:#888;">Searching for your orders...</div>';
 
-      try {
-        let url = '/api/orders?';
-        if (val.includes('@')) {
-          url += `email=${encodeURIComponent(val.toLowerCase())}`;
-        } else if (/^\d+$/.test(val.replace(/\D/g, ''))) {
-          url += `phone=${encodeURIComponent(val)}`;
-        } else {
-          url = `/api/orders/${encodeURIComponent(val)}`;
+      // Email or phone lookup requires signed-in customer session to protect PII
+      const isEmailOrPhone = val.includes('@') || /^\+?[0-9\s-]{8,}$/.test(val);
+      if (isEmailOrPhone && !window.AuthEngine?.isLoggedIn?.()) {
+        if (btn) btn.textContent = 'SEARCH';
+        if (resContainer) {
+          resContainer.innerHTML = `
+            <div style="background:#fff; border:1px solid #e5e5e5; border-radius:4px; padding:1.75rem; text-align:center;">
+              <h4 style="margin:0 0 8px; text-transform:uppercase;">Sign In Required for Email / Phone Lookup</h4>
+              <p style="font-size:0.85rem; color:#555; margin:0 0 14px;">For privacy protection, viewing all orders by email or phone requires quick Instant OTP verification — or enter your <strong>Order ID (e.g. GR-...)</strong> or <strong>Delhivery AWB</strong> above.</p>
+              <button type="button" onclick="if(window.AuthEngine&&window.AuthEngine.openAuthModal){window.AuthEngine.openAuthModal('otp');}else{window.location.href='/login';}" style="background:#000; color:#fff; border:none; padding:10px 20px; font-weight:800; font-size:0.8rem; text-transform:uppercase; border-radius:2px; cursor:pointer;">SIGN IN WITH INSTANT OTP</button>
+            </div>
+          `;
         }
+        return;
+      }
 
-        const res = await fetch(url);
+      try {
+        const res = await fetch(`/api/orders/track?query=${encodeURIComponent(val)}`, {
+          credentials: 'same-origin'
+        });
         let orders = [];
         if (res.ok) {
           const data = await res.json();
@@ -625,23 +634,25 @@
       // Initial synchronous render using cached item metadata (0ms delay)
       const renderItems = (prods = []) => {
         container.innerHTML = list.map(item => {
-          const handle = typeof item === 'string' ? item : item.handle;
-          const cleanH = handle ? String(handle).split('?')[0].split('#')[0].trim().toLowerCase() : '';
-          const prod = prods.find(p => (p.handle || '').toLowerCase() === cleanH) || (typeof item === 'object' ? item : { title: handle, handle });
-          const img = prod.images?.[0]?.src || prod.image || '/images/photo_1.webp';
+          const rawHandle = typeof item === 'string' ? item : item.handle;
+          const cleanH = rawHandle ? String(rawHandle).split('?')[0].split('#')[0].trim().toLowerCase() : '';
+          const prod = prods.find(p => (p.handle || '').toLowerCase() === cleanH) || (typeof item === 'object' ? item : { title: rawHandle, handle: rawHandle });
+          const safeHandleAttr = encodeURIComponent(rawHandle || '');
+          const safeTitle = escapeAccountHtml(prod.title || rawHandle || 'Item');
+          const img = escapeAccountHtml(prod.images?.[0]?.src || prod.image || '/images/photo_1.webp');
           const price = prod.variants?.[0]?.price || prod.price || '1899';
 
           return `
             <div class="wishlist-card">
-              <a href="/products/${handle}"><img src="${img}" alt="${prod.title || handle}"></a>
+              <a href="/products/${safeHandleAttr}"><img src="${img}" alt="${safeTitle}"></a>
               <div class="wishlist-card-content">
                 <div>
-                  <a href="/products/${handle}" style="text-decoration:none; color:#111; font-weight:700; font-size:0.85rem; display:block; margin-bottom:4px;">${prod.title || handle}</a>
+                  <a href="/products/${safeHandleAttr}" style="text-decoration:none; color:#111; font-weight:700; font-size:0.85rem; display:block; margin-bottom:4px;">${safeTitle}</a>
                   <div style="font-weight:800; font-size:0.9rem; margin-bottom:1rem;">Rs. ${Number(price).toLocaleString('en-IN')}</div>
                 </div>
                 <div style="display:flex; gap:6px;">
-                  <a href="/products/${handle}" style="flex:1; background:#000; color:#fff; text-align:center; padding:8px 0; text-decoration:none; font-size:0.75rem; font-weight:800; text-transform:uppercase; border-radius:2px;">VIEW ITEM</a>
-                  <button onclick="removeWishlistItem('${handle}')" style="background:none; border:1px solid #ccc; padding:0 10px; cursor:pointer; border-radius:2px;">✕</button>
+                  <a href="/products/${safeHandleAttr}" style="flex:1; background:#000; color:#fff; text-align:center; padding:8px 0; text-decoration:none; font-size:0.75rem; font-weight:800; text-transform:uppercase; border-radius:2px;">VIEW ITEM</a>
+                  <button data-remove-wish="${escapeAccountHtml(rawHandle || '')}" onclick="removeWishlistItem(this.getAttribute('data-remove-wish'))" style="background:none; border:1px solid #ccc; padding:0 10px; cursor:pointer; border-radius:2px;">✕</button>
                 </div>
               </div>
             </div>

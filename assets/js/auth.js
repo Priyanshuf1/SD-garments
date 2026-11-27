@@ -128,6 +128,7 @@ const AuthEngine = {
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password })
       });
@@ -146,6 +147,7 @@ const AuthEngine = {
     try {
       const res = await fetch('/api/auth/signup', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(userData)
       });
@@ -164,6 +166,7 @@ const AuthEngine = {
     try {
       const res = await fetch('/api/auth/send-otp', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email })
       });
@@ -181,6 +184,7 @@ const AuthEngine = {
     try {
       const res = await fetch('/api/auth/forgot-password', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email })
       });
@@ -194,6 +198,7 @@ const AuthEngine = {
     try {
       const res = await fetch('/api/auth/reset-password', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, token, newPassword })
       });
@@ -212,6 +217,7 @@ const AuthEngine = {
     try {
       const res = await fetch('/api/auth/change-password', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${this.getToken() || ''}`
@@ -259,6 +265,7 @@ const AuthEngine = {
     try {
       const res = await fetch('/api/auth/verify-otp', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, token })
       });
@@ -274,8 +281,13 @@ const AuthEngine = {
   },
 
   async logout() {
+    const tok = this.getToken();
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: tok ? { 'Authorization': `Bearer ${tok}` } : {}
+      });
     } catch (e) {}
     localStorage.removeItem(this.USER_KEY);
     localStorage.removeItem(this.TOKEN_KEY);
@@ -501,6 +513,8 @@ const AuthEngine = {
       this.closeAuthModal();
       if (window.location.pathname.includes('/login')) {
         window.location.href = '/account';
+      } else if (window.location.pathname.includes('/account') && typeof window.initAccount === 'function') {
+        window.initAccount();
       }
     } else {
       errBox.textContent = res.message || 'Login failed';
@@ -612,12 +626,12 @@ const AuthEngine = {
         const cleanEmail = emailInput.value.trim();
         let devBadge = '';
         if (res.devCode) {
-          devBadge = `<div style="margin-top:8px; padding:6px 10px; background:#fff3cd; color:#856404; border-radius:4px; font-size:0.75rem; font-weight:700;">Demo / Fallback Code: <span style="font-size:1rem; letter-spacing:0.12em; color:#000;">${res.devCode}</span></div>`;
+          devBadge = `<div style="margin-top:8px; padding:6px 10px; background:#fff3cd; color:#856404; border-radius:4px; font-size:0.75rem; font-weight:700;">Demo / Fallback Code: <span style="font-size:1rem; letter-spacing:0.12em; color:#000;">${this.escapeHtml(res.devCode)}</span></div>`;
         }
         successBox.innerHTML = `
           <div style="line-height:1.5;">
             <div style="font-weight:800; font-size:0.9rem; margin-bottom:4px;">📧 Login Code Dispatched</div>
-            <div>A 6-digit verification code has been dispatched to <strong>${cleanEmail}</strong>.</div>
+            <div>A 6-digit verification code has been dispatched to <strong>${this.escapeHtml(cleanEmail)}</strong>.</div>
             <div style="font-size:0.75rem; color:#444; margin-top:6px;">Please check your Gmail inbox (and Spam or Promotions folder) and enter the 6-digit code below.</div>
             ${devBadge}
           </div>
@@ -648,6 +662,8 @@ const AuthEngine = {
         this.closeAuthModal();
         if (window.location.pathname.includes('/login')) {
           window.location.href = '/account';
+        } else if (window.location.pathname.includes('/account') && typeof window.initAccount === 'function') {
+          window.initAccount();
         }
       } else {
         errBox.textContent = res.message || 'Invalid or expired code';
@@ -676,6 +692,8 @@ const AuthEngine = {
       this.closeAuthModal();
       if (window.location.pathname.includes('/login')) {
         window.location.href = '/account';
+      } else if (window.location.pathname.includes('/account') && typeof window.initAccount === 'function') {
+        window.initAccount();
       }
     } else {
       errBox.textContent = res.message || 'Signup failed';

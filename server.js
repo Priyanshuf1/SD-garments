@@ -1452,8 +1452,14 @@ async function sendOrderConfirmationEmail(order) {
             </tr>
             <tr>
               <td style="color: #888888; padding: 4px 0;">Express Shipping (19,000+ PIN Codes)</td>
-              <td style="color: #4caf50; text-align: right; padding: 4px 0; font-weight: 700;">FREE</td>
+              <td style="color: #4caf50; text-align: right; padding: 4px 0; font-weight: 700;">${Number(order.shipping || 0) > 0 ? '₹' + Number(order.shipping).toLocaleString('en-IN') : 'FREE'}</td>
             </tr>
+            ${Number(order.discount || 0) > 0 ? `
+            <tr>
+              <td style="color: #888888; padding: 4px 0;">Promo Discount${order.discountCode ? ` (${escapeHtml(order.discountCode)})` : ''}</td>
+              <td style="color: #4caf50; text-align: right; padding: 4px 0; font-weight: 700;">-₹${Number(order.discount).toLocaleString('en-IN')}</td>
+            </tr>
+            ` : ''}
             <tr>
               <td style="color: #888888; padding: 4px 0;">Payment Method</td>
               <td style="color: #ffffff; text-align: right; padding: 4px 0;">${escapeHtml(order.paymentMethod || 'Cash on Delivery (COD)')}</td>
@@ -1881,7 +1887,7 @@ async function handleGetSingleOrder(req, res, orderId) {
     }
   }
 
-  return sendJson(res, 200, { success: true, order });
+  return sendJson(res, 200, { success: true, order: security.isAdminAuthorized(req) ? order : customerOrderView(order) });
 }
 
 async function handleGetProducts(req, res, parsedUrl) {
@@ -2906,10 +2912,15 @@ async function handleUpdateOrder(req, res, id) {
   if (payload.orderStatus) {
     if (!allowedOrderStatuses.has(String(payload.orderStatus))) return sendJson(res, 400, { success: false, message: 'Invalid order status.' });
     order.orderStatus = String(payload.orderStatus);
+    if (order.orderStatus === 'Cancelled') order.status = 'cancelled';
+    else if (order.orderStatus === 'Refunded') order.status = 'refunded';
+    else if (order.orderStatus === 'Delivered') order.status = 'fulfilled';
   }
   if (payload.paymentStatus) {
     if (!allowedPaymentStatuses.has(String(payload.paymentStatus))) return sendJson(res, 400, { success: false, message: 'Payment status can only be changed by the payment verification flow.' });
     order.paymentStatus = String(payload.paymentStatus);
+    if (order.paymentStatus === 'Paid' && !['cancelled', 'refunded', 'fulfilled'].includes(String(order.status || ''))) order.status = 'paid';
+    else if (order.paymentStatus === 'Refunded') order.status = 'refunded';
   }
   if (payload.paymentMethod) order.paymentMethod = cleanText(payload.paymentMethod, 80);
   if (payload.trackingNumber !== undefined) order.trackingNumber = cleanText(payload.trackingNumber, 80);
@@ -3075,7 +3086,7 @@ function generatePrintablePackingSlip(order, waybill) {
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Delhivery Express Shipping Label - ${waybill}</title>
+  <title>Delhivery Express Shipping Label - ${escapeHtml(waybill)}</title>
   <style>
     @page { size: 100mm 150mm; margin: 0; }
     * { box-sizing: border-box; }
@@ -3216,17 +3227,17 @@ function generatePrintablePackingSlip(order, waybill) {
     <div class="routing-banner">
       <div>
         <div style="font-size: 9px; text-transform: uppercase; opacity: 0.8;">DESTINATION PIN</div>
-        <div class="routing-pin">${pin}</div>
+        <div class="routing-pin">${escapeHtml(pin)}</div>
       </div>
       <div class="routing-mode">${paymentMode} ${isCod ? '₹' + codAmount : 'PAID'}</div>
     </div>
 
     <div class="address-section">
       <div style="font-weight: 800; font-size: 12px; margin-bottom: 3px;">SHIP TO:</div>
-      <div style="font-weight: 700; font-size: 13px;">${cust.name || 'Valued Client'}</div>
-      <div>${cust.address || ''} ${cust.locality || ''}</div>
-      <div>${cust.city || ''}, ${cust.state || ''} - <strong>${pin}</strong></div>
-      <div style="margin-top: 4px; font-weight: 700;">Phone: ${cust.phone || 'N/A'}</div>
+      <div style="font-weight: 700; font-size: 13px;">${escapeHtml(cust.name || 'Valued Client')}</div>
+      <div>${escapeHtml(cust.address || '')} ${escapeHtml(cust.locality || '')}</div>
+      <div>${escapeHtml(cust.city || '')}, ${escapeHtml(cust.state || '')} - <strong>${escapeHtml(pin)}</strong></div>
+      <div style="margin-top: 4px; font-weight: 700;">Phone: ${escapeHtml(cust.phone || 'N/A')}</div>
     </div>
 
     <table class="items-table">
@@ -3240,17 +3251,17 @@ function generatePrintablePackingSlip(order, waybill) {
       <tbody>
         ${items.map(it => `
           <tr>
-            <td>${it.title || 'ALLEYRICH Apparel'}</td>
-            <td style="text-align: center; font-weight: 700;">${it.size || 'M'}</td>
-            <td style="text-align: center; font-weight: 700;">${it.quantity || 1}</td>
+            <td>${escapeHtml(it.title || 'ALLEYRICH Apparel')}</td>
+            <td style="text-align: center; font-weight: 700;">${escapeHtml(it.size || 'M')}</td>
+            <td style="text-align: center; font-weight: 700;">${Number(it.quantity || 1)}</td>
           </tr>
         `).join('')}
       </tbody>
     </table>
 
     <div style="display: flex; justify-content: space-between; border-top: 1px solid #000; padding: 4px 0; font-weight: 700;">
-      <span>Order: #${order.id} (${orderDate})</span>
-      <span>Total: ₹${order.total || 0}</span>
+      <span>Order: #${escapeHtml(order.id)} (${escapeHtml(orderDate)})</span>
+      <span>Total: ₹${Number(order.total || 0).toLocaleString('en-IN')}</span>
     </div>
 
     <div class="seller-section">
@@ -3459,7 +3470,8 @@ async function handleCashfreeWebhook(req, res) {
 
   if (order.paymentStatus !== 'Paid') {
     order.paymentStatus = 'Paid';
-    order.cashfreePaymentId = payment.cf_payment_id || payment.cf_payment_id || null;
+    order.status = 'paid';
+    order.cashfreePaymentId = payment.cf_payment_id || null;
     order.updatedAt = new Date().toISOString();
     if (!writeJsonFile('orders.json', orders)) {
       cashfreeWebhookEvents.delete(eventId);
@@ -3467,6 +3479,24 @@ async function handleCashfreeWebhook(req, res) {
     }
     memoryOrders = orders;
     memoryOrdersLastFetch = Date.now();
+    if (db && db.isConfigured && db.orders && typeof db.orders.create === 'function') {
+      try {
+        await db.orders.create(order);
+        if (db.payments && typeof db.payments.create === 'function') {
+          await db.payments.create({
+            orderId: order.id,
+            provider: 'cashfree',
+            providerOrderId: order.cashfreeOrderId || gatewayOrderId,
+            providerPaymentId: order.cashfreePaymentId,
+            amountPaise: order.total_paise || Math.round(Number(order.total || 0) * 100),
+            status: 'paid',
+            rawResponse: payment
+          }).catch(() => {});
+        }
+      } catch (dbErr) {
+        console.warn('AWS RDS webhook payment persist warning:', dbErr.message);
+      }
+    }
     await syncOrderToSupabase(order);
     sendOrderConfirmationEmail(order).catch(() => {});
   }
@@ -3498,6 +3528,7 @@ async function handleCashfreeVerify(req, res, id) {
   }
 
   order.paymentStatus = 'Paid';
+  order.status = 'paid';
   order.paymentMethod = order.paymentMethod || 'Cashfree Online Payment';
   order.cashfreePaymentId = verification.paymentId;
   order.updatedAt = new Date().toISOString();
@@ -3505,9 +3536,19 @@ async function handleCashfreeVerify(req, res, id) {
   if (!writeJsonFile('orders.json', orders)) return sendJson(res, 500, { success: false, message: 'Unable to save payment confirmation.' });
   memoryOrders = orders;
   memoryOrdersLastFetch = Date.now();
-  if (db && db.orders && typeof db.orders.create === 'function') {
+  if (db && db.isConfigured && db.orders && typeof db.orders.create === 'function') {
     try {
       await db.orders.create(order);
+      if (db.payments && typeof db.payments.create === 'function') {
+        await db.payments.create({
+          orderId: order.id,
+          provider: 'cashfree',
+          providerOrderId: order.cashfreeOrderId || order.id,
+          providerPaymentId: verification.paymentId,
+          amountPaise: order.total_paise || Math.round(Number(order.total || 0) * 100),
+          status: 'paid'
+        }).catch(() => {});
+      }
     } catch (e) {}
   }
   await syncOrderToSupabase(order);
@@ -3646,8 +3687,13 @@ async function handleGenericWebhook(req, res, providerName = 'razorpay') {
 }
 
 async function handleConfirmCodOrder(req, res) {
+  const clientIp = security.getClientIp(req);
   const payload = await parseBody(req);
-  const orderId = payload.orderId;
+  const orderId = cleanText(payload.orderId || '', 60);
+  const codConfirmLimit = await redis.checkRateLimit(`cod_confirm:${clientIp}:${orderId}`, 8, 600);
+  if (!codConfirmLimit.allowed) {
+    return sendJson(res, 429, { success: false, message: 'Too many confirmation attempts. Please try again later.' }, { 'Retry-After': String(codConfirmLimit.resetAfterSeconds) });
+  }
   const code = String(payload.confirmationCode || payload.code || '').trim();
   const token = String(payload.token || '').trim();
 
@@ -3770,18 +3816,18 @@ async function appHandler(req, res) {
   // Phase 3: Content-Security-Policy (CSP)
   const cspDirectives = [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://prod.spline.design https://unpkg.com https://cdn.jsdelivr.net https://checkout.razorpay.com https://challenges.cloudflare.com",
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://prod.spline.design https://unpkg.com https://cdn.jsdelivr.net https://checkout.razorpay.com https://sdk.cashfree.com https://challenges.cloudflare.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob: https:",
     "media-src 'self' blob: data: https:",
-    "connect-src 'self' https://prod.spline.design https://*.spline.design https://api.razorpay.com https://checkout.razorpay.com https://challenges.cloudflare.com https://*.supabase.co https://*.delhivery.com",
+    "connect-src 'self' https://prod.spline.design https://*.spline.design https://api.razorpay.com https://checkout.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://sdk.cashfree.com https://challenges.cloudflare.com https://*.supabase.co https://*.delhivery.com",
     "worker-src 'self' blob:",
     "child-src 'self' blob:",
-    "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://challenges.cloudflare.com",
+    "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://sdk.cashfree.com https://challenges.cloudflare.com",
     "frame-ancestors 'none'",
     "base-uri 'self'",
-    "form-action 'self' https://checkout.razorpay.com",
+    "form-action 'self' https://checkout.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com",
     "report-uri /csp-report"
   ].join('; ');
 
@@ -4806,6 +4852,19 @@ async function appHandler(req, res) {
       if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
         return sendJson(res, 413, { success: false, message: 'Image must be between 1 byte and 5MB.' });
       }
+      // Verify actual binary magic bytes match declared image format (blocks HTML/SVG/script polyglots)
+      const isPng = buffer.length >= 4 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47;
+      const isJpeg = buffer.length >= 3 && buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF;
+      const isGif = buffer.length >= 4 && buffer.subarray(0, 4).toString('ascii') === 'GIF8';
+      const isWebp = buffer.length >= 12 && buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+      if (
+        (extension === '.png' && !isPng) ||
+        (extension === '.jpg' && !isJpeg) ||
+        (extension === '.gif' && !isGif) ||
+        (extension === '.webp' && !isWebp)
+      ) {
+        return sendJson(res, 400, { success: false, message: 'Uploaded file contents do not match an authentic PNG, JPEG, GIF, or WebP image.' });
+      }
 
       const rawName = (payload.filename || 'photo').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 30);
       const filename = `alleyrich_${Date.now()}_${rawName}${extension}`;
@@ -4890,11 +4949,19 @@ async function appHandler(req, res) {
       if (payload.data) {
         // Base64 data provided
         let buffer;
-        const matches = String(payload.data).match(/^data:[^;]+;base64,(.+)$/);
+        const matches = String(payload.data).match(/^data:video\/(mp4|webm);base64,(.+)$/i);
         if (matches) {
-          buffer = Buffer.from(matches[1], 'base64');
+          buffer = Buffer.from(matches[2], 'base64');
         } else {
-          buffer = Buffer.from(payload.data, 'base64');
+          buffer = Buffer.from(String(payload.data), 'base64');
+        }
+        if (!buffer.length || buffer.length > 15 * 1024 * 1024) {
+          return sendJson(res, 413, { success: false, message: 'Video file must be between 1 byte and 15MB.' });
+        }
+        const isMp4 = buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp';
+        const isWebm = buffer.length >= 4 && buffer[0] === 0x1A && buffer[1] === 0x45 && buffer[2] === 0xDF && buffer[3] === 0xA3;
+        if (!isMp4 && !isWebm) {
+          return sendJson(res, 400, { success: false, message: 'Uploaded binary is not a valid MP4 or WebM video.' });
         }
         fs.writeFileSync(destPath, buffer);
       } else if (payload.url) {
@@ -5263,7 +5330,6 @@ async function appHandler(req, res) {
       }
 
       let userId = `CUST-${Math.floor(1000 + Math.random() * 9000)}`;
-      let authToken = security.createCustomerSession(userId, email);
       let supabaseProfile = null;
 
       // 1. Supabase Auth Registration
@@ -5282,9 +5348,6 @@ async function appHandler(req, res) {
 
           if (supaRes.success && supaRes.user) {
             userId = supaRes.user.id;
-            authToken = supaRes.token && !String(supaRes.token).startsWith('tok_')
-              ? supaRes.token
-              : security.createCustomerSession(userId, email);
             supabaseProfile = supaRes.user;
           }
         } catch (supaErr) {
@@ -5805,11 +5868,18 @@ async function appHandler(req, res) {
         });
       }
 
-      // Verification failed: increment attempts, enforce max 5 attempts lockout
+      // Verification failed: increment attempts (both in-memory and shared Redis), enforce max 5 attempts lockout
       const attemptRes = security.recordOtpVerifyAttempt(email, clientIp, false);
-      if (attemptRes.lockedOut) {
+      let redisFailLocked = false;
+      try {
+        const distFail = await redis.checkRateLimit(`otp_verify_fail:${email}`, 4, 900);
+        if (!distFail.allowed) redisFailLocked = true;
+      } catch (_) {}
+
+      if (attemptRes.lockedOut || redisFailLocked) {
         otpCache.delete(email);
         await redis.cacheDel(`otp:${email}`);
+        security.deleteOtpDisk(email);
         await redis.cacheSet(`otp_fail:${email}`, 5, 900);
         if (db && db.events && typeof db.events.deleteOtp === 'function') {
           await db.events.deleteOtp(email).catch(() => {});
@@ -5817,7 +5887,10 @@ async function appHandler(req, res) {
         if (supabase.isConfigured && supabase.otp) {
           await supabase.otp.delete(email).catch(() => {});
         }
-        return sendJson(res, 429, { success: false, message: attemptRes.message }, { 'Retry-After': '900' });
+        return sendJson(res, 429, {
+          success: false,
+          message: attemptRes.lockedOut ? attemptRes.message : 'Too many failed verification attempts. Code deactivated. Please request a new code.'
+        }, { 'Retry-After': '900' });
       }
 
       return sendJson(res, 400, { success: false, message: attemptRes.message });
@@ -5885,16 +5958,30 @@ async function appHandler(req, res) {
 
       const dispatched = await sendPasswordResetEmail(email, resetCode);
 
+      if (!dispatched && process.env.NODE_ENV === 'production') {
+        otpCache.delete(resetKey);
+        await redis.cacheDel(`otp:${resetKey}`).catch(() => {});
+        security.deleteOtpDisk(resetKey);
+        if (db && db.events && typeof db.events.deleteOtp === 'function') {
+          await db.events.deleteOtp(resetKey).catch(() => {});
+        }
+        return sendJson(res, 503, {
+          success: false,
+          message: 'Password reset email service is temporarily unavailable. Please try again shortly.'
+        });
+      }
+
       return sendJson(res, 200, {
         success: true,
         emailSent: dispatched,
-        ...(!dispatched || process.env.NODE_ENV !== 'production' ? { devCode: resetCode } : {}),
+        ...(process.env.NODE_ENV !== 'production' ? { devCode: resetCode } : {}),
         message: 'A 6-digit password reset code has been dispatched to your email address.'
       });
     }
 
     // POST /api/auth/reset-password
     if (authRoute === 'reset-password' && req.method === 'POST') {
+      const clientIp = security.getClientIp(req);
       const payload = await parseBody(req);
       const email = (payload.email || '').toLowerCase().trim();
       const token = String(payload.token || payload.otp || payload.code || '').replace(/\D/g, '').trim();
@@ -5908,12 +5995,26 @@ async function appHandler(req, res) {
         return sendJson(res, 400, { success: false, message: 'Password must be between 8 and 128 characters' });
       }
 
+      const resetKey = `reset:${email}`;
+      let resetLocked = false;
+      try {
+        if (redis && await redis.cacheGet(`reset_locked:${email}`)) {
+          resetLocked = true;
+        }
+      } catch (_) {}
+
+      if (resetLocked) {
+        return sendJson(res, 429, {
+          success: false,
+          message: 'Too many failed reset attempts. Code invalidated for security. Please request a new reset code.'
+        }, { 'Retry-After': '900' });
+      }
+
       let verified = false;
       const now = Date.now();
-      const resetKey = `reset:${email}`;
 
-      // 1. In-memory check
-      const cached = otpCache.get(resetKey) || otpCache.get(email);
+      // 1. In-memory check (strictly resetKey, never fall back to login OTP)
+      const cached = otpCache.get(resetKey);
       if (cached && now <= cached.expiresAt) {
         if (cached.code === token || security.compareOtpCode(token, cached.codeHash)) {
           verified = true;
@@ -5923,7 +6024,7 @@ async function appHandler(req, res) {
       // 2. Redis check
       if (!verified && redis) {
         try {
-          const redisOtp = await redis.cacheGet(`otp:${resetKey}`) || await redis.cacheGet(`otp:${email}`);
+          const redisOtp = await redis.cacheGet(`otp:${resetKey}`);
           if (redisOtp && now <= redisOtp.expiresAt) {
             if ((redisOtp.code && String(redisOtp.code) === token) || security.compareOtpCode(token, redisOtp.codeHash)) {
               verified = true;
@@ -5935,7 +6036,7 @@ async function appHandler(req, res) {
       // 3. PostgreSQL RDS check
       if (!verified && db && db.events && typeof db.events.getOtp === 'function') {
         try {
-          const dbOtp = await db.events.getOtp(resetKey) || await db.events.getOtp(email);
+          const dbOtp = await db.events.getOtp(resetKey);
           if (dbOtp && now <= dbOtp.expiresAt) {
             if (security.compareOtpCode(token, dbOtp.code) || String(dbOtp.code) === token) {
               verified = true;
@@ -5946,7 +6047,7 @@ async function appHandler(req, res) {
 
       // 4. Disk check
       if (!verified) {
-        const diskOtp = security.getOtpDisk(resetKey) || security.getOtpDisk(email);
+        const diskOtp = security.getOtpDisk(resetKey);
         if (diskOtp && now <= diskOtp.expiresAt) {
           if (security.compareOtpCode(token, diskOtp.codeHash)) {
             verified = true;
@@ -5955,13 +6056,35 @@ async function appHandler(req, res) {
       }
 
       if (!verified) {
+        const attemptRes = security.recordOtpVerifyAttempt(resetKey, clientIp, false);
+        let redisResetLocked = false;
+        try {
+          const distResetFail = await redis.checkRateLimit(`reset_verify_fail:${email}`, 4, 900);
+          if (!distResetFail.allowed) redisResetLocked = true;
+        } catch (_) {}
+
+        if (attemptRes.lockedOut || redisResetLocked) {
+          otpCache.delete(resetKey);
+          await redis.cacheDel(`otp:${resetKey}`).catch(() => {});
+          security.deleteOtpDisk(resetKey);
+          if (db && db.events && typeof db.events.deleteOtp === 'function') {
+            await db.events.deleteOtp(resetKey).catch(() => {});
+          }
+          try { await redis.cacheSet(`reset_locked:${email}`, 1, 900); } catch (_) {}
+          return sendJson(res, 429, {
+            success: false,
+            message: 'Too many failed reset attempts. Code invalidated for security. Please request a new reset code.'
+          }, { 'Retry-After': '900' });
+        }
+
         return sendJson(res, 400, {
           success: false,
           message: 'Invalid or expired password reset code. Please request a new code.'
         });
       }
 
-      // Cleanup reset code across all stores
+      // Clear failed counter & cleanup reset code across all stores
+      security.recordOtpVerifyAttempt(resetKey, clientIp, true);
       otpCache.delete(resetKey);
       otpCache.delete(email);
       await redis.cacheDel(`otp:${resetKey}`).catch(() => {});
@@ -6581,14 +6704,37 @@ async function appHandler(req, res) {
         return sendJson(res, 400, { success: false, message: 'Payment verification failed.' });
       }
 
+      if (order.paymentStatus === 'Paid') {
+        return sendJson(res, 200, { success: true, message: 'Payment already confirmed', order: customerOrderView(order) });
+      }
+
       order.paymentStatus = 'Paid';
+      order.status = 'paid';
       order.cashfreePaymentId = verification.paymentId;
       order.updatedAt = new Date().toISOString();
 
       if (!writeJsonFile('orders.json', orders)) return sendJson(res, 500, { success: false, message: 'Unable to save payment confirmation.' });
       memoryOrders = orders;
       memoryOrdersLastFetch = Date.now();
+      if (db && db.isConfigured && db.orders && typeof db.orders.create === 'function') {
+        try {
+          await db.orders.create(order);
+          if (db.payments && typeof db.payments.create === 'function') {
+            await db.payments.create({
+              orderId: order.id,
+              provider: 'cashfree',
+              providerOrderId: order.cashfreeOrderId || order.id,
+              providerPaymentId: verification.paymentId,
+              amountPaise: order.total_paise || Math.round(Number(order.total || 0) * 100),
+              status: 'paid'
+            }).catch(() => {});
+          }
+        } catch (dbErr) {
+          console.warn('AWS RDS checkout payment persist warning:', dbErr.message);
+        }
+      }
       await syncOrderToSupabase(order);
+      sendOrderConfirmationEmail(order).catch(() => {});
       return sendJson(res, 200, { success: true, message: 'Payment confirmed & order marked Paid', order: customerOrderView(order) });
     }
 
@@ -7234,6 +7380,29 @@ if (!process.env.VERCEL && require.main === module) {
       console.log('🎥 6 High-Definition Videos Ready & Streaming Locally');
       console.log('==================================================\n');
     });
+
+    // Leader-only scheduled reconciliation (every 15 min) to cancel stale >30m unpaid holds & release inventory
+    if (process.env.NODE_ENV !== 'test' && (!cluster.isWorker || cluster.worker.id === 1)) {
+      const reconTimer = setInterval(async () => {
+        try {
+          const r = await reconciliation.reconcileStuckOrders({
+            maxAgeMinutes: 30,
+            releaseInventoryFn: releaseInventory,
+            getAllOrdersFn: getAllOrders,
+            readJsonFileFn: readJsonFile,
+            writeJsonFileFn: writeJsonFile
+          });
+          if (r && r.reconciledCount > 0) {
+            memoryOrders = null;
+            memoryOrdersLastFetch = 0;
+            console.log(`♻️ [RECONCILIATION] Released inventory for ${r.reconciledCount} stale unpaid order(s):`, r.cancelledOrders);
+          }
+        } catch (err) {
+          console.warn('[RECONCILIATION SCHEDULE NOTICE]:', err.message);
+        }
+      }, 15 * 60 * 1000);
+      if (reconTimer.unref) reconTimer.unref();
+    }
   }
 }
 

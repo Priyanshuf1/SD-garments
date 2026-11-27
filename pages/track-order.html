@@ -449,14 +449,15 @@
         { title: 'Delivered', status: 'pending', description: 'Package safely delivered' }
       ];
 
+      const escTrack = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       steps.forEach(step => {
         const stepEl = document.createElement('div');
-        stepEl.className = 'timeline-step ' + (step.status || '');
+        stepEl.className = 'timeline-step ' + escTrack(step.status || '');
         stepEl.innerHTML = `
           <div class="step-marker">${step.status === 'completed' ? '✓' : ''}</div>
-          <div class="step-title">${step.title}</div>
-          <div class="step-desc">${step.description || ''}</div>
-          ${step.time ? `<div class="step-time">${step.time}</div>` : ''}
+          <div class="step-title">${escTrack(step.title)}</div>
+          <div class="step-desc">${escTrack(step.description || '')}</div>
+          ${step.time ? `<div class="step-time">${escTrack(step.time)}</div>` : ''}
         `;
         timelineBox.appendChild(stepEl);
       });
@@ -468,12 +469,12 @@
         const row = document.createElement('div');
         row.className = 'item-row';
         row.innerHTML = `
-          <img src="${it.image || '/assets/ar-logo.png'}" class="item-img" alt="${it.title}">
+          <img src="${escTrack(it.image || '/assets/ar-logo.png')}" class="item-img" alt="${escTrack(it.title)}">
           <div style="flex:1;">
-            <div style="font-weight:700; color:#fff; font-size:0.95rem;">${it.title}</div>
-            <div style="font-size:0.8rem; color:#888;">Size: ${it.size || 'L'} &bull; Qty: ${it.quantity || 1}</div>
+            <div style="font-weight:700; color:#fff; font-size:0.95rem;">${escTrack(it.title)}</div>
+            <div style="font-size:0.8rem; color:#888;">Size: ${escTrack(it.size || 'L')} &bull; Qty: ${Number(it.quantity || 1)}</div>
           </div>
-          <div style="font-weight:800; color:#fff;">₹${((it.price || 0) * (it.quantity || 1)).toLocaleString('en-IN')}</div>
+          <div style="font-weight:800; color:#fff;">₹${((Number(it.price) || 0) * (Number(it.quantity) || 1)).toLocaleString('en-IN')}</div>
         `;
         itemsList.appendChild(row);
       });

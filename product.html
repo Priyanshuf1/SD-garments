@@ -1179,8 +1179,8 @@
 
   <script src="/assets/js/app.js?v=20261127"></script>
   <script src="/assets/js/wishlist.js?v=20261127"></script>
-  <script src="/assets/js/auth.js?v=20261127"></script>
-  <script src="/assets/js/quick-buy.js?v=20261127"></script>
+  <script src="/assets/js/auth.js?v=20261128"></script>
+  <script src="/assets/js/quick-buy.js?v=20261128"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       const params = new URLSearchParams(window.location.search);
@@ -1342,18 +1342,33 @@
         ? currentProduct.variants
         : [{title: 'S'}, {title: 'M'}, {title: 'L'}, {title: 'XL'}, {title: 'XXL'}];
 
-      let selectedSize = sizes[0].title || 'Default';
-      let selectedVariantPrice = basePrice;
+      const isVariantInStock = (v) => v && v.available !== false && Number(v.inventory_quantity ?? 100) > 0;
+      let defaultIdx = sizes.findIndex(isVariantInStock);
+      const anyInStock = defaultIdx !== -1;
+      if (defaultIdx === -1) defaultIdx = 0;
+
+      let selectedVariantObj = sizes[defaultIdx];
+      let selectedSize = selectedVariantObj.title || 'Default';
+      let selectedVariantPrice = parseFloat(selectedVariantObj.price ?? basePrice);
+      if (anyInStock) {
+        const vRawComp = selectedVariantObj.compare_at_price !== undefined ? selectedVariantObj.compare_at_price : rawBaseCompare;
+        const vCompare = (vRawComp !== undefined && vRawComp !== null && vRawComp !== '') ? parseFloat(vRawComp) : 0;
+        renderPricing(selectedVariantPrice, vCompare);
+      }
       const sizeContainer = document.getElementById('size-options-container');
-      sizeContainer.innerHTML = sizes.map((s, i) => `
-        <button type="button" class="size-option-pill ${i === 0 ? 'active' : ''}" data-idx="${i}">${s.title || 'Default'}</button>
-      `).join('');
+      const escPdp = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      sizeContainer.innerHTML = sizes.map((s, i) => {
+        const inStock = isVariantInStock(s);
+        return `<button type="button" class="size-option-pill ${i === defaultIdx ? 'active' : ''}" data-idx="${i}" ${!inStock ? 'disabled style="opacity:0.4;text-decoration:line-through;cursor:not-allowed;" title="Sold Out"' : ''}>${escPdp(s.title || 'Default')}${!inStock ? ' (Out)' : ''}</button>`;
+      }).join('');
 
       sizeContainer.querySelectorAll('.size-option-pill').forEach((btn, idx) => {
         btn.onclick = () => {
+          if (btn.disabled) return;
           sizeContainer.querySelectorAll('.size-option-pill').forEach(p => p.classList.remove('active'));
           btn.classList.add('active');
           const variantObj = sizes[idx];
+          selectedVariantObj = variantObj;
           selectedSize = variantObj.title || 'Default';
           const vPrice = parseFloat(variantObj.price ?? basePrice);
           selectedVariantPrice = vPrice;
@@ -1373,9 +1388,16 @@
         qty++; qtyVal.textContent = qty;
       };
 
-      // Add to Cart
-      document.getElementById('pdp-add-cart-btn').onclick = () => {
-        GenrageApp.addToCart(currentProduct, { title: selectedSize, price: selectedVariantPrice }, qty);
+      // Add to Cart & Sold Out state
+      const addCartBtnEl = document.getElementById('pdp-add-cart-btn');
+      const buyNowBtnEl = document.getElementById('pdp-buy-now-btn');
+      if (!anyInStock) {
+        if (addCartBtnEl) { addCartBtnEl.disabled = true; addCartBtnEl.textContent = 'SOLD OUT'; addCartBtnEl.style.opacity = '0.5'; addCartBtnEl.style.cursor = 'not-allowed'; }
+        if (buyNowBtnEl) { buyNowBtnEl.disabled = true; buyNowBtnEl.style.opacity = '0.5'; buyNowBtnEl.style.cursor = 'not-allowed'; }
+      }
+      addCartBtnEl.onclick = () => {
+        if (!anyInStock || !isVariantInStock(selectedVariantObj)) return;
+        GenrageApp.addToCart(currentProduct, { ...selectedVariantObj, title: selectedSize, price: selectedVariantPrice }, qty);
       };
 
       // PDP Wishlist Button
@@ -1402,7 +1424,8 @@
       const pdpBuyNowBtn = document.getElementById('pdp-buy-now-btn');
       if (pdpBuyNowBtn) {
         pdpBuyNowBtn.onclick = () => {
-          GenrageApp.addToCart(currentProduct, { title: selectedSize, price: selectedVariantPrice }, qty);
+          if (!anyInStock || !isVariantInStock(selectedVariantObj)) return;
+          GenrageApp.addToCart(currentProduct, { ...selectedVariantObj, title: selectedSize, price: selectedVariantPrice }, qty);
           window.location.href = '/checkout';
         };
       }

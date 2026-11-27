@@ -3086,6 +3086,9 @@ _Limited archival drop • Ships under 48h • No restocks_
 })();
 
 const Admin = {
+  esc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  },
   products: [],
   filteredProducts: [],
   collections: [],
@@ -3640,19 +3643,19 @@ const Admin = {
 
     tbody.innerHTML = recent.map(o => `
       <tr>
-        <td style="font-weight:700;letter-spacing:0.05em;">#${o.id}</td>
+        <td style="font-weight:700;letter-spacing:0.05em;">#${this.esc(o.id)}</td>
         <td>
-          <div style="font-weight:700;">${o.customer?.name || 'Customer'}</div>
-          <div style="font-size:13px;color:var(--text-muted);">${o.customer?.city || 'India'}</div>
+          <div style="font-weight:700;">${this.esc(o.customer?.name || 'Customer')}</div>
+          <div style="font-size:13px;color:var(--text-muted);">${this.esc(o.customer?.city || 'India')}</div>
         </td>
         <td>${o.items?.length || 1} items</td>
         <td style="font-weight:700;">₹${Number(o.total).toLocaleString('en-IN')}</td>
-        <td><span class="badge ${o.paymentStatus === 'Paid' ? 'badge-success' : 'badge-warning'}">${o.paymentStatus}</span></td>
-        <td><span class="badge ${this.getOrderBadgeClass(o.orderStatus)}">${o.orderStatus}</span></td>
+        <td><span class="badge ${o.paymentStatus === 'Paid' ? 'badge-success' : 'badge-warning'}">${this.esc(o.paymentStatus)}</span></td>
+        <td><span class="badge ${this.getOrderBadgeClass(o.orderStatus)}">${this.esc(o.orderStatus)}</span></td>
         <td style="color:var(--text-muted);font-size:13px;">${new Date(o.createdAt).toLocaleDateString('en-IN')}</td>
         <td>
-          <button class="btn btn-secondary btn-sm" onclick="Admin.openOrderModal('${o.id}')">Manage</button>
-              ${(o.trackingNumber || o.delhiveryWaybill) ? `<button onclick="Admin.printLabel('${o.id}')" class="btn btn-secondary btn-sm" style="padding:4px 7px;font-size:12px;" title="Print Delhivery Label">🏷️ Label</button>` : ''}
+          <button class="btn btn-secondary btn-sm" data-order-id="${this.esc(o.id)}" onclick="Admin.openOrderModal(this.getAttribute('data-order-id'))">Manage</button>
+              ${(o.trackingNumber || o.delhiveryWaybill) ? `<button data-order-id="${this.esc(o.id)}" onclick="Admin.printLabel(this.getAttribute('data-order-id'))" class="btn btn-secondary btn-sm" style="padding:4px 7px;font-size:12px;" title="Print Delhivery Label">🏷️ Label</button>` : ''}
         </td>
       </tr>
     `).join('');
@@ -4541,15 +4544,15 @@ const Admin = {
 
       const itemsHtml = itemsList.map(it => `
         <div style="display:flex;align-items:center;gap:8px;padding:3px 0;">
-          <img src="${it.image || '/images/photo_1.webp'}"
-               alt="${it.title}"
+          <img src="${this.esc(it.image || '/images/photo_1.webp')}"
+               alt="${this.esc(it.title)}"
                style="width:38px;height:38px;object-fit:cover;border-radius:4px;border:1px solid var(--border-color);flex-shrink:0;background:rgba(255,255,255,0.03);"
                onerror="this.src='/images/photo_1.webp'">
           <div style="font-size:13px;line-height:1.25;overflow:hidden;">
-            <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;" title="${it.title}">${it.title}</div>
+            <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;" title="${this.esc(it.title)}">${this.esc(it.title)}</div>
             <div style="color:var(--text-muted);font-size:13px;margin-top:2px;">
-              <span class="badge" style="background:rgba(255,255,255,0.08);padding:1px 5px;font-size:11.5px;">Size: ${it.size || 'L'}</span>
-              <span style="margin-left:4px;color:var(--text-sub);">Qty: <strong>${it.quantity || it.qty || 1}</strong></span>
+              <span class="badge" style="background:rgba(255,255,255,0.08);padding:1px 5px;font-size:11.5px;">Size: ${this.esc(it.size || 'L')}</span>
+              <span style="margin-left:4px;color:var(--text-sub);">Qty: <strong>${Number(it.quantity || it.qty || 1)}</strong></span>
             </div>
           </div>
         </div>
@@ -4557,34 +4560,34 @@ const Admin = {
 
       return `
         <tr>
-          <td style="font-weight:700;letter-spacing:0.04em;">#${o.id}</td>
+          <td style="font-weight:700;letter-spacing:0.04em;">#${this.esc(o.id)}</td>
           <td>
-            <div style="font-weight:700;">${o.customer?.name || 'Walk-in'}</div>
-            <div style="font-size:13px;color:var(--text-muted);">${o.customer?.phone || o.customer?.email || ''}</div>
+            <div style="font-weight:700;">${this.esc(o.customer?.name || 'Walk-in')}</div>
+            <div style="font-size:13px;color:var(--text-muted);">${this.esc(o.customer?.phone || o.customer?.email || '')}</div>
           </td>
           <td>
             <div style="display:flex;flex-direction:column;gap:4px;min-width:190px;">
               ${itemsHtml}
             </div>
           </td>
-          <td>${o.customer?.city || 'India'}</td>
+          <td>${this.esc(o.customer?.city || 'India')}</td>
           <td style="font-weight:700;">₹${Number(o.total).toLocaleString('en-IN')}</td>
-          <td><span class="badge ${o.paymentStatus === 'Paid' ? 'badge-success' : 'badge-warning'}">${o.paymentStatus}</span></td>
+          <td><span class="badge ${o.paymentStatus === 'Paid' ? 'badge-success' : 'badge-warning'}">${this.esc(o.paymentStatus)}</span></td>
           <td>
-            <select style="width:130px;padding:3px 6px;font-size:13px;" onchange="Admin.updateOrderStatusQuick('${o.id}', this.value)">
+            <select style="width:130px;padding:3px 6px;font-size:13px;" data-order-id="${this.esc(o.id)}" onchange="Admin.updateOrderStatusQuick(this.getAttribute('data-order-id'), this.value)">
               <option value="Processing" ${o.orderStatus === 'Processing' ? 'selected' : ''}>Processing</option>
               <option value="Shipped" ${o.orderStatus === 'Shipped' ? 'selected' : ''}>Shipped</option>
               <option value="Delivered" ${o.orderStatus === 'Delivered' ? 'selected' : ''}>Delivered</option>
               <option value="Cancelled" ${o.orderStatus === 'Cancelled' ? 'selected' : ''}>Cancelled</option>
             </select>
           </td>
-          <td>${(o.trackingNumber || o.delhiveryWaybill) ? `<span class="badge badge-info">${o.trackingNumber || o.delhiveryWaybill}</span>` : '<span style="color:var(--text-muted);">-</span>'}</td>
+          <td>${(o.trackingNumber || o.delhiveryWaybill) ? `<span class="badge badge-info">${this.esc(o.trackingNumber || o.delhiveryWaybill)}</span>` : '<span style="color:var(--text-muted);">-</span>'}</td>
           <td style="font-size:13px;color:var(--text-muted);">${new Date(o.createdAt).toLocaleDateString('en-IN')}</td>
           <td>
             <div style="display:flex;gap:0.35rem;align-items:center;">
-              <button class="btn btn-secondary btn-sm" onclick="Admin.openOrderModal('${o.id}')">Manage</button>
-              <button class="btn btn-secondary btn-sm" onclick="Admin.printDirectInvoice('${o.id}')" title="Print Invoice">🖨️</button>
-              <button class="btn btn-sm" style="background:#25D366;color:#ffffff;border:none;padding:5px 7px;font-size:0.75rem;font-weight:800;display:inline-flex;align-items:center;gap:3px;border-radius:4px;cursor:pointer;" onclick="Admin.openWhatsAppOrderChat('${o.id}')" title="Chat with Customer on WhatsApp">💬 WA</button>
+              <button class="btn btn-secondary btn-sm" data-order-id="${this.esc(o.id)}" onclick="Admin.openOrderModal(this.getAttribute('data-order-id'))">Manage</button>
+              <button class="btn btn-secondary btn-sm" data-order-id="${this.esc(o.id)}" onclick="Admin.printDirectInvoice(this.getAttribute('data-order-id'))" title="Print Invoice">🖨️</button>
+              <button class="btn btn-sm" style="background:#25D366;color:#ffffff;border:none;padding:5px 7px;font-size:0.75rem;font-weight:800;display:inline-flex;align-items:center;gap:3px;border-radius:4px;cursor:pointer;" data-order-id="${this.esc(o.id)}" onclick="Admin.openWhatsAppOrderChat(this.getAttribute('data-order-id'))" title="Chat with Customer on WhatsApp">💬 WA</button>
             </div>
           </td>
         </tr>
@@ -4639,20 +4642,20 @@ const Admin = {
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 1rem; background: rgba(255,255,255,0.03); padding: 1rem; border-radius: var(--radius-sm); border:1px solid var(--border-color);">
         <div>
           <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;">Customer & Delivery Details</span>
-          <div style="font-weight:700;font-size:0.95rem;margin-top:4px;">${order.customer?.name || 'Walk-in'}</div>
-          <div style="font-size:0.8rem;color:var(--text-sub);margin-top:2px;">📞 ${order.customer?.phone || 'No phone'}</div>
-          <div style="font-size:0.8rem;color:var(--text-sub);">✉️ ${order.customer?.email || 'No email'}</div>
-          <div style="font-size:0.8rem;color:var(--text-muted);margin-top:4px;">📍 ${order.customer?.address || ''}, ${order.customer?.city || ''} ${order.customer?.state ? ', ' + order.customer?.state : ''} - ${order.customer?.pincode || ''}</div>
+          <div style="font-weight:700;font-size:0.95rem;margin-top:4px;">${this.esc(order.customer?.name || 'Walk-in')}</div>
+          <div style="font-size:0.8rem;color:var(--text-sub);margin-top:2px;">📞 ${this.esc(order.customer?.phone || 'No phone')}</div>
+          <div style="font-size:0.8rem;color:var(--text-sub);">✉️ ${this.esc(order.customer?.email || 'No email')}</div>
+          <div style="font-size:0.8rem;color:var(--text-muted);margin-top:4px;">📍 ${this.esc(order.customer?.address || '')}, ${this.esc(order.customer?.city || '')} ${order.customer?.state ? ', ' + this.esc(order.customer?.state) : ''} - ${this.esc(order.customer?.pincode || '')}</div>
         </div>
         <div>
           <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;">Payment & Total</span>
           <div style="font-size:1.35rem;font-weight:800;color:var(--accent-green);margin-top:4px;">₹${Number(order.total).toLocaleString('en-IN')}</div>
-          <div style="font-size:0.8rem;color:var(--text-sub);margin-top:3px;">Method: <strong>${order.paymentMethod || 'Prepaid UPI (Cashfree)'}</strong></div>
+          <div style="font-size:0.8rem;color:var(--text-sub);margin-top:3px;">Method: <strong>${this.esc(order.paymentMethod || 'Prepaid UPI (Cashfree)')}</strong></div>
           <div style="font-size:0.8rem;color:var(--text-sub);display:flex;align-items:center;gap:6px;margin-top:2px;">
-            Payment: <span class="badge ${order.paymentStatus === 'Paid' ? 'badge-success' : 'badge-warning'}">${order.paymentStatus || 'Paid'}</span>
-            ${order.paymentStatus !== 'Paid' ? `<button class="btn btn-secondary btn-sm" style="padding:1px 6px;font-size:11.5px;" onclick="Admin.verifyCashfreePayment('${order.id}')">Verify Cashfree</button>` : ''}
+            Payment: <span class="badge ${order.paymentStatus === 'Paid' ? 'badge-success' : 'badge-warning'}">${this.esc(order.paymentStatus || 'Paid')}</span>
+            ${order.paymentStatus !== 'Paid' ? `<button class="btn btn-secondary btn-sm" style="padding:1px 6px;font-size:11.5px;" data-order-id="${this.esc(order.id)}" onclick="Admin.verifyCashfreePayment(this.dataset.orderId)">Verify Cashfree</button>` : ''}
           </div>
-          ${order.discountCode ? `<div style="font-size:13px;color:var(--accent-gold);margin-top:4px;">Discount Applied: ${order.discountCode} (-₹${order.discount || 0})</div>` : ''}
+          ${order.discountCode ? `<div style="font-size:13px;color:var(--accent-gold);margin-top:4px;">Discount Applied: ${this.esc(order.discountCode)} (-₹${Number(order.discount || 0)})</div>` : ''}
         </div>
       </div>
 
@@ -4665,10 +4668,10 @@ const Admin = {
             <span class="badge badge-success" style="font-size:11.5px;">Direct UPI / Cards</span>
           </div>
           <div style="font-size:0.8rem; margin-top:4px; color:var(--text-main);">
-            Payment ID: <code style="color:var(--accent-gold); font-size:13px;">${order.cashfreePaymentId || ('cf_pay_' + order.id)}</code>
+            Payment ID: <code style="color:var(--accent-gold); font-size:13px;">${this.esc(order.cashfreePaymentId || ('cf_pay_' + order.id))}</code>
           </div>
           <div style="margin-top:6px;">
-            <button type="button" class="btn btn-secondary btn-sm" style="width:100%; font-size:13px;" onclick="Admin.verifyCashfreePayment('${order.id}')">
+            <button type="button" class="btn btn-secondary btn-sm" style="width:100%; font-size:13px;" data-order-id="${this.esc(order.id)}" onclick="Admin.verifyCashfreePayment(this.dataset.orderId)">
               ✓ Verify Cashfree Webhook
             </button>
           </div>
@@ -4681,20 +4684,20 @@ const Admin = {
             <span class="badge badge-info" style="font-size:11.5px;">Pincode Verified</span>
           </div>
           <div style="font-size:0.8rem; margin-top:4px; color:var(--text-main);">
-            Waybill (AWB): <strong style="color:var(--accent-blue);">${currentAwb || 'Not Generated'}</strong>
+            Waybill (AWB): <strong style="color:var(--accent-blue);">${this.esc(currentAwb || 'Not Generated')}</strong>
           </div>
           <div style="display:flex; gap:0.4rem; margin-top:6px;">
-            <button type="button" class="btn btn-primary btn-sm" style="flex:1; font-size:13px;" onclick="Admin.generateDelhiveryAwb('${order.id}')">
+            <button type="button" class="btn btn-primary btn-sm" style="flex:1; font-size:13px;" data-order-id="${this.esc(order.id)}" onclick="Admin.generateDelhiveryAwb(this.dataset.orderId)">
               ⚡ Generate AWB
             </button>
             ${currentAwb ? `
-              <button onclick="Admin.printLabel('${order.id}')" class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:13px;" title="Print Official Delhivery Barcode Label">
+              <button data-order-id="${this.esc(order.id)}" onclick="Admin.printLabel(this.dataset.orderId)" class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:13px;" title="Print Official Delhivery Barcode Label">
                  🖨️ Label
                </button>
-              <a href="https://www.delhivery.com/track/package/${currentAwb}" target="_blank" class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:13px;" title="Track on Delhivery">
+              <a href="https://www.delhivery.com/track/package/${encodeURIComponent(currentAwb)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:13px;" title="Track on Delhivery">
                 Track ↗
               </a>
-              <button type="button" class="btn btn-outline btn-sm" style="padding:4px 8px; font-size:13px; color:#ff6b6b; border-color:rgba(255,107,107,0.3);" onclick="Admin.cancelDelhiveryShipment('${order.id}')" title="Cancel Delhivery Courier Pickup">
+              <button type="button" class="btn btn-outline btn-sm" style="padding:4px 8px; font-size:13px; color:#ff6b6b; border-color:rgba(255,107,107,0.3);" data-order-id="${this.esc(order.id)}" onclick="Admin.cancelDelhiveryShipment(this.dataset.orderId)" title="Cancel Delhivery Courier Pickup">
                 🚫 Cancel Courier
               </button>` : ''}
           </div>
@@ -5039,23 +5042,23 @@ const Admin = {
     tbody.innerHTML = this.filteredCustomers.map(c => `
       <tr>
         <td>
-          <div style="font-weight:700;">${c.name}</div>
-          <div style="font-size:13px;color:var(--text-muted);">ID: ${c.id}</div>
+          <div style="font-weight:700;">${this.esc(c.name)}</div>
+          <div style="font-size:13px;color:var(--text-muted);">ID: ${this.esc(c.id)}</div>
         </td>
         <td>
-          <div>${c.phone || '-'}</div>
-          <div style="font-size:13px;color:var(--text-muted);">${c.email || ''}</div>
+          <div>${this.esc(c.phone || '-')}</div>
+          <div style="font-size:13px;color:var(--text-muted);">${this.esc(c.email || '')}</div>
         </td>
-        <td>${c.city || 'India'}</td>
-        <td style="font-weight:700;">${c.ordersCount || 1}</td>
+        <td>${this.esc(c.city || 'India')}</td>
+        <td style="font-weight:700;">${Number(c.ordersCount || 1)}</td>
         <td style="font-weight:700;color:var(--accent-green);">₹${Number(c.totalSpent || 0).toLocaleString('en-IN')}</td>
-        <td><span class="badge ${c.status === 'VIP' ? 'badge-success' : 'badge-dark'}">${c.status || 'Active'}</span></td>
+        <td><span class="badge ${c.status === 'VIP' ? 'badge-success' : 'badge-dark'}">${this.esc(c.status || 'Active')}</span></td>
         <td>
-          ${(c.tags || []).map(t => `<span class="badge badge-dark" style="margin-right:2px;">${t}</span>`).join('')}
+          ${(c.tags || []).map(t => `<span class="badge badge-dark" style="margin-right:2px;">${this.esc(t)}</span>`).join('')}
         </td>
         <td>
-          <button class="btn btn-sm" style="background:#25D366;color:#ffffff;border:none;padding:4px 8px;font-size:0.75rem;font-weight:700;margin-right:4px;border-radius:4px;cursor:pointer;" onclick="Admin.openWhatsAppCustomerChat('${c.id}')" title="WhatsApp Customer">💬 WA</button>
-          <button class="btn btn-danger btn-sm" onclick="Admin.deleteCustomer('${c.id}')">Delete</button>
+          <button class="btn btn-sm" style="background:#25D366;color:#ffffff;border:none;padding:4px 8px;font-size:0.75rem;font-weight:700;margin-right:4px;border-radius:4px;cursor:pointer;" data-cust-id="${this.esc(c.id)}" onclick="Admin.openWhatsAppCustomerChat(this.getAttribute('data-cust-id'))" title="WhatsApp Customer">💬 WA</button>
+          <button class="btn btn-danger btn-sm" data-cust-id="${this.esc(c.id)}" onclick="Admin.deleteCustomer(this.getAttribute('data-cust-id'))">Delete</button>
         </td>
       </tr>
     `).join('');
@@ -5169,12 +5172,12 @@ const Admin = {
       return `
         <tr>
           <td style="color:var(--text-muted);font-weight:700;">${index + 1}</td>
-          <td style="font-weight:700;color:var(--text-main);">${email}</td>
-          <td><span class="badge badge-dark">${source}</span></td>
-          <td style="color:var(--text-muted);font-size:13px;">${joinedDate}</td>
+          <td style="font-weight:700;color:var(--text-main);">${this.esc(email)}</td>
+          <td><span class="badge badge-dark">${this.esc(source)}</span></td>
+          <td style="color:var(--text-muted);font-size:13px;">${this.esc(joinedDate)}</td>
           <td><span class="badge badge-success">Active Member</span></td>
           <td>
-            <button class="btn btn-danger btn-sm" onclick="Admin.deleteSubscriber('${id}')">Remove</button>
+            <button class="btn btn-danger btn-sm" data-sub-id="${this.esc(id)}" onclick="Admin.deleteSubscriber(this.getAttribute('data-sub-id'))">Remove</button>
           </td>
         </tr>
       `;
@@ -5570,9 +5573,9 @@ const Admin = {
 
     tbody.innerHTML = this.filteredReviews.map(r => `
       <tr>
-        <td style="font-weight:700;">${r.productTitle}</td>
+        <td style="font-weight:700;">${this.esc(r.productTitle)}</td>
         <td>
-          <div style="font-weight:700;">${r.customerName}</div>
+          <div style="font-weight:700;">${this.esc(r.customerName)}</div>
           ${r.verified ? '<span class="badge badge-success" style="font-size:11.5px;padding:1px 5px;">✓ Verified Buyer</span>' : ''}
         </td>
         <td>
@@ -5581,17 +5584,17 @@ const Admin = {
           </div>
         </td>
         <td>
-          <div style="font-weight:700;">${r.title}</div>
-          <div style="font-size:13px;color:var(--text-sub);">${r.comment}</div>
+          <div style="font-weight:700;">${this.esc(r.title)}</div>
+          <div style="font-size:13px;color:var(--text-sub);">${this.esc(r.comment)}</div>
         </td>
         <td>
-          <span class="badge ${r.status === 'Approved' ? 'badge-success' : 'badge-warning'}">${r.status}</span>
+          <span class="badge ${r.status === 'Approved' ? 'badge-success' : 'badge-warning'}">${this.esc(r.status)}</span>
         </td>
         <td style="font-size:13px;color:var(--text-muted);">${new Date(r.date).toLocaleDateString('en-IN')}</td>
         <td>
           <div style="display:flex;gap:0.4rem;">
-            ${r.status !== 'Approved' ? `<button class="btn btn-success btn-sm" onclick="Admin.toggleReviewStatus('${r.id}', 'Approved')">Approve</button>` : `<button class="btn btn-secondary btn-sm" onclick="Admin.toggleReviewStatus('${r.id}', 'Pending')">Pending</button>`}
-            <button class="btn btn-danger btn-sm" onclick="Admin.deleteReview('${r.id}')">Delete</button>
+            ${r.status !== 'Approved' ? `<button class="btn btn-success btn-sm" data-rev-id="${this.esc(r.id)}" onclick="Admin.toggleReviewStatus(this.getAttribute('data-rev-id'), 'Approved')">Approve</button>` : `<button class="btn btn-secondary btn-sm" data-rev-id="${this.esc(r.id)}" onclick="Admin.toggleReviewStatus(this.getAttribute('data-rev-id'), 'Pending')">Pending</button>`}
+            <button class="btn btn-danger btn-sm" data-rev-id="${this.esc(r.id)}" onclick="Admin.deleteReview(this.getAttribute('data-rev-id'))">Delete</button>
           </div>
         </td>
       </tr>

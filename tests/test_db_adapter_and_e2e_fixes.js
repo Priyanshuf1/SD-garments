@@ -39,6 +39,8 @@ process.env.TRUST_PROXY = 'true';
 process.env.ADMIN_SECRET_KEY = 'test-admin-secret-key-not-for-production-32';
 process.env.AUTH_SESSION_SECRET = 'test-auth-session-secret-not-for-prod-32';
 process.env.DATABASE_URL = 'postgres://test_user:test_pass@127.0.0.1:5432/test_db?sslmode=disable';
+process.env.BREVO_API_KEY = 'mock_brevo_key_offline_test';
+process.env.RESEND_API_KEY = 'mock_resend_key_offline_test';
 delete process.env.REDIS_URL;
 
 // Build an in-memory SQL-validating mock PostgreSQL Pool before loading lib/db.js
@@ -51,6 +53,7 @@ const mockStore = {
   couponUsages: [],
   customers: new Map(),
   orders: new Map(),
+  payments: [],
   subscribers: new Map(),
   sessions: new Map(),
   auditLogs: []
@@ -169,6 +172,7 @@ async function handleMockQuery(sql, params = []) {
     return { rows: c ? [c] : [], rowCount: c ? 1 : 0 };
   }
   if (norm.startsWith('INSERT INTO orders')) {
+    const existing = mockStore.orders.get(params[0]);
     const row = {
       id: params[0],
       customer_id: params[1],
@@ -193,7 +197,8 @@ async function handleMockQuery(sql, params = []) {
       cod_risk_reasons: params[20],
       cod_risk_mode: params[21],
       cod_risk_action: params[22],
-      cod_confirmed: params[23]
+      cod_confirmed: params[23],
+      created_at: existing?.created_at || new Date().toISOString()
     };
     mockStore.orders.set(row.id, row);
     return { rows: [row], rowCount: 1 };
@@ -206,14 +211,54 @@ async function handleMockQuery(sql, params = []) {
     const o = mockStore.orders.get(params[0]);
     return o ? { rows: [o], rowCount: 1 } : { rows: [], rowCount: 0 };
   }
+  if (norm.includes("raw_data->>'inventoryReleasedAt' IS NULL")) {
+    const timeoutMs = Number(params[0] || 0);
+    const cutoff = Date.now() - timeoutMs;
+    const rows = Array.from(mockStore.orders.values()).filter(r => {
+      let raw = {};
+      try { raw = typeof r.raw_data === 'string' ? JSON.parse(r.raw_data) : (r.raw_data || {}); } catch (_) {}
+      const status = String(r.status || '').toLowerCase();
+      const payStatus = String(r.payment_status || '');
+      const fulStatus = String(r.fulfillment_status || '');
+      const isTarget = status === 'payment_pending' || (!r.cod_confirmed && payStatus.toLowerCase() === 'pending cod confirmation');
+      const createdMs = new Date(r.created_at || 0).getTime();
+      return isTarget &&
+        payStatus !== 'Paid' &&
+        !['Cancelled', 'Delivered', 'Refunded'].includes(fulStatus) &&
+        !raw.inventoryReleasedAt &&
+        createdMs < cutoff;
+    });
+    return { rows, rowCount: rows.length };
+  }
   if (norm.startsWith('SELECT * FROM orders ORDER BY')) {
     return { rows: Array.from(mockStore.orders.values()), rowCount: mockStore.orders.size };
   }
   if (norm.startsWith('UPDATE orders SET')) {
     const id = norm.includes('WHERE id = $2') ? params[1] : params[0];
-    const existing = mockStore.orders.get(id) || { id };
-    mockStore.orders.set(id, { ...existing, updated: true });
-    return { rows: [mockStore.orders.get(id)], rowCount: 1 };
+    const existing = mockStore.orders.get(id);
+    if (!existing) return { rows: [], rowCount: 0 };
+    if (norm.includes('WHERE id = $2 AND status = $3') && existing.status !== params[2]) {
+      return { rows: [], rowCount: 0 };
+    }
+    const next = { ...existing, updated: true };
+    if (norm.startsWith('UPDATE orders SET status = $1')) {
+      next.status = params[0];
+      if (params[0] === 'paid') next.payment_status = 'Paid';
+      if (params[0] === 'refunded') { next.payment_status = 'Refunded'; next.fulfillment_status = 'Refunded'; }
+      if (params[0] === 'cancelled') next.fulfillment_status = 'Cancelled';
+      if (params[0] === 'fulfilled') next.fulfillment_status = 'Delivered';
+    }
+    mockStore.orders.set(id, next);
+    return { rows: [next], rowCount: 1 };
+  }
+  if (norm.startsWith('INSERT INTO payments')) {
+    const row = {
+      id: params[0], order_id: params[1], provider: params[2],
+      provider_order_id: params[3], provider_payment_id: params[4],
+      amount_paise: params[5], currency: params[6], status: params[7], raw_response: params[8]
+    };
+    mockStore.payments.push(row);
+    return { rows: [row], rowCount: 1 };
   }
   if (norm.startsWith('DELETE FROM subscribers')) {
     const val = String(params[0]).toLowerCase();
@@ -324,6 +369,7 @@ pgMod.Pool = MockPool;
 
 const db = require('../lib/db.js');
 const security = require('../lib/security.js');
+const reconciliation = require('../lib/reconciliation.js');
 const appHandler = require('../server.js');
 
 const PORT = 3899;
@@ -564,6 +610,120 @@ async function runTests() {
     assert.strictEqual(orderRes.json.order.discount, 0, 'FREESHIP did not subtract from subtotal');
     assert.strictEqual(mockStore.variants.get(testVarId).inventory_quantity, startQty - 1, 'PG decrementStock ran inside transaction');
     pass('Transactional checkout decremented DB variant stock and applied FREESHIP accurately');
+
+    // Non-admin GET /api/orders/:id redaction & ownership enforcement
+    const createdOrderId = orderRes.json.order.id;
+    const ownerOrderRes = await reqHttp('GET', `/api/orders/${encodeURIComponent(createdOrderId)}`, null, { Authorization: `Bearer ${token}` });
+    assert.strictEqual(ownerOrderRes.status, 200, 'Order owner must be allowed to read own order');
+    assert.strictEqual(ownerOrderRes.json.order.checkoutTokenHash, undefined, 'Customer view must not expose checkoutTokenHash');
+    assert.strictEqual(ownerOrderRes.json.order.codConfirmationHash, undefined, 'Customer view must not expose codConfirmationHash');
+    const unauthOrderRes = await reqHttp('GET', `/api/orders/${encodeURIComponent(createdOrderId)}`);
+    assert.strictEqual(unauthOrderRes.status, 404, 'Unauthenticated GET /api/orders/:id must return 404 without checkout token');
+    pass('GET /api/orders/:id redacts internal security hashes and blocks non-owner access');
+
+    // Admin upload magic-byte & media signature validation
+    const adminHdrs = { 'x-admin-key': process.env.ADMIN_SECRET_KEY };
+    const fakePngRes = await reqHttp('POST', '/api/admin/upload', {
+      filename: 'evil.png',
+      data: 'data:image/png;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64')
+    }, adminHdrs);
+    assert.strictEqual(fakePngRes.status, 400, 'Image upload must reject HTML/script payload disguised with PNG mime header');
+
+    const fakeVideoRes = await reqHttp('POST', '/api/admin/videos/upload', {
+      videoName: 'evil.mp4',
+      data: 'data:video/mp4;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64')
+    }, adminHdrs);
+    assert.strictEqual(fakeVideoRes.status, 400, 'Video upload must reject non-MP4/WebM binary payload');
+    pass('Admin image & video uploads enforce binary magic-byte validation');
+
+    // Production forgot-password never leaks devCode & reset-password enforces reset: isolation + 5-attempt lockout
+    const savedNodeEnv = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = 'production';
+      const prodForgotRes = await reqHttp('POST', '/api/auth/forgot-password', { email: testEmail }, { 'x-forwarded-for': '198.51.100.71' });
+      assert.strictEqual(prodForgotRes.status, 503, 'Production forgot-password without working mailer fails closed with 503');
+      assert.strictEqual(prodForgotRes.json.devCode, undefined, 'Production forgot-password must NEVER leak devCode');
+    } finally {
+      process.env.NODE_ENV = savedNodeEnv;
+    }
+
+    const resetVictimEmail = `reset_victim_${Date.now()}@gmail.com`;
+    await reqHttp('POST', '/api/auth/signup', { name: 'Reset Victim', email: resetVictimEmail, password: 'Password123!' });
+    const loginOtpSend = await reqHttp('POST', '/api/auth/send-otp', { email: resetVictimEmail }, { 'x-forwarded-for': '198.51.100.72' });
+    assert.strictEqual(loginOtpSend.status, 200);
+    if (loginOtpSend.json.devCode) {
+      const crossResetRes = await reqHttp('POST', '/api/auth/reset-password', {
+        email: resetVictimEmail,
+        token: loginOtpSend.json.devCode,
+        newPassword: 'NewPassword123!'
+      }, { 'x-forwarded-for': '198.51.100.72' });
+      assert.strictEqual(crossResetRes.status, 400, 'Login OTP must not be redeemable on /api/auth/reset-password');
+    }
+
+    const resetLockEmail = `reset_lock_${Date.now()}@gmail.com`;
+    await reqHttp('POST', '/api/auth/signup', { name: 'Reset Lock', email: resetLockEmail, password: 'Password123!' });
+    const resetForgotRes = await reqHttp('POST', '/api/auth/forgot-password', { email: resetLockEmail }, { 'x-forwarded-for': '198.51.100.73' });
+    assert.strictEqual(resetForgotRes.status, 200);
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      const failReset = await reqHttp('POST', '/api/auth/reset-password', {
+        email: resetLockEmail,
+        token: `00000${attempt}`,
+        newPassword: 'NewPassword123!'
+      }, { 'x-forwarded-for': '198.51.100.73' });
+      assert.strictEqual(failReset.status, 400, `Reset attempt ${attempt}/5 must return 400`);
+    }
+    const lockResetRes = await reqHttp('POST', '/api/auth/reset-password', {
+      email: resetLockEmail,
+      token: '999999',
+      newPassword: 'NewPassword123!'
+    }, { 'x-forwarded-for': '198.51.100.73' });
+    assert.strictEqual(lockResetRes.status, 429, '5th failed reset attempt must trigger 429 lockout');
+    pass('Password reset isolates reset: OTPs, suppresses production devCode, and enforces 5-attempt lockout');
+
+    // Scheduled / manual reconciliation releases stuck inventory once and skips Paid orders
+    const recVarId = 'var_rec_unit_1';
+    mockStore.variants.set(recVarId, {
+      id: recVarId,
+      product_id: 'prod_rec_1',
+      sku: 'SKU-REC-1',
+      title: 'M',
+      size: 'M',
+      price_paise: 99900,
+      compare_at_price_paise: null,
+      inventory_quantity: 5
+    });
+    const staleCreatedAt = new Date(Date.now() - 45 * 60 * 1000).toISOString();
+    mockStore.orders.set('ORD-REC-UNPAID', {
+      id: 'ORD-REC-UNPAID',
+      status: 'payment_pending',
+      payment_status: 'Pending',
+      fulfillment_status: 'Unfulfilled',
+      items: JSON.stringify([{ variantId: recVarId, quantity: 2 }]),
+      raw_data: JSON.stringify({ id: 'ORD-REC-UNPAID', status: 'payment_pending', paymentStatus: 'Pending', items: [{ variantId: recVarId, quantity: 2 }], createdAt: staleCreatedAt }),
+      created_at: staleCreatedAt
+    });
+    mockStore.orders.set('ORD-REC-PAID', {
+      id: 'ORD-REC-PAID',
+      status: 'payment_pending',
+      payment_status: 'Paid',
+      fulfillment_status: 'Unfulfilled',
+      items: JSON.stringify([{ variantId: recVarId, quantity: 3 }]),
+      raw_data: JSON.stringify({ id: 'ORD-REC-PAID', status: 'payment_pending', paymentStatus: 'Paid', items: [{ variantId: recVarId, quantity: 3 }], createdAt: staleCreatedAt }),
+      created_at: staleCreatedAt
+    });
+    const releaseMockStock = async (items) => {
+      for (const it of items) {
+        if (it.variantId) await db.variants.incrementStock(String(it.variantId), Number(it.quantity || 1));
+      }
+    };
+    const recRun1 = await reconciliation.reconcileStuckOrders({ maxAgeMinutes: 30, releaseInventoryFn: releaseMockStock });
+    assert.strictEqual(recRun1.reconciledCount, 1, 'Reconciliation cancels exactly 1 unpaid stuck order and skips Paid orders');
+    assert.deepStrictEqual(recRun1.cancelledOrders, ['ORD-REC-UNPAID']);
+    assert.strictEqual(mockStore.variants.get(recVarId).inventory_quantity, 7, 'Reconciliation restores reserved stock once');
+    const recRun2 = await reconciliation.reconcileStuckOrders({ maxAgeMinutes: 30, releaseInventoryFn: releaseMockStock });
+    assert.strictEqual(recRun2.reconciledCount, 0, 'Repeated reconciliation must be idempotent and never double-release stock');
+    assert.strictEqual(mockStore.variants.get(recVarId).inventory_quantity, 7, 'Stock remains at 7 after second reconciliation pass');
+    pass('Order reconciliation cancels unpaid holds once, skips Paid orders, and prevents double stock release');
 
     // Logout must revoke session token server-side
     const logoutRes = await reqHttp('POST', '/api/auth/logout', {}, { Authorization: `Bearer ${token}` });
