@@ -35,6 +35,14 @@
   --font-serif: 'Shippori Mincho B1', 'Times New Roman', serif;
   --font-sans: 'Barlow Semi Condensed', 'Arial Narrow', Arial, sans-serif;
   --font-barlow: 'Barlow', Arial, sans-serif;
+
+  /* Slow In, Slow Out + Snappy Timing Tokens (overrides custom.css defaults) */
+  --ar-ease-in-out: cubic-bezier(0.45, 0, 0.55, 1);
+  --ar-ease-in-out-flow: cubic-bezier(0.42, 0.04, 0.24, 1);
+  --ar-ease-in-out-settle: cubic-bezier(0.42, 0, 0.24, 1.02);
+  --transition-fast: 0.15s cubic-bezier(0.42, 0.04, 0.24, 1);
+  --transition-normal: 0.24s cubic-bezier(0.42, 0.04, 0.24, 1);
+  --transition-smooth: 0.34s cubic-bezier(0.45, 0, 0.55, 1);
 }
 
 /* ==========================================================================
@@ -49,7 +57,7 @@
   vertical-align: middle;
   flex-shrink: 0 !important;
   min-width: max-content !important;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition: opacity 0.16s var(--ar-ease-in-out), transform 0.18s var(--ar-ease-in-out-flow);
 }
 
 .allyrich-header-brand:hover {
@@ -136,7 +144,7 @@
   justify-content: center;
   opacity: 1;
   visibility: visible;
-  transition: opacity 650ms cubic-bezier(0.16, 1, 0.3, 1), visibility 650ms !important;
+  transition: opacity 650ms var(--ar-ease-in-out), visibility 650ms var(--ar-ease-in-out) !important;
 }
 
 .loader.is-active,
@@ -151,7 +159,7 @@
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
-  transition: opacity 650ms cubic-bezier(0.16, 1, 0.3, 1), visibility 650ms !important;
+  transition: opacity 650ms var(--ar-ease-in-out), visibility 650ms var(--ar-ease-in-out) !important;
 }
 
 .no-loader .loader,
@@ -180,7 +188,7 @@
   color: #ffffff;
   opacity: 0.2;
   clip-path: inset(-2px 100% -2px 0);
-  transition: opacity 400ms ease-out, clip-path 850ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 420ms var(--ar-ease-in-out), clip-path 850ms var(--ar-ease-in-out-flow);
 }
 
 .loader--filling .loader__brand {
@@ -224,7 +232,7 @@
   background: #ffffff;
   transform: scaleX(0.0448);
   transform-origin: left;
-  transition: transform 850ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 850ms var(--ar-ease-in-out-flow);
   box-shadow: 0 0 10px rgba(255, 255, 255, 0.9);
 }
 
@@ -319,7 +327,7 @@
   align-items: center;
   gap: 14px;
   color: #fff;
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
+  transition: transform 0.3s var(--ar-ease-in-out-flow), opacity 0.28s var(--ar-ease-in-out);
 }
 
 .site-footer__logo:hover {
@@ -465,7 +473,7 @@
   cursor: pointer;
   white-space: nowrap;
   box-sizing: border-box;
-  transition: background 0.2s, transform 0.2s;
+  transition: background 0.15s var(--ar-ease-in-out), transform 0.16s var(--ar-ease-in-out-flow);
 }
 
 .site-footer__newsletter-btn:hover {
@@ -516,7 +524,7 @@
   letter-spacing: 0.03em;
   color: rgba(255, 255, 255, 0.72);
   line-height: 1.45;
-  transition: color 0.2s ease, transform 0.2s ease;
+  transition: color 0.14s var(--ar-ease-in-out), transform 0.16s var(--ar-ease-in-out-flow);
   display: inline-block;
 }
 
@@ -549,7 +557,7 @@
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: rgba(255, 255, 255, 0.75);
-  transition: color 0.2s, background 0.2s, border-color 0.2s, transform 0.2s;
+  transition: color 0.15s var(--ar-ease-in-out), background 0.15s var(--ar-ease-in-out), border-color 0.15s var(--ar-ease-in-out), transform 0.16s var(--ar-ease-in-out-flow);
 }
 
 .site-footer__social a:hover {
@@ -977,7 +985,7 @@
   color: #ffffff;
   box-sizing: border-box;
   opacity: 1;
-  transition: opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1), transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.3s ease;
+  transition: opacity 0.24s var(--ar-ease-in-out), transform 0.24s var(--ar-ease-in-out-flow), visibility 0.24s var(--ar-ease-in-out);
   font-family: var(--font-sans, 'Barlow', sans-serif);
 }
 
@@ -1076,7 +1084,7 @@
   justify-content: center;
   text-align: center;
   white-space: nowrap;
-  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+  transition: background 0.15s var(--ar-ease-in-out), color 0.15s var(--ar-ease-in-out), border-color 0.15s var(--ar-ease-in-out), transform 0.14s var(--ar-ease-in-out-flow);
 }
 
 .cookie-popup__btn:active {
@@ -1179,4 +1187,1089 @@
   height: 30px;
   background: transparent;
   pointer-events: auto;
+}
+
+/* ==========================================================================
+   ALLEYRICH Motion System — Squash & Stretch, Anticipation, Staging,
+   Pose to Pose, Follow-through, Slow In/Slow Out, Moving in Arcs,
+   Secondary Action, Snappy Timing & Exaggerated Feedback
+   - Exaggerated Feedback: tasteful amplified pops, heart/icon bursts & error
+     shakes reinforcing add-to-cart, wishlist, submissions, successes & errors
+   - Secondary Action: brief supporting icon, badge, chevron & notice cues that
+     reinforce the primary user action without distracting or altering layout
+   - Moving in Arcs: organic subtle curved paths on small icons, floating widgets,
+     toasts & product image transitions while returning strictly to resting coords
+   - Slow In, Slow Out: gentle acceleration, fluid mid-travel, natural deceleration
+   - Follow-through: subtle delayed settling of secondary children & glyphs
+     after primary panels, menus, modals, cards, and icons come to rest
+   - Pose to Pose: controlled Start -> Intermediate -> Final states across menus,
+     modals, expanding product cards, image transitions, nav flows & feedback states
+   - Staging: calm backdrops, crisp focal transitions & clear primary action
+   - Anticipation: short preparatory cues before clicks, menus & expansions
+   - Squash & Stretch: subtle scale compression on press and smooth return on release
+   ========================================================================== */
+
+/* --- 1. Squash & Stretch Keyframes --- */
+@keyframes arSquashReleaseButton {
+  0%   { transform: scale(1.022, 0.962); }
+  48%  { transform: scale(0.992, 1.014); }
+  100% { transform: scale(1, 1); }
+}
+
+@keyframes arSquashReleaseObject {
+  0%   { transform: scale(1.055, 0.925); }
+  48%  { transform: scale(0.97, 1.04); }
+  100% { transform: scale(1, 1); }
+}
+
+@keyframes arSquashReleaseCard {
+  0%   { transform: scale(1.008, 0.988); }
+  50%  { transform: scale(0.997, 1.004); }
+  100% { transform: scale(1, 1); }
+}
+
+@keyframes arSquashHeartPop {
+  0%   { transform: scale(1, 1); }
+  30%  { transform: scale(1.1, 0.88); }
+  65%  { transform: scale(0.95, 1.06); }
+  100% { transform: scale(1, 1); }
+}
+
+/* --- 2. Anticipation Keyframes --- */
+@keyframes arAnticipateButtonCue {
+  0%   { transform: translateY(0) scale(1); }
+  38%  { transform: translateY(1px) scale(0.99); }
+  74%  { transform: translateY(-1.5px) scale(1.005); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes arAnticipateIconCue {
+  0%   { transform: translateY(0) scale(1); }
+  38%  { transform: translateY(1px) scale(1.03, 0.96); }
+  72%  { transform: translateY(-1.5px) scale(0.98, 1.02); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes arAnticipateCardCue {
+  0%   { transform: translateY(0) scale(1); }
+  36%  { transform: translateY(1.5px) scale(0.996); }
+  72%  { transform: translateY(-1.5px) scale(1.002); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes arAnticipateChevronCue {
+  0%   { transform: translateY(0); }
+  42%  { transform: translateY(-2px); }
+  78%  { transform: translateY(1px); }
+  100% { transform: translateY(0); }
+}
+
+@keyframes arAnticipateArrowNext {
+  0%   { transform: translateX(0); }
+  40%  { transform: translateX(-2.5px); }
+  76%  { transform: translateX(1.5px); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes arAnticipateArrowPrev {
+  0%   { transform: translateX(0); }
+  40%  { transform: translateX(2.5px); }
+  76%  { transform: translateX(-1.5px); }
+  100% { transform: translateX(0); }
+}
+
+/* --- 3. Pose to Pose & Staging Keyframes (Start -> Intermediate -> Exact End State) --- */
+/* Menus Opening & Closing: consistent vertical anchor flow */
+@keyframes arPoseMenuOpen {
+  0%   { opacity: 0; transform: translateY(-8px) scaleY(0.95); }
+  55%  { opacity: 0.94; transform: translateY(1px) scaleY(1.008); }
+  100% { opacity: 1; transform: translateY(0) scaleY(1); }
+}
+
+@keyframes arPoseMenuClose {
+  0%   { opacity: 1; transform: translateY(0) scaleY(1); }
+  45%  { opacity: 0.55; transform: translateY(-3px) scaleY(0.98); }
+  100% { opacity: 0; transform: translateY(-8px) scaleY(0.95); }
+}
+
+/* Modal Dialogs & Quick-Buy Expansion: clear arrival and calm exit poses */
+@keyframes arPoseModalEnter {
+  0%   { opacity: 0; transform: translateY(12px) scale(0.96); }
+  58%  { opacity: 1; transform: translateY(-1.5px) scale(1.005); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes arPoseModalExit {
+  0%   { opacity: 1; transform: translateY(0) scale(1); }
+  45%  { opacity: 0.6; transform: translateY(4px) scale(0.985); }
+  100% { opacity: 0; transform: translateY(10px) scale(0.965); }
+}
+
+@keyframes arPoseBackdropEnter {
+  0%   { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes arPoseBackdropExit {
+  0%   { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* Image Transitions (PDP Main Image Swap with subtle organic arc) */
+@keyframes arPoseImageSwap {
+  0%   { opacity: 0.58; transform: translate(5px, 4px) scale(0.985); }
+  54%  { opacity: 0.96; transform: translate(-1.5px, -1px) scale(1.003); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+
+/* Navigation & Content Flow Transitions */
+@keyframes arPoseContentFlow {
+  0%   { opacity: 0.48; transform: translateY(8px); }
+  60%  { opacity: 0.94; transform: translateY(-1px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+/* Loading & Feedback Banner/Notice Entrance */
+@keyframes arPoseFeedbackEnter {
+  0%   { opacity: 0; transform: translateY(8px) scale(0.985); }
+  60%  { opacity: 1; transform: translateY(-1px) scale(1.002); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* --- 4. Follow-through Keyframes (Subtle Delayed Secondary Settling) --- */
+@keyframes arFollowDownSettle {
+  0%   { opacity: 0.72; transform: translateY(-4px); }
+  62%  { opacity: 1; transform: translateY(1px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes arFollowUpSettle {
+  0%   { opacity: 0.76; transform: translateY(5px); }
+  62%  { opacity: 1; transform: translateY(-1px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes arFollowSlideFromLeftSettle {
+  0%   { opacity: 0.72; transform: translateX(-6px); }
+  64%  { opacity: 1; transform: translateX(1.5px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes arFollowSlideFromRightSettle {
+  0%   { opacity: 0.72; transform: translateX(6px); }
+  64%  { opacity: 1; transform: translateX(-1.5px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes arFollowIconSettle {
+  0%   { transform: translateY(-1px) scale(0.95); }
+  58%  { transform: translateY(0.8px) scale(1.022); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes arFollowCardInfoSettle {
+  0%   { transform: translateY(2.5px); }
+  62%  { transform: translateY(-0.5px); }
+  100% { transform: translateY(0); }
+}
+
+/* --- 6. Moving in Arcs Keyframes (Organic Curved Motion -> Exact Final Rest) --- */
+@keyframes arArcCornerEnterRight {
+  0%   { opacity: 0; transform: translate(8px, 14px) scale(0.96); }
+  52%  { opacity: 1; transform: translate(-2px, 3px) scale(0.994); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+
+@keyframes arArcCornerExitRight {
+  0%   { opacity: 1; transform: translate(0, 0) scale(1); }
+  48%  { opacity: 0.65; transform: translate(-1.5px, 5px) scale(0.985); }
+  100% { opacity: 0; transform: translate(8px, 14px) scale(0.96); }
+}
+
+@keyframes arArcCornerEnterLeft {
+  0%   { opacity: 0; transform: translate(-8px, 14px) scale(0.96); }
+  52%  { opacity: 1; transform: translate(2px, 3px) scale(0.994); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+
+@keyframes arArcToastEnter {
+  0%   { opacity: 0; transform: translate(-5px, 10px) scale(0.97); }
+  54%  { opacity: 1; transform: translate(1.5px, 2px) scale(1.002); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+
+@keyframes arArcBadgeHop {
+  0%   { transform: translate(0, 0) scale(1); }
+  32%  { transform: translate(-1.5px, 1px) scale(1.05, 0.93); }
+  68%  { transform: translate(1px, -2px) scale(0.97, 1.04); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+@keyframes arArcHeartPop {
+  0%   { transform: translate(0, 0) rotate(0deg) scale(1); }
+  28%  { transform: translate(-1.5px, 1px) rotate(-3deg) scale(1.08, 0.9); }
+  62%  { transform: translate(1.5px, -2.5px) rotate(2.5deg) scale(0.96, 1.06); }
+  100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+}
+
+@keyframes arArcImagePeek {
+  0%   { transform: translate(-3px, 4px) scale(1.02); }
+  55%  { transform: translate(1px, 0.5px) scale(1.006); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+/* --- 7. Secondary Action Keyframes (Brief Supporting Visual Responses) --- */
+@keyframes arSecondaryCartDip {
+  0%   { transform: translateY(0) scale(1); }
+  36%  { transform: translateY(2px) scale(1.07, 0.92); }
+  70%  { transform: translateY(-1.5px) scale(0.97, 1.04); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes arSecondaryIconNudge {
+  0%   { transform: translateX(0) scale(1); }
+  38%  { transform: translateX(2.5px) scale(1.04); }
+  74%  { transform: translateX(-0.5px) scale(0.99); }
+  100% { transform: translateX(0) scale(1); }
+}
+
+@keyframes arSecondaryIconConfirm {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.12); }
+  75%  { transform: scale(0.97); }
+  100% { transform: scale(1); }
+}
+
+@keyframes arSecondaryNoticeGlow {
+  0%   { box-shadow: 0 0 0 0 rgba(128, 128, 128, 0); }
+  42%  { box-shadow: 0 0 0 5px rgba(128, 128, 128, 0.26); }
+  100% { box-shadow: 0 0 0 0 rgba(128, 128, 128, 0); }
+}
+
+/* --- 8. Exaggerated Feedback Keyframes (Clear Success, Error & Important Outcomes) --- */
+@keyframes arExaggeratedActionPop {
+  0%   { transform: scale(1.045, 0.935); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+  45%  { transform: scale(0.975, 1.038); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22); }
+  76%  { transform: scale(1.012, 0.992); }
+  100% { transform: scale(1, 1); box-shadow: none; }
+}
+
+@keyframes arExaggeratedSuccessPop {
+  0%   { opacity: 0; transform: translateY(8px) scale(0.94); box-shadow: 0 0 0 0 rgba(46, 125, 50, 0); }
+  50%  { opacity: 1; transform: translateY(-2px) scale(1.03); box-shadow: 0 0 0 4px rgba(46, 125, 50, 0.24); }
+  78%  { opacity: 1; transform: translateY(0.5px) scale(0.992); box-shadow: 0 0 0 2px rgba(46, 125, 50, 0.12); }
+  100% { opacity: 1; transform: translateY(0) scale(1); box-shadow: 0 0 0 0 rgba(46, 125, 50, 0); }
+}
+
+@keyframes arExaggeratedErrorShake {
+  0%   { transform: translateX(0); box-shadow: 0 0 0 0 rgba(229, 9, 20, 0); }
+  18%  { transform: translateX(-6px); box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.22); }
+  36%  { transform: translateX(5px); box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.22); }
+  54%  { transform: translateX(-3.5px); box-shadow: 0 0 0 2px rgba(229, 9, 20, 0.14); }
+  74%  { transform: translateX(2px); box-shadow: 0 0 0 1px rgba(229, 9, 20, 0.08); }
+  100% { transform: translateX(0); box-shadow: 0 0 0 0 rgba(229, 9, 20, 0); }
+}
+
+@keyframes arExaggeratedHeartBurst {
+  0%   { transform: scale(0.9); box-shadow: 0 0 0 0 rgba(229, 9, 20, 0.32); }
+  48%  { transform: scale(1.16); box-shadow: 0 0 0 5px rgba(229, 9, 20, 0.14); }
+  78%  { transform: scale(0.97); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(229, 9, 20, 0); }
+}
+
+@keyframes arExaggeratedIconBurst {
+  0%   { transform: scale(0.92); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.28); }
+  46%  { transform: scale(1.1); box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.14); }
+  78%  { transform: scale(0.97); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+}
+
+/* --- Programmatic Motion Classes (Snappy role-calibrated durations, clean rest state) --- */
+.ar-squash-btn {
+  animation: arSquashReleaseButton 0.2s var(--ar-ease-in-out-flow) !important;
+  transform-origin: center center;
+}
+
+.ar-squash-object,
+.ar-squash-pop {
+  animation: arSquashReleaseObject 0.21s var(--ar-ease-in-out-flow) !important;
+  transform-origin: center center;
+}
+
+.ar-squash-card {
+  animation: arSquashReleaseCard 0.19s var(--ar-ease-in-out-flow) !important;
+  transform-origin: center center;
+}
+
+.ar-anticipate-btn-cue {
+  animation: arAnticipateButtonCue 0.14s var(--ar-ease-in-out-flow);
+  transform-origin: center center;
+}
+
+.ar-anticipate-icon-cue {
+  animation: arAnticipateIconCue 0.13s var(--ar-ease-in-out-flow);
+  transform-origin: center center;
+}
+
+.ar-anticipate-card-cue {
+  animation: arAnticipateCardCue 0.15s var(--ar-ease-in-out-flow);
+  transform-origin: center center;
+}
+
+.ar-anticipate-chevron-cue {
+  animation: arAnticipateChevronCue 0.13s var(--ar-ease-in-out-flow);
+  transform-origin: center center;
+}
+
+.ar-anticipate-arrow-next {
+  animation: arAnticipateArrowNext 0.14s var(--ar-ease-in-out-flow);
+  transform-origin: center center;
+}
+
+.ar-anticipate-arrow-prev {
+  animation: arAnticipateArrowPrev 0.14s var(--ar-ease-in-out-flow);
+  transform-origin: center center;
+}
+
+.ar-pose-image-swap,
+.ar-stage-focus {
+  animation: arPoseImageSwap 0.2s var(--ar-ease-in-out-flow) both;
+  transform-origin: center center;
+}
+
+.ar-pose-content-flow,
+.ar-stage-soft {
+  animation: arPoseContentFlow 0.2s var(--ar-ease-in-out-flow) both;
+}
+
+.ar-pose-feedback,
+.ar-stage-notice {
+  animation: arPoseFeedbackEnter 0.2s var(--ar-ease-in-out-flow) both, arSecondaryNoticeGlow 0.28s var(--ar-ease-in-out);
+}
+
+.ar-follow-icon-glyph {
+  animation: arFollowIconSettle 0.16s var(--ar-ease-in-out-flow) 0.025s backwards;
+  transform-origin: center center;
+}
+
+.ar-follow-card-info {
+  animation: arFollowCardInfoSettle 0.18s var(--ar-ease-in-out-flow) 0.02s backwards;
+}
+
+.ar-follow-panel-left {
+  animation: arFollowSlideFromLeftSettle 0.2s var(--ar-ease-in-out-flow) 0.03s backwards;
+}
+
+.ar-follow-panel-right {
+  animation: arFollowSlideFromRightSettle 0.2s var(--ar-ease-in-out-flow) 0.03s backwards;
+}
+
+.ar-follow-panel-left.ar-follow-delay-1,
+.ar-follow-panel-right.ar-follow-delay-1 {
+  animation-delay: 0.05s;
+}
+
+.ar-follow-panel-left.ar-follow-delay-2,
+.ar-follow-panel-right.ar-follow-delay-2 {
+  animation-delay: 0.07s;
+}
+
+.ar-arc-object {
+  animation: arArcBadgeHop 0.21s var(--ar-ease-in-out-flow) !important;
+  transform-origin: center center;
+}
+
+.ar-secondary-cart-icon {
+  animation: arSecondaryCartDip 0.2s var(--ar-ease-in-out-flow) !important;
+  transform-origin: center center;
+}
+
+.ar-secondary-icon-nudge {
+  animation: arSecondaryIconNudge 0.18s var(--ar-ease-in-out-flow) !important;
+  transform-origin: center center;
+}
+
+.ar-secondary-icon-confirm {
+  animation: arSecondaryIconConfirm 0.17s var(--ar-ease-in-out-flow) !important;
+  transform-origin: center center;
+}
+
+.ar-feedback-action-punch {
+  animation: arExaggeratedActionPop 0.26s var(--ar-ease-in-out-flow) !important;
+  transform-origin: center center;
+}
+
+.ar-feedback-success {
+  animation: arExaggeratedSuccessPop 0.34s var(--ar-ease-in-out-flow) both !important;
+  transform-origin: center center;
+}
+
+.ar-feedback-error {
+  animation: arExaggeratedErrorShake 0.34s var(--ar-ease-in-out-flow) both !important;
+}
+
+.ar-feedback-heart-burst {
+  animation: arExaggeratedHeartBurst 0.3s var(--ar-ease-in-out-flow) !important;
+  transform-origin: center center;
+}
+
+.ar-feedback-icon-burst {
+  animation: arExaggeratedIconBurst 0.28s var(--ar-ease-in-out-flow) !important;
+  transform-origin: center center;
+}
+
+/* Secondary Action: dropdown menu chevron rotates cleanly & fast on open */
+.nav-item-dropdown > .header-nav-link svg,
+.header__menu-disclosure > summary svg {
+  transition: rotate 0.17s var(--ar-ease-in-out-flow), opacity 0.14s var(--ar-ease-in-out);
+  transform-origin: center center;
+}
+
+.mobile-accordion-arrow {
+  transition: transform 0.17s var(--ar-ease-in-out-flow) !important;
+}
+
+.nav-item-dropdown:hover > .header-nav-link svg,
+.nav-item-dropdown.is-open > .header-nav-link svg,
+.header__menu-disclosure[open] > summary svg,
+.header__menu-disclosure:hover > summary svg {
+  rotate: 180deg;
+}
+
+/* --- Pose to Pose: Opening & Closing Menus / Accordions (Snappy Timing) --- */
+.header__menu-disclosure[open] > .mega-menu,
+.header__menu-disclosure:hover > .mega-menu,
+.nav-item-dropdown:hover .nav-dropdown-menu,
+.nav-item-dropdown.is-open .nav-dropdown-menu,
+.accordion-item.open .accordion-body,
+.mobile-accordion.is-open .mobile-accordion-body {
+  transform-origin: top center;
+  animation: arPoseMenuOpen 0.17s var(--ar-ease-in-out-flow) both;
+}
+
+.nav-item-dropdown .nav-dropdown-menu.ar-pose-menu-closing {
+  display: block !important;
+  pointer-events: none !important;
+  transform-origin: top center;
+  animation: arPoseMenuClose 0.14s var(--ar-ease-in-out-flow) both !important;
+}
+
+.nav-item-dropdown .nav-dropdown-menu.mega-dropdown.ar-pose-menu-closing {
+  display: grid !important;
+}
+
+.nav-dropdown-menu .nav-dropdown-link,
+.mega-menu .mega-menu__linklist a {
+  transition: opacity 0.14s var(--ar-ease-in-out), color 0.14s var(--ar-ease-in-out), background 0.14s var(--ar-ease-in-out);
+}
+
+.nav-dropdown-menu:has(.nav-dropdown-link:hover) .nav-dropdown-link:not(:hover),
+.mega-menu:has(.mega-menu__linklist a:hover) .mega-menu__linklist a:not(:hover) {
+  opacity: 0.74;
+}
+
+/* Follow-through: inner menu columns & accordion items settle immediately after panel opens */
+.header__menu-disclosure[open] > .mega-menu > .mega-menu__linklist:nth-child(1),
+.header__menu-disclosure:hover > .mega-menu > .mega-menu__linklist:nth-child(1),
+.nav-item-dropdown:hover .nav-dropdown-menu > *:nth-child(1),
+.nav-item-dropdown.is-open .nav-dropdown-menu > *:nth-child(1) {
+  animation: arFollowDownSettle 0.17s var(--ar-ease-in-out-flow) 0.02s backwards;
+}
+
+.header__menu-disclosure[open] > .mega-menu > .mega-menu__linklist:nth-child(2),
+.header__menu-disclosure:hover > .mega-menu > .mega-menu__linklist:nth-child(2),
+.nav-item-dropdown:hover .nav-dropdown-menu > *:nth-child(2),
+.nav-item-dropdown.is-open .nav-dropdown-menu > *:nth-child(2) {
+  animation: arFollowDownSettle 0.17s var(--ar-ease-in-out-flow) 0.038s backwards;
+}
+
+.header__menu-disclosure[open] > .mega-menu > .mega-menu__linklist:nth-child(3),
+.header__menu-disclosure:hover > .mega-menu > .mega-menu__linklist:nth-child(3),
+.header__menu-disclosure[open] > .mega-menu > .mega-menu__promo,
+.header__menu-disclosure:hover > .mega-menu > .mega-menu__promo,
+.nav-item-dropdown:hover .nav-dropdown-menu > *:nth-child(n+3),
+.nav-item-dropdown.is-open .nav-dropdown-menu > *:nth-child(n+3) {
+  animation: arFollowDownSettle 0.18s var(--ar-ease-in-out-flow) 0.055s backwards;
+}
+
+.accordion-item.open .accordion-body > *,
+.mobile-accordion.is-open .mobile-accordion-body > * {
+  animation: arFollowDownSettle 0.17s var(--ar-ease-in-out-flow) 0.025s backwards;
+}
+
+/* --- Pose to Pose: Modal Dialogs, Backdrops & Drawers --- */
+.modal-overlay.active,
+.quick-buy-backdrop.active,
+.drawer-backdrop.active,
+#global-cart-backdrop,
+#cart-drawer-backdrop,
+#filter-drawer-backdrop,
+#mobile-nav-backdrop {
+  animation: arPoseBackdropEnter 0.19s var(--ar-ease-in-out) both;
+}
+
+.modal-overlay .modal-content,
+.modal-overlay .search-modal-content {
+  opacity: 0.6;
+  transform: translateY(10px) scale(0.97);
+  transition: transform 0.22s var(--ar-ease-in-out-flow), opacity 0.2s var(--ar-ease-in-out);
+}
+
+.modal-overlay.active .modal-content,
+#search-modal.active .search-modal-content,
+#size-guide-modal.active .modal-content {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  animation: arPoseModalEnter 0.23s var(--ar-ease-in-out-flow) both;
+}
+
+.ar-size-modal-backdrop .ar-size-modal {
+  transition: transform 0.24s var(--ar-ease-in-out-flow), opacity 0.2s var(--ar-ease-in-out) !important;
+}
+
+.ar-chat-panel.is-open,
+#genrage-auth-modal > div {
+  transform-origin: center center;
+  animation: arPoseModalEnter 0.23s var(--ar-ease-in-out-flow) both;
+}
+
+#ar-ai-modal {
+  transform-origin: bottom right;
+  animation: arArcCornerEnterRight 0.24s var(--ar-ease-in-out-flow) both !important;
+}
+
+#ar-ai-modal.ar-pose-ai-closing {
+  display: flex !important;
+  pointer-events: none !important;
+  animation: arArcCornerExitRight 0.18s var(--ar-ease-in-out-flow) both !important;
+}
+
+body .ar-chat-modal-backdrop:not(.is-open) .ar-chat-modal {
+  transform: translate(-8px, 14px) scale(0.97) !important;
+  transition: transform 0.22s var(--ar-ease-in-out-flow), opacity 0.19s var(--ar-ease-in-out) !important;
+}
+
+body .ar-chat-modal-backdrop.is-open .ar-chat-modal {
+  transform-origin: bottom left;
+  animation: arArcCornerEnterLeft 0.24s var(--ar-ease-in-out-flow) both !important;
+}
+
+.quick-buy-drawer.active .quick-buy-content,
+#size-guide-modal.active .size-guide-card {
+  transform-origin: center center;
+  animation: arPoseModalEnter 0.23s var(--ar-ease-in-out-flow) both;
+}
+
+body .quick-buy-drawer.ar-pose-qb-closing:not(.active) {
+  display: block !important;
+  opacity: 1;
+  pointer-events: none !important;
+  animation: arPoseBackdropExit 0.17s var(--ar-ease-in-out) both !important;
+}
+
+@media (max-width: 768px) {
+  body .quick-buy-drawer.ar-pose-qb-closing:not(.active) {
+    transform: translateY(0);
+  }
+}
+
+@media (min-width: 769px) {
+  body .quick-buy-drawer.ar-pose-qb-closing:not(.active) {
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+body .quick-buy-drawer.ar-pose-qb-closing .quick-buy-content {
+  animation: arPoseModalExit 0.17s var(--ar-ease-in-out-flow) both !important;
+}
+
+/* Smooth slide drawer key poses + Slow In, Slow Out + crisp timing */
+#global-cart-drawer,
+#cart-drawer-aside,
+#filter-drawer-aside,
+#mobile-nav-drawer {
+  transition: transform 0.26s var(--ar-ease-in-out-settle), visibility 0.24s var(--ar-ease-in-out) !important;
+}
+
+/* Follow-through: modal secondary content settles half a beat after dialog shell */
+.modal-overlay.active .modal-content > *:not(.modal-close),
+#search-modal.active .search-modal-content > *:not(.modal-close),
+.quick-buy-drawer.active .quick-buy-content > div:nth-child(1),
+.ar-size-modal-backdrop.is-open .ar-size-modal__header,
+#ar-ai-modal .ar-chat-header,
+#ar-ai-modal .ar-chips-container,
+#genrage-auth-modal > div > *:not(button):nth-child(1) {
+  animation: arFollowUpSettle 0.19s var(--ar-ease-in-out-flow) 0.03s backwards;
+}
+
+.quick-buy-drawer.active .quick-buy-content > div:nth-child(n+2),
+.ar-size-modal-backdrop.is-open .ar-size-modal__body,
+#ar-ai-modal .ar-chat-messages,
+#ar-ai-modal .ar-chat-input-bar,
+#search-modal.active .search-results-list,
+#size-guide-modal.active .size-guide-card > *:not(button),
+#genrage-auth-modal > div > *:not(button):nth-child(n+2) {
+  animation: arFollowUpSettle 0.2s var(--ar-ease-in-out-flow) 0.05s backwards;
+}
+
+/* --- Pose to Pose: Expanding Product Card Imagery & PDP Gallery --- */
+body product-card .product-card__image--primary,
+body product-card .product-card__image--secondary,
+body .product-card .product-card__image--primary,
+body .product-card .product-card__image--secondary {
+  transition: opacity 0.22s var(--ar-ease-in-out), transform 0.26s var(--ar-ease-in-out-flow) !important;
+}
+
+product-card .product-card__image--secondary,
+.product-card .product-card__image--secondary {
+  transform: scale(1.02);
+}
+
+product-card:hover .product-card__image--secondary,
+.product-card:hover .product-card__image--secondary {
+  transform: scale(1);
+  animation: arArcImagePeek 0.26s var(--ar-ease-in-out-flow) both;
+}
+
+/* Follow-through: card metadata & nested content settle promptly after card hover / grid flow */
+product-card .product-card__info,
+.product-card .product-card__info {
+  transition: transform 0.19s var(--ar-ease-in-out-flow) 0.02s, opacity 0.16s var(--ar-ease-in-out);
+}
+
+product-card:hover .product-card__info,
+.product-card:hover .product-card__info {
+  transform: translateY(-1px);
+}
+
+#product-grid.ar-pose-content-flow .product-card:nth-child(-n+8) .product-card__info {
+  animation: arFollowUpSettle 0.18s var(--ar-ease-in-out-flow) 0.03s backwards;
+}
+
+.pdp-thumb-img {
+  transition: opacity 0.16s var(--ar-ease-in-out), border-color 0.15s var(--ar-ease-in-out), transform 0.17s var(--ar-ease-in-out-flow);
+}
+
+.pdp-gallery,
+.pdp-details {
+  animation: arPoseContentFlow 0.22s var(--ar-ease-in-out-flow) both;
+}
+
+.pdp-details > .product-rating,
+.pdp-details .pdp-pricing > span,
+.pdp-details > .delhivery-estimator,
+.cookie-popup:not(.cookie-popup--hidden) .cookie-popup__actions,
+#allyrich-cookie-banner > div > div:last-child {
+  animation: arFollowUpSettle 0.19s var(--ar-ease-in-out-flow) 0.04s backwards;
+}
+
+#allyrich-cookie-banner {
+  transition: transform 0.27s var(--ar-ease-in-out-settle), opacity 0.22s var(--ar-ease-in-out) !important;
+}
+
+#allyrich-cookie-banner > div {
+  animation: arArcToastEnter 0.23s var(--ar-ease-in-out-flow) backwards;
+}
+
+/* --- Loading & Feedback States (Exaggerated Success & Notice Glow) --- */
+.newsletter-feedback-msg {
+  animation: arExaggeratedSuccessPop 0.34s var(--ar-ease-in-out-flow) both;
+}
+
+.toast,
+#wishlist-toast {
+  animation: arArcToastEnter 0.22s var(--ar-ease-in-out-flow), arSecondaryNoticeGlow 0.28s var(--ar-ease-in-out);
+}
+
+/* Secondary Action: subtle card icon readiness on card hover */
+product-card:hover .wishlist-btn:not(:hover) svg,
+.product-card:hover .wishlist-btn:not(:hover) svg {
+  transform: scale(1.06);
+  transition: transform 0.16s var(--ar-ease-in-out-flow);
+}
+
+button[type="submit"]:disabled,
+#btn-submit-order:disabled,
+#pdp-add-cart-btn:disabled,
+.site-footer__newsletter-btn:disabled {
+  opacity: 0.72;
+  transition: opacity 0.15s var(--ar-ease-in-out), background-color 0.15s var(--ar-ease-in-out), transform 0.18s var(--ar-ease-in-out-flow);
+}
+
+/* --- Staging: Primary Action Emphasis & Calm Secondary Controls --- */
+#pdp-add-cart-btn,
+#pdp-buy-now-btn,
+#pdp-sticky-add-btn,
+#qb-btn-add,
+#qb-btn-buy-now,
+#global-cart-checkout-btn,
+#btn-submit-order,
+.checkout-btn,
+.hero-cta,
+.cookie-popup__btn--accept {
+  transition: transform 0.18s var(--ar-ease-in-out-flow), background-color 0.15s var(--ar-ease-in-out), color 0.15s var(--ar-ease-in-out), border-color 0.15s var(--ar-ease-in-out), box-shadow 0.17s var(--ar-ease-in-out), opacity 0.15s var(--ar-ease-in-out);
+}
+
+#pdp-add-cart-btn:hover,
+#pdp-buy-now-btn:hover,
+#pdp-add-cart-btn:focus-visible,
+#pdp-buy-now-btn:focus-visible,
+#qb-btn-add:hover,
+#qb-btn-buy-now:hover,
+#global-cart-checkout-btn:hover,
+#btn-submit-order:hover,
+.checkout-btn:hover,
+.hero-cta:hover,
+.cookie-popup__btn--accept:hover {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+}
+
+.cookie-popup__actions:has(.cookie-popup__btn--accept:hover) .cookie-popup__btn--essential,
+#global-cart-drawer:has(#global-cart-checkout-btn:hover) #global-express-upi,
+#global-cart-drawer:has(#global-cart-checkout-btn:hover) #global-express-cod {
+  opacity: 0.78;
+  transition: opacity 0.14s var(--ar-ease-in-out), transform 0.18s var(--ar-ease-in-out-flow);
+}
+
+/* --- 1. Buttons, Add-to-Cart, Buy Now, Checkout & CTAs --- */
+.button,
+.btn,
+.btn-primary,
+.btn-complete,
+.btn-filter-toggle,
+.gokwik-checkout-btn,
+.checkout-btn,
+#btn-submit-order,
+.qb-btn,
+.qb-add-btn,
+.qb-btn-add,
+.qb-btn-buy-now,
+.qb-checkout-btn,
+.add-to-cart-btn,
+.buy-now-btn,
+.btn-add-to-cart,
+.btn-buy-now,
+.cookie-popup__btn,
+.ar-size-modal-close,
+.hero-cta,
+#pdp-pincode-check-btn,
+#pdp-sticky-add-btn,
+#global-cart-checkout-btn,
+#global-express-upi,
+#global-express-cod,
+.site-footer__newsletter-btn,
+button[type="submit"] {
+  transition: transform 0.18s var(--ar-ease-in-out-flow), background-color 0.15s var(--ar-ease-in-out), color 0.15s var(--ar-ease-in-out), border-color 0.15s var(--ar-ease-in-out), box-shadow 0.16s var(--ar-ease-in-out), opacity 0.15s var(--ar-ease-in-out);
+  transform-origin: center center;
+}
+
+.button:active,
+.btn:active,
+.btn-primary:active,
+.btn-complete:active,
+.btn-filter-toggle:active,
+.gokwik-checkout-btn:active,
+.checkout-btn:active,
+#btn-submit-order:active,
+.qb-btn:active,
+.qb-add-btn:active,
+.qb-btn-add:active,
+.qb-btn-buy-now:active,
+.qb-checkout-btn:active,
+.add-to-cart-btn:active,
+.buy-now-btn:active,
+.btn-add-to-cart:active,
+.btn-buy-now:active,
+.cookie-popup__btn:active,
+.ar-size-modal-close:active,
+.hero-cta:active,
+#pdp-pincode-check-btn:active,
+#pdp-sticky-add-btn:active,
+#global-cart-checkout-btn:active,
+#global-express-upi:active,
+#global-express-cod:active,
+.site-footer__newsletter-btn:active,
+button[type="submit"]:active {
+  transform: scale(1.022, 0.962) !important;
+  transition-timing-function: var(--ar-ease-in-out) !important;
+  transition-duration: 0.055s !important;
+}
+
+/* --- 2. Icons & Small Interactive Controls --- */
+.header-actions a,
+.header-actions button,
+.header-actions-group a,
+.header-actions-group button,
+.action-btn,
+.action-touch-btn,
+.product-card__quick-add-button,
+.ar-wishlist-btn,
+.wishlist-btn,
+#pdp-wishlist-btn,
+.prev-next-button,
+.circle-button,
+.qty-btn,
+.qb-qty-btn,
+.cart-qty-btn,
+.quick-buy-close-btn,
+.ar-chat-trigger,
+#ar-ai-launcher {
+  transition: transform 0.17s var(--ar-ease-in-out-flow), opacity 0.14s var(--ar-ease-in-out), background-color 0.14s var(--ar-ease-in-out), color 0.14s var(--ar-ease-in-out), border-color 0.14s var(--ar-ease-in-out);
+  transform-origin: center center;
+}
+
+.header-actions a:active,
+.header-actions button:active,
+.header-actions-group a:active,
+.header-actions-group button:active,
+.action-btn:active,
+.action-touch-btn:active,
+.product-card__quick-add-button:active,
+.ar-wishlist-btn:active,
+.wishlist-btn:active,
+#pdp-wishlist-btn:active,
+.prev-next-button:active,
+.circle-button:active,
+.qty-btn:active,
+.qb-qty-btn:active,
+.cart-qty-btn:active,
+.quick-buy-close-btn:active,
+.ar-chat-trigger:active,
+#ar-ai-launcher:active {
+  transform: scale(1.055, 0.925) !important;
+  transition-timing-function: var(--ar-ease-in-out) !important;
+  transition-duration: 0.055s !important;
+}
+
+.ar-wishlist-btn.is-wishlisted svg,
+.wishlist-btn.active svg,
+.wishlist-btn.is-wishlisted svg {
+  animation: arArcHeartPop 0.24s var(--ar-ease-in-out-flow);
+  transform-origin: center center;
+}
+
+/* --- 3. Size Pills, Category Chips & Filter Tabs (Ultra-Snappy) --- */
+.size-option-pill,
+.size-pill,
+.qb-size-pill,
+.category-chip,
+.mobile-cat-chip,
+.filter-chip,
+.filter-chip-btn,
+.variant-pill,
+.ar-size-tab,
+.ar-size-unit-btn {
+  transition: transform 0.16s var(--ar-ease-in-out-flow), background-color 0.14s var(--ar-ease-in-out), color 0.14s var(--ar-ease-in-out), border-color 0.14s var(--ar-ease-in-out);
+  transform-origin: center center;
+}
+
+.size-option-pill:active,
+.size-pill:active,
+.qb-size-pill:active,
+.category-chip:active,
+.mobile-cat-chip:active,
+.filter-chip:active,
+.filter-chip-btn:active,
+.variant-pill:active,
+.ar-size-tab:active,
+.ar-size-unit-btn:active {
+  transform: scale(1.028, 0.955) !important;
+  transition-timing-function: var(--ar-ease-in-out) !important;
+  transition-duration: 0.055s !important;
+}
+
+/* --- 4. Product Cards & Wide Option Cards --- */
+product-card,
+.product-card,
+.payment-option {
+  transition: transform 0.19s var(--ar-ease-in-out-flow), border-color 0.16s var(--ar-ease-in-out), background-color 0.16s var(--ar-ease-in-out);
+  transform-origin: center center;
+}
+
+product-card:active,
+.product-card:active,
+.payment-option:active {
+  transform: scale(1.008, 0.988) !important;
+  transition-timing-function: var(--ar-ease-in-out) !important;
+  transition-duration: 0.055s !important;
+}
+
+/* --- 5. Slow In, Slow Out & Snappy Timing: Sections, Hover Links, Images & Modals --- */
+[reveal-on-scroll]:not(product-card):not(.product-card),
+.shopify-section {
+  transition: opacity 0.28s var(--ar-ease-in-out), transform 0.3s var(--ar-ease-in-out-flow);
+}
+
+.slideshow__slide {
+  transition: opacity 0.26s var(--ar-ease-in-out), transform 0.28s var(--ar-ease-in-out-flow);
+}
+
+.zoom-image,
+.mega-menu__promo img,
+.collection-card img,
+.promo-img img,
+.pdp-main-img {
+  transition-timing-function: var(--ar-ease-in-out-flow) !important;
+}
+
+.header__primary-nav a,
+.header-nav-link,
+.mobile-nav-item,
+.mobile-accordion-header,
+.accordion-header {
+  transition: color 0.14s var(--ar-ease-in-out), background-color 0.14s var(--ar-ease-in-out), opacity 0.14s var(--ar-ease-in-out), transform 0.16s var(--ar-ease-in-out-flow);
+}
+
+body .wishlist-btn,
+body .ar-wishlist-btn,
+body .product-card__quick-add-button {
+  transition: transform 0.17s var(--ar-ease-in-out-flow), background-color 0.15s var(--ar-ease-in-out), color 0.15s var(--ar-ease-in-out), opacity 0.15s var(--ar-ease-in-out) !important;
+}
+
+.quick-buy-backdrop,
+.modal-overlay {
+  transition: opacity 0.2s var(--ar-ease-in-out), visibility 0.2s var(--ar-ease-in-out) !important;
+}
+
+.quick-buy-drawer {
+  transition: transform 0.23s var(--ar-ease-in-out-flow), opacity 0.2s var(--ar-ease-in-out);
+}
+
+#ar-ai-launcher {
+  transition: transform 0.19s var(--ar-ease-in-out-flow), background-color 0.15s var(--ar-ease-in-out), box-shadow 0.17s var(--ar-ease-in-out), bottom 0.22s var(--ar-ease-in-out-flow) !important;
+}
+
+/* Accessibility: Respect Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  .ar-squash-btn,
+  .ar-squash-object,
+  .ar-squash-pop,
+  .ar-squash-card,
+  .ar-anticipate-btn-cue,
+  .ar-anticipate-icon-cue,
+  .ar-anticipate-card-cue,
+  .ar-anticipate-chevron-cue,
+  .ar-anticipate-arrow-next,
+  .ar-anticipate-arrow-prev,
+  .ar-stage-focus,
+  .ar-stage-soft,
+  .ar-stage-notice,
+  .ar-pose-image-swap,
+  .ar-pose-content-flow,
+  .ar-pose-feedback,
+  .ar-pose-menu-closing,
+  .ar-pose-qb-closing,
+  .ar-pose-qb-closing .quick-buy-content,
+  #ar-ai-modal.ar-pose-ai-closing,
+  .ar-chat-modal-backdrop.is-open .ar-chat-modal,
+  .ar-arc-object,
+  .ar-secondary-cart-icon,
+  .ar-secondary-icon-nudge,
+  .ar-secondary-icon-confirm,
+  .ar-feedback-action-punch,
+  .ar-feedback-success,
+  .ar-feedback-error,
+  .ar-feedback-heart-burst,
+  .ar-feedback-icon-burst,
+  #allyrich-cookie-banner > div,
+  product-card:hover .product-card__image--secondary,
+  .product-card:hover .product-card__image--secondary,
+  .ar-wishlist-btn.is-wishlisted svg,
+  .wishlist-btn.active svg,
+  .wishlist-btn.is-wishlisted svg,
+  .modal-overlay.active,
+  .quick-buy-backdrop.active,
+  .drawer-backdrop.active,
+  #global-cart-backdrop,
+  #cart-drawer-backdrop,
+  #filter-drawer-backdrop,
+  #mobile-nav-backdrop,
+  .modal-overlay.active .modal-content,
+  #search-modal.active .search-modal-content,
+  #size-guide-modal.active .modal-content,
+  #ar-ai-modal,
+  .ar-chat-panel.is-open,
+  #genrage-auth-modal > div,
+  .pdp-gallery,
+  .pdp-details,
+  .newsletter-feedback-msg,
+  .toast,
+  #wishlist-toast,
+  .header__menu-disclosure[open] > .mega-menu,
+  .header__menu-disclosure:hover > .mega-menu,
+  .nav-item-dropdown:hover .nav-dropdown-menu,
+  .nav-item-dropdown.is-open .nav-dropdown-menu,
+  .accordion-item.open .accordion-body,
+  .mobile-accordion.is-open .mobile-accordion-body,
+  .quick-buy-drawer.active .quick-buy-content,
+  #size-guide-modal.active .size-guide-card,
+  .ar-follow-icon-glyph,
+  .ar-follow-card-info,
+  .ar-follow-panel-left,
+  .ar-follow-panel-right,
+  .header__menu-disclosure[open] > .mega-menu > .mega-menu__linklist,
+  .header__menu-disclosure:hover > .mega-menu > .mega-menu__linklist,
+  .header__menu-disclosure[open] > .mega-menu > .mega-menu__promo,
+  .header__menu-disclosure:hover > .mega-menu > .mega-menu__promo,
+  .nav-item-dropdown:hover .nav-dropdown-menu > *,
+  .nav-item-dropdown.is-open .nav-dropdown-menu > *,
+  .accordion-item.open .accordion-body > *,
+  .mobile-accordion.is-open .mobile-accordion-body > *,
+  .modal-overlay.active .modal-content > *,
+  #search-modal.active .search-modal-content > *,
+  .quick-buy-drawer.active .quick-buy-content > div,
+  .ar-size-modal-backdrop.is-open .ar-size-modal__header,
+  .ar-size-modal-backdrop.is-open .ar-size-modal__body,
+  #ar-ai-modal .ar-chat-header,
+  #ar-ai-modal .ar-chips-container,
+  #ar-ai-modal .ar-chat-messages,
+  #ar-ai-modal .ar-chat-input-bar,
+  #genrage-auth-modal > div > *,
+  #product-grid.ar-pose-content-flow .product-card .product-card__info,
+  .pdp-details > .product-rating,
+  .pdp-details .pdp-pricing > span,
+  .pdp-details > .delhivery-estimator,
+  .cookie-popup:not(.cookie-popup--hidden) .cookie-popup__actions,
+  #allyrich-cookie-banner > div > div:last-child {
+    animation: none !important;
+  }
+
+  .button, .btn, .btn-primary, .btn-complete, .btn-filter-toggle,
+  .gokwik-checkout-btn, .checkout-btn, #btn-submit-order,
+  .qb-btn, .qb-add-btn, .qb-btn-add, .qb-btn-buy-now, .qb-checkout-btn,
+  .add-to-cart-btn, .buy-now-btn, .btn-add-to-cart, .btn-buy-now,
+  .cookie-popup__btn, .ar-size-modal-close, .hero-cta,
+  #pdp-pincode-check-btn, #pdp-sticky-add-btn, #global-cart-checkout-btn,
+  #global-express-upi, #global-express-cod, .site-footer__newsletter-btn, button[type="submit"],
+  .header-actions a, .header-actions button, .header-actions-group a, .header-actions-group button,
+  .action-btn, .action-touch-btn, .product-card__quick-add-button,
+  .ar-wishlist-btn, .wishlist-btn, #pdp-wishlist-btn,
+  .prev-next-button, .circle-button, .qty-btn, .qb-qty-btn, .cart-qty-btn, .quick-buy-close-btn,
+  .ar-chat-trigger, #ar-ai-launcher,
+  .size-option-pill, .size-pill, .qb-size-pill, .category-chip, .mobile-cat-chip,
+  .filter-chip, .filter-chip-btn, .variant-pill, .ar-size-tab, .ar-size-unit-btn,
+  product-card, .product-card, .payment-option,
+  .modal-overlay .modal-content, .ar-size-modal-backdrop .ar-size-modal,
+  #global-cart-drawer, #cart-drawer-aside, #filter-drawer-aside, #mobile-nav-drawer,
+  #allyrich-cookie-banner,
+  [reveal-on-scroll]:not(product-card):not(.product-card), .shopify-section, .slideshow__slide,
+  .zoom-image, .mega-menu__promo img, .collection-card img, .promo-img img, .pdp-main-img,
+  .header__primary-nav a, .header-nav-link, .mobile-nav-item, .mobile-accordion-header, .accordion-header,
+  .nav-item-dropdown > .header-nav-link svg, .header__menu-disclosure > summary svg, .mobile-accordion-arrow,
+  product-card:hover .wishlist-btn svg, .product-card:hover .wishlist-btn svg,
+  body .wishlist-btn, body .ar-wishlist-btn, body .product-card__quick-add-button,
+  .quick-buy-backdrop, .modal-overlay, .quick-buy-drawer, .ar-chat-modal,
+  body product-card .product-card__image--primary,
+  body product-card .product-card__image--secondary,
+  body .product-card .product-card__image--primary,
+  body .product-card .product-card__image--secondary,
+  product-card .product-card__info,
+  .product-card .product-card__info,
+  .pdp-thumb-img {
+    transition: none !important;
+    transform: none !important;
+    rotate: none !important;
+  }
 }

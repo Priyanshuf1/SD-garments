@@ -538,11 +538,25 @@
       const cart = this.getCart();
       const totalCount = cart.reduce((acc, item) => acc + (Number(item.quantity) || 1), 0);
       document.querySelectorAll('.cart-badge-count, #cart-count, #header-cart-badge, .header__cart-dot').forEach(el => {
+        const prev = el.dataset.lastCount;
+        const changed = prev !== undefined && Number(prev) !== totalCount && totalCount > 0;
+        el.dataset.lastCount = String(totalCount);
+
         if (el.tagName === 'CART-DOT') {
           el.style.display = totalCount > 0 ? 'block' : 'none';
         } else {
           el.textContent = totalCount;
           el.style.display = totalCount > 0 ? 'flex' : 'none';
+        }
+
+        if (changed) {
+          if (window.AlleyrichMotion && typeof window.AlleyrichMotion.triggerBadgePop === 'function') {
+            window.AlleyrichMotion.triggerBadgePop(el);
+          } else {
+            el.classList.remove('ar-squash-pop');
+            void el.offsetWidth;
+            el.classList.add('ar-squash-pop');
+          }
         }
       });
     },

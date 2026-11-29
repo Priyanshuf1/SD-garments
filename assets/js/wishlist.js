@@ -176,8 +176,22 @@ const WishlistEngine = {
   updateBadge() {
     const count = this.getWishlist().length;
     document.querySelectorAll('.wishlist-count-badge, #header-wishlist-badge, #wishlist-count').forEach(badge => {
+      const prev = badge.dataset.lastCount;
+      const changed = prev !== undefined && Number(prev) !== count && count > 0;
+      badge.dataset.lastCount = String(count);
+
       badge.textContent = count;
       badge.style.display = count > 0 ? 'inline-flex' : 'none';
+
+      if (changed) {
+          if (window.AlleyrichMotion && typeof window.AlleyrichMotion.triggerBadgePop === 'function') {
+            window.AlleyrichMotion.triggerBadgePop(badge);
+          } else {
+            badge.classList.remove('ar-squash-pop');
+            void badge.offsetWidth;
+            badge.classList.add('ar-squash-pop');
+          }
+        }
     });
   },
 
