@@ -2273,3 +2273,11 @@ body .product-card__quick-add-button {
     rotate: none !important;
   }
 }
+
+
+/* Ensure reveal-on-scroll & hero slide stay visible when external theme.js fails */
+[reveal-on-scroll],
+.slideshow__slide {
+  opacity: 1 !important;
+  visibility: visible !important;
+}
