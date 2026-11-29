@@ -54,6 +54,8 @@
   ];
 
   const lastCueTimestamp = new WeakMap();
+  let pendingChipCat = null;
+  let pendingChipAt = 0;
 
   function prefersReducedMotion() {
     return Boolean(window.matchMedia && window.matchMedia(REDUCED_MOTION_QUERY).matches);
@@ -146,7 +148,7 @@
       ms: 250
     },
     {
-      selector: '.button, .btn, .btn-primary, .btn-complete, .btn-filter-toggle, .gokwik-checkout-btn, .checkout-btn, #btn-submit-order, .qb-btn, .qb-add-btn, .qb-btn-add, .qb-btn-buy-now, .qb-checkout-btn, .add-to-cart-btn, .buy-now-btn, .btn-add-to-cart, .btn-buy-now, .cookie-popup__btn, .ar-size-modal-close, .hero-cta, #pdp-pincode-check-btn, #pdp-sticky-add-btn, #global-cart-checkout-btn, #global-express-upi, #global-express-cod, .site-footer__newsletter-btn, .size-option-pill, .size-pill, .qb-size-pill, .category-chip, .mobile-cat-chip, .filter-chip, .filter-chip-btn, .variant-pill, .ar-size-tab, .ar-size-unit-btn, button[type="submit"]',
+      selector: '.button, .btn, .btn-primary, .btn-complete, .btn-filter-toggle, .gokwik-checkout-btn, .checkout-btn, #btn-submit-order, .qb-btn, .qb-add-btn, .qb-btn-add, .qb-btn-buy-now, .qb-checkout-btn, .add-to-cart-btn, .buy-now-btn, .btn-add-to-cart, .btn-buy-now, .cookie-popup__btn, #cookie-btn-accept, #cookie-btn-essential, .ar-size-modal-close, .hero-cta, #pdp-pincode-check-btn, #pdp-sticky-add-btn, #global-cart-checkout-btn, #global-express-upi, #global-express-cod, .site-footer__newsletter-btn, .size-option-pill, .size-pill, .qb-size-pill, .category-chip, .mobile-cat-chip, .filter-chip, .filter-chip-btn, .variant-pill, .ar-size-tab, .ar-size-unit-btn, button[type="submit"]',
       cls: 'ar-squash-btn',
       ms: 240
     },
@@ -183,7 +185,7 @@
       ms: 170
     },
     {
-      selector: '.button, .btn, .btn-primary, .btn-complete, .btn-filter-toggle, .gokwik-checkout-btn, .checkout-btn, #btn-submit-order, .qb-btn, .qb-add-btn, .qb-btn-add, .qb-btn-buy-now, .qb-checkout-btn, .add-to-cart-btn, .buy-now-btn, .btn-add-to-cart, .btn-buy-now, .hero-cta, #pdp-pincode-check-btn, #pdp-sticky-add-btn, #global-cart-checkout-btn, #global-express-upi, #global-express-cod, .site-footer__newsletter-btn, button[type="submit"], .size-option-pill, .size-pill, .qb-size-pill, .category-chip, .filter-chip-btn',
+      selector: '.button, .btn, .btn-primary, .btn-complete, .btn-filter-toggle, .gokwik-checkout-btn, .checkout-btn, #btn-submit-order, .qb-btn, .qb-add-btn, .qb-btn-add, .qb-btn-buy-now, .qb-checkout-btn, .add-to-cart-btn, .buy-now-btn, .btn-add-to-cart, .btn-buy-now, .cookie-popup__btn, #cookie-btn-accept, #cookie-btn-essential, .hero-cta, #pdp-pincode-check-btn, #pdp-sticky-add-btn, #global-cart-checkout-btn, #global-express-upi, #global-express-cod, .site-footer__newsletter-btn, button[type="submit"], .size-option-pill, .size-pill, .qb-size-pill, .category-chip, .filter-chip-btn',
       cls: 'ar-anticipate-btn-cue',
       ms: 175
     },
@@ -317,6 +319,12 @@
     const target = e.target;
     if (!target || typeof target.closest !== 'function') return;
 
+    const clickedChip = target.closest('.category-chip');
+    if (clickedChip) {
+      pendingChipCat = clickedChip.dataset.cat || 'all';
+      pendingChipAt = Date.now();
+    }
+
     stageTargetChanges(target);
     applyFollowThroughClicks(target);
     applySecondaryActions(target);
@@ -357,6 +365,9 @@
         ? (match.querySelector(rule.targetSelector) || (rule.fallbackSelf ? match : null))
         : match;
       if (!animEl) return;
+
+      if (animEl.matches && animEl.matches('.category-chip') && pendingChipAt && (Date.now() - pendingChipAt < 260)) return;
+      if (ALL_MOTION_CLASSES.some(c => animEl.classList.contains(c) && !c.startsWith('ar-anticipate-'))) return;
 
       const prev = lastCueTimestamp.get(animEl) || 0;
       if (now - prev < 190) return;
@@ -497,6 +508,22 @@
       });
       obs.observe(node, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
     });
+
+    // 3b. Collections Category Chips (#category-chips rebuilds innerHTML on click)
+    const chipsWrap = document.getElementById('category-chips');
+    if (chipsWrap && !chipsWrap.dataset.arChipObserved) {
+      chipsWrap.dataset.arChipObserved = 'true';
+      const chipObs = new MutationObserver(() => {
+        if (pendingChipAt && (Date.now() - pendingChipAt < 350)) {
+          const cat = pendingChipCat;
+          const freshChip = (cat && chipsWrap.querySelector(`.category-chip[data-cat="${cat}"]`)) || chipsWrap.querySelector('.category-chip.active');
+          pendingChipCat = null;
+          pendingChipAt = Date.now();
+          if (freshChip) play(freshChip, 'ar-squash-btn', 240);
+        }
+      });
+      chipObs.observe(chipsWrap, { childList: true });
+    }
 
     // 4. Collections Grid & Count Feedback (#page-count-text transition when loading finishes)
     const countEl = document.getElementById('page-count-text');

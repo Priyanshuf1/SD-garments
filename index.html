@@ -526,7 +526,7 @@ Shopify.SignInWithShop.User.recognized = false;</script>
 </script>
 
 <link href="/assets/css/theme.css" rel="stylesheet" type="text/css" media="all" />
-<link rel="stylesheet" href="/assets/css/custom.css?v=20261106">
+<link rel="stylesheet" href="/assets/css/custom.css?v=20261129_motion">
 <style>
   /* 1:1 Streetwear Product Card Styles & Dual Image Hover */
   .product-card {
@@ -617,7 +617,9 @@ Shopify.SignInWithShop.User.recognized = false;</script>
   }
   .product-card:hover {
     box-shadow: none !important;
-    transform: translateY(-2px) !important;
+  }
+  .product-card:not([class*="ar-"]):hover {
+    transform: translateY(-2px);
   }
   .product-card__figure {
     background: transparent !important;
@@ -702,17 +704,20 @@ Shopify.SignInWithShop.User.recognized = false;</script>
     padding: 0 !important;
     margin: 0 !important;
     box-shadow: none !important;
-    transform: none !important;
+    transform: none;
     opacity: 1 !important;
     visibility: visible !important;
     pointer-events: auto !important;
-    transition: transform 0.15s ease, opacity 0.15s ease !important;
+    transition: transform 0.15s ease, opacity 0.15s ease;
   }
   .product-card__title-row .product-card__quick-add-button:hover,
   .product-card__info .product-card__quick-add-button:hover {
-    transform: scale(1.25) !important;
     opacity: 0.65 !important;
     color: #000000 !important;
+  }
+  .product-card__title-row .product-card__quick-add-button:not([class*="ar-"]):hover,
+  .product-card__info .product-card__quick-add-button:not([class*="ar-"]):hover {
+    transform: scale(1.25);
   }
 
   /* Row 2: Strikethrough Compare-At Price */
@@ -1165,7 +1170,7 @@ first.parentNode.insertBefore(script, first);
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Barlow:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;1,300&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=20261108_dropdown_fix">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=20261129_motion">
   
   <!-- Critical Render-Blocking Preloader (Frame 0 Display) -->
   <link rel="preload" as="image" href="/assets/ar-logo.png" fetchpriority="high">
@@ -2512,7 +2517,7 @@ first.parentNode.insertBefore(script, first);
         align-items: center !important;
         justify-content: center !important;
         cursor: pointer !important;
-        transition: opacity 0.2s, transform 0.2s !important;
+        transition: opacity 0.2s, transform 0.2s;
         border: none !important;
       }
       #shopify-section-template--23671271489774__featured_collections_MAzpBk .prev-next-button svg {
@@ -7227,13 +7232,13 @@ first.parentNode.insertBefore(script, first);
   }
 })();
 </script>
-<script src="/assets/js/wishlist.js?v=20261127"></script>
+<script src="/assets/js/wishlist.js?v=20261129_motion"></script>
 <script src="/assets/js/auth.js?v=20261128"></script>
-<script src="/assets/js/quick-buy.js?v=20261128"></script>
+<script src="/assets/js/quick-buy.js?v=20261129_motion"></script>
 <script src="/assets/js/chat-widget.js"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>
   <script src="/assets/js/ai-support.js" defer></script>
-  <script src="/assets/js/alleyrich-motion.js" defer></script>
+  <script src="/assets/js/alleyrich-motion.js?v=20261129_motion" defer></script>
 <script src="/assets/js/cookie-consent.js" defer></script>
 
   <script>

@@ -1908,7 +1908,8 @@ button[type="submit"]:disabled,
 #btn-submit-order,
 .checkout-btn,
 .hero-cta,
-.cookie-popup__btn--accept {
+.cookie-popup__btn--accept,
+#cookie-btn-accept {
   transition: transform 0.18s var(--ar-ease-in-out-flow), background-color 0.15s var(--ar-ease-in-out), color 0.15s var(--ar-ease-in-out), border-color 0.15s var(--ar-ease-in-out), box-shadow 0.17s var(--ar-ease-in-out), opacity 0.15s var(--ar-ease-in-out);
 }
 
@@ -1922,7 +1923,8 @@ button[type="submit"]:disabled,
 #btn-submit-order:hover,
 .checkout-btn:hover,
 .hero-cta:hover,
-.cookie-popup__btn--accept:hover {
+.cookie-popup__btn--accept:hover,
+#cookie-btn-accept:hover {
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
 }
 
@@ -1952,6 +1954,8 @@ button[type="submit"]:disabled,
 .btn-add-to-cart,
 .btn-buy-now,
 .cookie-popup__btn,
+#cookie-btn-accept,
+#cookie-btn-essential,
 .ar-size-modal-close,
 .hero-cta,
 #pdp-pincode-check-btn,
@@ -1983,6 +1987,8 @@ button[type="submit"] {
 .btn-add-to-cart:active,
 .btn-buy-now:active,
 .cookie-popup__btn:active,
+#cookie-btn-accept:active,
+#cookie-btn-essential:active,
 .ar-size-modal-close:active,
 .hero-cta:active,
 #pdp-pincode-check-btn:active,
@@ -2027,6 +2033,8 @@ button[type="submit"]:active {
 .action-btn:active,
 .action-touch-btn:active,
 .product-card__quick-add-button:active,
+body .product-card__info .product-card__quick-add-button:active,
+body .product-card__title-row .product-card__quick-add-button:active,
 .ar-wishlist-btn:active,
 .wishlist-btn:active,
 #pdp-wishlist-btn:active,
@@ -2124,7 +2132,12 @@ product-card:active,
 
 body .wishlist-btn,
 body .ar-wishlist-btn,
-body .product-card__quick-add-button {
+#pdp-wishlist-btn,
+#cookie-btn-accept,
+#cookie-btn-essential,
+body .product-card__quick-add-button,
+body .product-card__info .product-card__quick-add-button,
+body .product-card__title-row .product-card__quick-add-button {
   transition: transform 0.17s var(--ar-ease-in-out-flow), background-color 0.15s var(--ar-ease-in-out), color 0.15s var(--ar-ease-in-out), opacity 0.15s var(--ar-ease-in-out) !important;
 }
 
@@ -2240,7 +2253,7 @@ body .product-card__quick-add-button {
   .gokwik-checkout-btn, .checkout-btn, #btn-submit-order,
   .qb-btn, .qb-add-btn, .qb-btn-add, .qb-btn-buy-now, .qb-checkout-btn,
   .add-to-cart-btn, .buy-now-btn, .btn-add-to-cart, .btn-buy-now,
-  .cookie-popup__btn, .ar-size-modal-close, .hero-cta,
+  .cookie-popup__btn, #cookie-btn-accept, #cookie-btn-essential, .ar-size-modal-close, .hero-cta,
   #pdp-pincode-check-btn, #pdp-sticky-add-btn, #global-cart-checkout-btn,
   #global-express-upi, #global-express-cod, .site-footer__newsletter-btn, button[type="submit"],
   .header-actions a, .header-actions button, .header-actions-group a, .header-actions-group button,
@@ -2259,7 +2272,7 @@ body .product-card__quick-add-button {
   .header__primary-nav a, .header-nav-link, .mobile-nav-item, .mobile-accordion-header, .accordion-header,
   .nav-item-dropdown > .header-nav-link svg, .header__menu-disclosure > summary svg, .mobile-accordion-arrow,
   product-card:hover .wishlist-btn svg, .product-card:hover .wishlist-btn svg,
-  body .wishlist-btn, body .ar-wishlist-btn, body .product-card__quick-add-button,
+  body .wishlist-btn, body .ar-wishlist-btn, #pdp-wishlist-btn, #cookie-btn-accept, #cookie-btn-essential, body .product-card__quick-add-button, body .product-card__info .product-card__quick-add-button, body .product-card__title-row .product-card__quick-add-button,
   .quick-buy-backdrop, .modal-overlay, .quick-buy-drawer, .ar-chat-modal,
   body product-card .product-card__image--primary,
   body product-card .product-card__image--secondary,

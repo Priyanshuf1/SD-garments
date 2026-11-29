@@ -827,7 +827,7 @@ x-header.is-solid:hover {
   -webkit-tap-highlight-color: transparent !important;
   user-select: none !important;
   -webkit-user-select: none !important;
-  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s, color 0.2s !important;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s, color 0.2s;
 }
 
 /* Touch & Click target expansion to 58x58px - prevents clicks from leaking to underlying product card link */
@@ -851,13 +851,12 @@ x-header.is-solid:hover {
 }
 
 .wishlist-btn:hover {
-  transform: scale(1.15) !important;
   background-color: rgba(0, 0, 0, 0.85) !important;
   color: #ffffff !important;
 }
 
-.wishlist-btn:active {
-  transform: scale(1.25) !important;
+.wishlist-btn:hover:not(.ar-feedback-heart-burst):not(.ar-anticipate-icon-cue):not(.ar-squash-object) {
+  transform: scale(1.15);
 }
 
 .wishlist-btn.is-wishlisted,
@@ -2277,17 +2276,20 @@ x-header.is-solid:hover {
     padding: 0 !important;
     margin: 0 !important;
     box-shadow: none !important;
-    transform: none !important;
+    transform: none;
     opacity: 1 !important;
     visibility: visible !important;
     pointer-events: auto !important;
-    transition: transform 0.15s ease, opacity 0.15s ease !important;
+    transition: transform 0.15s ease, opacity 0.15s ease;
   }
   .product-card__title-row .product-card__quick-add-button:hover,
   .product-card__info .product-card__quick-add-button:hover {
-    transform: scale(1.25) !important;
     opacity: 0.65 !important;
     color: #000000 !important;
+  }
+  .product-card__title-row .product-card__quick-add-button:not([class*="ar-"]):hover,
+  .product-card__info .product-card__quick-add-button:not([class*="ar-"]):hover {
+    transform: scale(1.25);
   }
 
   /* Row 2: Strikethrough Compare-At Price */
