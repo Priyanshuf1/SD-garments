@@ -91,11 +91,14 @@ jobs:
           docker stop test-allyrich
 
       - name: Run Trivy Vulnerability Scan (DevSecOps)
+        # SECURITY TODO: Pin aquasecurity/trivy-action to a verified immutable 40-char commit SHA
+        # (avoid mutable tags/@master due to the March 2026 tag-compromise advisory) and switch
+        # exit-code to '1' once active construction stabilizes.
         uses: aquasecurity/trivy-action@master
         with:
           image-ref: 'allyrich-app:${{ github.sha }}'
           format: 'table'
-          exit-code: '0' # Don't break build on minor base OS warnings, report findings
+          exit-code: '0' # Kept as warning during active construction; flip to '1' post-launch
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH'
@@ -134,17 +137,26 @@ jobs:
           envs: GEMINI_API_KEY,RESEND_API_KEY,BREVO_API_KEY,DB_NAME,DB_USER,DB_PASSWORD,CASHFREE_APP_ID,CASHFREE_SECRET_KEY,ADMIN_SECRET_KEY,ADMIN_USERNAME,ADMIN_PASSWORD,ADMIN_2FA_SECRET,AUTH_SESSION_SECRET,DELHIVERY_API_TOKEN
           script: |
             cd ~/SD-garments
-            mkdir -p ~/SD-garments-data-backup ~/SD-garments-uploads-backup assets/uploads
-            # Backup transactional user records & uploaded media
+            BACKUP_TS=$(date -u +"%Y%m%dT%H%M%SZ")
+            BACKUP_DIR=~/SD-garments-data-backup/"$BACKUP_TS"
+            mkdir -p "$BACKUP_DIR" ~/SD-garments-data-backup ~/SD-garments-uploads-backup assets/uploads
+            # Backup transactional user records into a timestamped snapshot + latest sync
             for f in orders.json customers.json subscribers.json reviews.json discounts.json; do
-              [ -f "data/$f" ] && cp -f "data/$f" ~/SD-garments-data-backup/"$f" 2>/dev/null || true
+              if [ -f "data/$f" ]; then
+                cp -f "data/$f" "$BACKUP_DIR/$f" 2>/dev/null || true
+                cp -f "data/$f" ~/SD-garments-data-backup/"$f" 2>/dev/null || true
+              fi
             done
+            # Keep only the 10 most recent timestamped backups to prevent EC2 disk fill
+            ls -1dt ~/SD-garments-data-backup/*/ 2>/dev/null | tail -n +11 | xargs -r rm -rf || true
             cp -rn assets/uploads/* ~/SD-garments-uploads-backup/ 2>/dev/null || true
             git fetch origin main
             git reset --hard origin/main
-            # Restore transactional user records & uploaded media
+            # Intentionally do NOT restore/overwrite data/products.json or data/collections.json
+            # so teammates' newly pushed catalog updates on origin/main are preserved.
+            # Restore transactional user records & uploaded media from the timestamped snapshot
             for f in orders.json customers.json subscribers.json reviews.json discounts.json; do
-              [ -f ~/SD-garments-data-backup/"$f" ] && cp -f ~/SD-garments-data-backup/"$f" "data/$f" 2>/dev/null || true
+              [ -f "$BACKUP_DIR/$f" ] && cp -f "$BACKUP_DIR/$f" "data/$f" 2>/dev/null || true
             done
             mkdir -p assets/uploads
             cp -rn ~/SD-garments-uploads-backup/* assets/uploads/ 2>/dev/null || true
@@ -178,8 +190,6 @@ jobs:
             echo "DELHIVERY_CLIENT_NAME=SD Garments" >> .env
             sed -i '/^DELHIVERY_ENV=/d' .env
             echo "DELHIVERY_ENV=production" >> .env
-            sed -i '/^BREVO_API_KEY=/d' .env
-            echo "BREVO_API_KEY=${BREVO_API_KEY:-}" >> .env
             sed -i '/^BREVO_SENDER_EMAIL=/d' .env
             echo "BREVO_SENDER_EMAIL=alleyrich11@gmail.com" >> .env
             sed -i '/^BREVO_SENDER_NAME=/d' .env

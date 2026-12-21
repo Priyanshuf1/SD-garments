@@ -188,8 +188,8 @@
           <input type="tel" id="signup-phone" class="form-control" placeholder="+91 98200 00000" required>
         </div>
         <div class="form-group">
-          <label>Password</label>
-          <input type="password" id="signup-password" class="form-control" placeholder="Create a password" required>
+          <label>Password (Min 8 Characters)</label>
+          <input type="password" id="signup-password" class="form-control" placeholder="Create a password (min 8 chars)" minlength="8" required>
         </div>
         <button type="submit" class="btn-submit" id="btn-signup">CREATE ACCOUNT</button>
       </form>
@@ -234,7 +234,7 @@
   </main>
 
   <script src="/assets/js/wishlist.js?v=20261129_motion"></script>
-  <script src="/assets/js/auth.js?v=20261128"></script>
+  <script src="/assets/js/auth.js?v=20261222"></script>
   <script>
     if (AuthEngine.isLoggedIn()) {
       window.location.href = '/account';
@@ -274,12 +274,13 @@
         const res = await AuthEngine.sendForgotPasswordCode(emailInput.value);
         btn.disabled = false;
         if (res.success) {
+          const escLogin = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
           let devBadge = '';
           if (res.devCode) {
-            devBadge = `<div style="margin-top:8px; padding:6px 10px; background:#fff3cd; color:#856404; border-radius:4px; font-size:0.75rem; font-weight:700;">Fallback Reset Code: <span style="font-size:1rem; letter-spacing:0.12em; color:#000;">${res.devCode}</span></div>`;
+            devBadge = `<div style="margin-top:8px; padding:6px 10px; background:#fff3cd; color:#856404; border-radius:4px; font-size:0.75rem; font-weight:700;">Fallback Reset Code: <span style="font-size:1rem; letter-spacing:0.12em; color:#000;">${escLogin(res.devCode)}</span></div>`;
             codeInput.value = res.devCode;
           }
-          succ.innerHTML = `<div><strong>Security Code Sent</strong> to <strong>${emailInput.value.trim()}</strong>. Enter the 6-digit code and choose a new password.</div>${devBadge}`;
+          succ.innerHTML = `<div><strong>Security Code Sent</strong> to <strong>${escLogin(emailInput.value.trim())}</strong>. Enter the 6-digit code and choose a new password.</div>${devBadge}`;
           succ.style.display = 'block';
           fields.style.display = 'block';
           emailInput.readOnly = true;
@@ -364,15 +365,16 @@
         btn.disabled = false;
 
         if (res.success) {
+          const escLogin = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
           const cleanEmail = emailInput.value.trim();
           let devBadge = '';
           if (res.devCode) {
-            devBadge = `<div style="margin-top:8px; padding:6px 10px; background:#fff3cd; color:#856404; border-radius:4px; font-size:0.75rem; font-weight:700;">Demo / Fallback Code: <span style="font-size:1rem; letter-spacing:0.12em; color:#000;">${res.devCode}</span></div>`;
+            devBadge = `<div style="margin-top:8px; padding:6px 10px; background:#fff3cd; color:#856404; border-radius:4px; font-size:0.75rem; font-weight:700;">Demo / Fallback Code: <span style="font-size:1rem; letter-spacing:0.12em; color:#000;">${escLogin(res.devCode)}</span></div>`;
           }
           succ.innerHTML = `
             <div style="line-height:1.5;">
               <div style="font-weight:800; font-size:0.9rem; margin-bottom:4px;">📧 Login Code Dispatched</div>
-              <div>A 6-digit verification code has been dispatched to <strong>${cleanEmail}</strong>.</div>
+              <div>A 6-digit verification code has been dispatched to <strong>${escLogin(cleanEmail)}</strong>.</div>
               <div style="font-size:0.75rem; color:#444; margin-top:6px;">Please check your Gmail inbox (and Spam or Promotions folder) and enter the 6-digit code below.</div>
               ${devBadge}
             </div>

@@ -3040,6 +3040,13 @@ _Limited archival drop • Ships under 48h • No restocks_
         </div>
       </div>
 
+      <!-- 2FA Re-Auth & Confirmation Step -->
+      <div id="broadcast-confirm-box" style="display:none;margin-top:10px;padding:12px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.35);border-radius:6px;">
+        <div id="broadcast-confirm-msg" style="font-size:0.82rem;font-weight:700;color:#fca5a5;margin-bottom:8px;"></div>
+        <label class="form-label" style="font-size:0.75rem;font-weight:700;display:block;margin-bottom:4px;">6-Digit Authenticator Code (Required to Dispatch)</label>
+        <input type="text" id="broadcast-totp" class="form-control" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000" autocomplete="one-time-code" style="max-width:180px;letter-spacing:0.25em;font-weight:800;text-align:center;">
+      </div>
+
       <!-- Status & Results Output Area -->
       <div id="broadcast-status" style="margin-top:8px; font-size:0.85rem; font-weight:700; display:none; padding:10px; border-radius:4px;"></div>
       <div id="wa-results-drawer" style="display:none;margin-top:12px;max-height:180px;overflow-y:auto;background:rgba(255,255,255,0.02);border:1px solid var(--border-color);border-radius:6px;padding:8px;"></div>
@@ -3088,6 +3095,16 @@ _Limited archival drop • Ships under 48h • No restocks_
 const Admin = {
   esc(v) {
     return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  },
+  safeUrl(v, fallback = '') {
+    const raw = String(v ?? '').trim();
+    if (!raw) return fallback;
+    if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
+    try {
+      const parsed = new URL(raw, window.location.origin);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return raw;
+    } catch (_) {}
+    return fallback;
   },
   products: [],
   filteredProducts: [],
@@ -3768,27 +3785,35 @@ const Admin = {
         sectionBadge = '<span class="badge badge-warning" style="font-size:11.5px;font-weight:800;letter-spacing:0.02em;">⭐ ALLEYRICH BASICS</span>';
       }
 
+      const safeImg = this.esc(this.safeUrl(img, '/images/photo_1.webp'));
+      const safeHoverImg = hoverImg ? this.esc(this.safeUrl(hoverImg, '')) : '';
+      const safeTitle = this.esc(p.title);
+      const safeHandle = this.esc(p.handle);
+      const safeCat = this.esc(cat);
+      const safeSubCat = this.esc(p.sub_category || '');
+      const safeId = this.esc(p.id);
+
       return `
         <tr>
           <td>
             <div class="prod-cell" style="display:flex;align-items:center;gap:0.75rem;">
-              <div class="prod-thumb-box" style="position:relative;width:44px;height:44px;border-radius:var(--radius-sm);overflow:hidden;background:#111;flex-shrink:0;border:1px solid var(--border-color);cursor:pointer;" title="${hoverImg ? 'Hover to preview model fit' : 'Primary flatlay image'}">
-                <img src="${img}" class="prod-thumb" alt="${p.title}" loading="lazy" style="width:100%;height:100%;object-fit:cover;transition:opacity 0.2s ease;" onerror="this.onerror=null;this.src='/images/photo_1.webp';" onmouseover="${hoverImg ? `this.dataset.orig=this.src;this.src='${hoverImg.replace(/'/g, "\\'")}'` : ''}" onmouseout="${hoverImg ? `if(this.dataset.orig)this.src=this.dataset.orig;` : ''}">
-                ${hoverImg ? `<span class="badge badge-warning" style="position:absolute;bottom:1px;right:1px;font-size:11.5px;padding:0 3px;border-radius:2px;line-height:1.2;font-weight:700;" title="Dual Photo Active (Flatlay + Model)">2P</span>` : ''}
+              <div class="prod-thumb-box" style="position:relative;width:44px;height:44px;border-radius:var(--radius-sm);overflow:hidden;background:#111;flex-shrink:0;border:1px solid var(--border-color);cursor:pointer;" title="${safeHoverImg ? 'Hover to preview model fit' : 'Primary flatlay image'}">
+                <img src="${safeImg}" data-hover-src="${safeHoverImg}" class="prod-thumb" alt="${safeTitle}" loading="lazy" style="width:100%;height:100%;object-fit:cover;transition:opacity 0.2s ease;" onerror="this.onerror=null;this.src='/images/photo_1.webp';" onmouseover="if(this.dataset.hoverSrc){this.dataset.orig=this.src;this.src=this.dataset.hoverSrc;}" onmouseout="if(this.dataset.orig){this.src=this.dataset.orig;}">
+                ${safeHoverImg ? `<span class="badge badge-warning" style="position:absolute;bottom:1px;right:1px;font-size:11.5px;padding:0 3px;border-radius:2px;line-height:1.2;font-weight:700;" title="Dual Photo Active (Flatlay + Model)">2P</span>` : ''}
               </div>
               <div class="prod-info">
-                <span class="prod-title">${p.title}</span>
-                <span class="prod-handle">/${p.handle}</span>
+                <span class="prod-title">${safeTitle}</span>
+                <span class="prod-handle">/${safeHandle}</span>
               </div>
             </div>
           </td>
           <td>
-            <span class="badge badge-category">${cat}</span>
-            ${p.sub_category ? `<div style="font-size:11px;color:var(--accent-gold);margin-top:2px;font-weight:600;">${p.sub_category}</div>` : ''}
+            <span class="badge badge-category">${safeCat}</span>
+            ${safeSubCat ? `<div style="font-size:11px;color:var(--accent-gold);margin-top:2px;font-weight:600;">${safeSubCat}</div>` : ''}
           </td>
           <td>
-            <select class="prod-section-select" style="width:138px;padding:3px 6px;font-size:13px;background:#141414;color:${hSection === 'none' ? 'var(--text-muted)' : 'var(--accent-gold)'};border:1px solid ${hSection === 'none' ? 'var(--border-color)' : 'rgba(212,175,55,0.4)'};border-radius:var(--radius-sm);cursor:pointer;font-weight:${hSection === 'none' ? 'normal' : '700'};"
-                    onchange="Admin.quickUpdateHomepageSection('${p.id}', this.value)">
+            <select class="prod-section-select" data-prod-id="${safeId}" style="width:138px;padding:3px 6px;font-size:13px;background:#141414;color:${hSection === 'none' ? 'var(--text-muted)' : 'var(--accent-gold)'};border:1px solid ${hSection === 'none' ? 'var(--border-color)' : 'rgba(212,175,55,0.4)'};border-radius:var(--radius-sm);cursor:pointer;font-weight:${hSection === 'none' ? 'normal' : '700'};"
+                    onchange="Admin.quickUpdateHomepageSection(this.dataset.prodId, this.value)">
               <option value="none" ${hSection === 'none' ? 'selected' : ''}>Catalog Only</option>
               <option value="just_dropped" ${hSection === 'just_dropped' ? 'selected' : ''}>⭐ Just Dropped</option>
               <option value="new_arrivals" ${hSection === 'new_arrivals' ? 'selected' : ''}>⭐ New Arrivals</option>
@@ -3799,13 +3824,13 @@ const Admin = {
           <td style="color:var(--text-muted);">${comparePrice ? '₹' + Number(comparePrice).toLocaleString('en-IN') : '-'}</td>
           <td>
             <span class="badge ${stock > 10 ? 'badge-success' : (stock > 0 ? 'badge-warning' : 'badge-danger')}">
-              ${stock > 0 ? 'In Stock (' + stock + ')' : 'Sold Out'}
+              ${stock > 0 ? 'In Stock (' + Number(stock) + ')' : 'Sold Out'}
             </span>
           </td>
-                    <td>
+          <td>
             <div style="display:flex;gap:0.4rem;">
-              <button class="btn btn-secondary btn-sm" onclick="Admin.openEditProductModal('${p.id}')">Edit</button>
-              <button class="btn btn-danger btn-sm" onclick="Admin.deleteProduct('${p.id}')">Delete</button>
+              <button class="btn btn-secondary btn-sm" data-prod-id="${safeId}" onclick="Admin.openEditProductModal(this.dataset.prodId)">Edit</button>
+              <button class="btn btn-danger btn-sm" data-prod-id="${safeId}" onclick="Admin.deleteProduct(this.dataset.prodId)">Delete</button>
             </div>
           </td>
         </tr>
@@ -4139,9 +4164,9 @@ const Admin = {
 
     list.innerHTML = this.editingProductImages.map((src, idx) => `
       <div style="position:relative;background:#000;border:1px solid var(--border-color);border-radius:var(--radius-sm);overflow:hidden;text-align:center;">
-        <img src="${src}" alt="View #${idx + 3}" style="width:100%;height:100px;object-fit:cover;display:block;" onerror="this.src='/images/photo_1.webp'">
+        <img src="${this.esc(this.safeUrl(src, '/images/photo_1.webp'))}" alt="View #${idx + 3}" style="width:100%;height:100px;object-fit:cover;display:block;" onerror="this.src='/images/photo_1.webp'">
         <span class="badge" style="position:absolute;top:4px;left:4px;font-size:11.5px;background:rgba(0,0,0,0.75);color:#fff;padding:2px 5px;">View #${idx + 3}</span>
-        <button type="button" onclick="Admin.removeGalleryImage(${idx})" style="position:absolute;top:4px;right:4px;background:rgba(229,9,20,0.9);color:#fff;border:none;border-radius:3px;cursor:pointer;font-size:13px;padding:2px 6px;line-height:1;" title="Remove this view">✕</button>
+        <button type="button" data-idx="${idx}" onclick="Admin.removeGalleryImage(Number(this.dataset.idx))" style="position:absolute;top:4px;right:4px;background:rgba(229,9,20,0.9);color:#fff;border:none;border-radius:3px;cursor:pointer;font-size:13px;padding:2px 6px;line-height:1;" title="Remove this view">✕</button>
       </div>
     `).join('');
   },
@@ -4361,18 +4386,22 @@ const Admin = {
     }
 
     grid.innerHTML = this.filteredCollections.map(c => {
-      const img = c.image?.src || '/images/photo_1.webp';
+      const img = this.esc(this.safeUrl(c.image?.src || '/images/photo_1.webp', '/images/photo_1.webp'));
+      const title = this.esc(c.title);
+      const handleText = this.esc(c.handle);
+      const handleUrl = encodeURIComponent(c.handle || '');
+      const cid = this.esc(c.id);
       return `
         <div class="collection-card">
           <div class="collection-img-box">
-            <img src="${img}" alt="${c.title}" loading="lazy">
+            <img src="${img}" alt="${title}" loading="lazy">
           </div>
           <div class="collection-card-body">
-            <a href="/collections/${c.handle}" target="_blank" class="collection-card-title" style="color:var(--text-main);text-decoration:none;display:block;" title="View on storefront">${c.title} ↗</a>
-            <a href="/collections/${c.handle}" target="_blank" class="collection-card-handle" style="color:var(--text-muted);text-decoration:none;" title="View on storefront">/collections/${c.handle}</a>
+            <a href="/collections/${handleUrl}" target="_blank" rel="noopener noreferrer" class="collection-card-title" style="color:var(--text-main);text-decoration:none;display:block;" title="View on storefront">${title} ↗</a>
+            <a href="/collections/${handleUrl}" target="_blank" rel="noopener noreferrer" class="collection-card-handle" style="color:var(--text-muted);text-decoration:none;" title="View on storefront">/collections/${handleText}</a>
             <div class="collection-card-footer">
-              <span class="badge badge-dark">${c.products_count || 0} Products</span>
-              <button class="btn btn-danger btn-sm" onclick="Admin.deleteCollection('${c.id}')">Delete</button>
+              <span class="badge badge-dark">${Number(c.products_count) || 0} Products</span>
+              <button class="btn btn-danger btn-sm" data-coll-id="${cid}" onclick="Admin.deleteCollection(this.dataset.collId)">Delete</button>
             </div>
           </div>
         </div>
@@ -4498,7 +4527,6 @@ const Admin = {
           document.getElementById('coll-image').value = data.url;
           this.previewCollectionImage(data.url);
           this.showToast('✅ Photo uploaded & linked to drop banner!');
-          await this.loadMedia();
         } else {
           this.showToast('❌ Upload failed: ' + data.message);
         }
@@ -4602,21 +4630,27 @@ const Admin = {
   },
 
   async updateOrderStatusQuick(id, newStatus) {
+    const order = this.orders.find(o => String(o.id) === String(id));
+    const prevStatus = order ? order.orderStatus : null;
     try {
-      const res = await fetch(`/api/admin/orders/${id}`, {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderStatus: newStatus })
       });
-      const data = await res.json();
-      if (data.success) {
-        const order = this.orders.find(o => String(o.id) === String(id));
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         if (order) order.orderStatus = newStatus;
         this.showToast(`✅ Order #${id} marked as ${newStatus}`);
         this.renderDashboard();
+      } else {
+        this.showToast(`❌ Failed (${res.status}): ${data.message || 'Could not update status.'}`);
+        if (prevStatus && order) order.orderStatus = prevStatus;
+        this.renderOrders();
       }
     } catch (err) {
       this.showToast('❌ Error updating status.');
+      this.renderOrders();
     }
   },
 
@@ -4713,21 +4747,21 @@ const Admin = {
           ${items.map(item => `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0.75rem 0.9rem;background:rgba(255,255,255,0.02);border:1px solid var(--border-color);border-radius:var(--radius-sm);">
               <div style="display:flex;align-items:center;gap:0.9rem;">
-                <img src="${item.image || '/images/photo_1.webp'}"
-                     alt="${item.title}"
+                <img src="${this.esc(this.safeUrl(item.image || '/images/photo_1.webp', '/images/photo_1.webp'))}"
+                     alt="${this.esc(item.title)}"
                      style="width:54px;height:54px;object-fit:cover;border-radius:6px;border:1px solid var(--border-color);flex-shrink:0;background:#000;"
                      onerror="this.src='/images/photo_1.webp'">
                 <div>
-                  <div style="font-weight:700;font-size:0.88rem;letter-spacing:0.02em;">${item.title}</div>
+                  <div style="font-weight:700;font-size:0.88rem;letter-spacing:0.02em;">${this.esc(item.title)}</div>
                   <div style="display:flex;align-items:center;gap:0.5rem;margin-top:4px;font-size:13px;">
-                    <span class="badge" style="background:rgba(255,255,255,0.08);padding:2px 7px;">Size: <strong>${item.size || 'L'}</strong></span>
-                    <span class="badge" style="background:rgba(255,255,255,0.08);padding:2px 7px;">Qty: <strong>${item.quantity || item.qty || 1}</strong></span>
+                    <span class="badge" style="background:rgba(255,255,255,0.08);padding:2px 7px;">Size: <strong>${this.esc(item.size || 'L')}</strong></span>
+                    <span class="badge" style="background:rgba(255,255,255,0.08);padding:2px 7px;">Qty: <strong>${Number(item.quantity || item.qty || 1)}</strong></span>
                     <span style="color:var(--text-muted);">₹${Number(item.price || order.total).toLocaleString('en-IN')} each</span>
                   </div>
                 </div>
               </div>
               <div style="text-align:right;">
-                <div style="font-weight:700;font-size:0.95rem;color:var(--accent-green);">₹${(Number(item.price || order.total) * (item.quantity || item.qty || 1)).toLocaleString('en-IN')}</div>
+                <div style="font-weight:700;font-size:0.95rem;color:var(--accent-green);">₹${(Number(item.price || order.total) * Number(item.quantity || item.qty || 1)).toLocaleString('en-IN')}</div>
                 <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">Item Total</div>
               </div>
             </div>
@@ -4747,7 +4781,7 @@ const Admin = {
         </div>
         <div class="form-group">
           <label class="form-label">Delhivery Tracking AWB</label>
-          <input type="text" id="modal-order-tracking" value="${currentAwb}" placeholder="e.g. 1409218294104">
+          <input type="text" id="modal-order-tracking" value="${this.esc(currentAwb)}" placeholder="e.g. 1409218294104">
         </div>
       </div>
     `;
@@ -4761,14 +4795,18 @@ const Admin = {
   async generateDelhiveryAwb(orderId) {
     try {
       this.showToast('🚚 Connecting to Delhivery Express Logistics...');
-      const res = await fetch(`/api/admin/orders/${orderId}/delhivery-awb`, { method: 'POST' });
-      const data = await res.json();
-      if (data.success) {
-        this.showToast(`✅ Delhivery Waybill AWB generated: ${data.awb}!`);
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/delhivery-awb`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        if (data.isLiveDispatch === false && !data.idempotent) {
+          this.showToast(`⚠️ Simulated/Test AWB assigned: ${data.awb} (NOT live Delhivery dispatch)`);
+        } else {
+          this.showToast(`✅ Delhivery Waybill AWB: ${data.awb}${data.idempotent ? ' (existing)' : ''}`);
+        }
         await this.loadAllData();
         this.openOrderModal(orderId);
       } else {
-        this.showToast('❌ Error: ' + data.message);
+        this.showToast(`❌ Error (${res.status}): ${data.message || 'Could not generate AWB'}`);
       }
     } catch (err) {
       this.showToast('❌ Failed to reach Delhivery API');
@@ -4781,21 +4819,17 @@ const Admin = {
     }
     try {
       this.showToast('🚫 Cancelling Delhivery courier dispatch...');
-      const adminKey = sessionStorage.getItem('allyrich_admin_token') || '';
-      const res = await fetch(`/api/admin/orders/${orderId}/delhivery-cancel`, {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/delhivery-cancel`, {
         method: 'POST',
-        headers: {
-          'x-admin-key': adminKey,
-          'Content-Type': 'application/json'
-        }
+        headers: { 'Content-Type': 'application/json' }
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         this.showToast('✅ ' + (data.message || 'Delhivery shipment cancelled successfully'));
         await this.loadAllData();
         this.openOrderModal(orderId);
       } else {
-        this.showToast('❌ Error: ' + (data.message || 'Failed to cancel shipment'));
+        this.showToast(`❌ Error (${res.status}): ${data.message || 'Failed to cancel shipment'}`);
       }
     } catch (err) {
       this.showToast('❌ Failed to reach Delhivery cancel API');
@@ -4805,14 +4839,14 @@ const Admin = {
   async verifyCashfreePayment(orderId) {
     try {
       this.showToast('⚡ Querying Cashfree payment gateway...');
-      const res = await fetch(`/api/admin/orders/${orderId}/cashfree-verify`, { method: 'POST' });
-      const data = await res.json();
-      if (data.success) {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/cashfree-verify`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         this.showToast(`✅ Cashfree payment confirmed & verified!`);
         await this.loadAllData();
         this.openOrderModal(orderId);
       } else {
-        this.showToast('❌ Error: ' + data.message);
+        this.showToast(`❌ Error (${res.status}): ${data.message || 'Payment not verified'}`);
       }
     } catch (err) {
       this.showToast('❌ Failed to verify Cashfree payment');
@@ -4824,13 +4858,13 @@ const Admin = {
     const tracking = document.getElementById('modal-order-tracking').value.trim();
 
     try {
-      const res = await fetch(`/api/admin/orders/${this.activeOrderId}`, {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(this.activeOrderId)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderStatus: status, trackingNumber: tracking })
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         const order = this.orders.find(o => String(o.id) === String(this.activeOrderId));
         if (order) {
           order.orderStatus = status;
@@ -4840,6 +4874,8 @@ const Admin = {
         this.renderDashboard();
         this.showToast('✅ Order updated successfully!');
         closeModal('order-modal');
+      } else {
+        this.showToast(`❌ Update failed (${res.status}): ${data.message || 'Could not update order.'}`);
       }
     } catch (err) {
       this.showToast('❌ Error updating order.');
@@ -4849,14 +4885,16 @@ const Admin = {
   async deleteOrder(id) {
     if (!confirm('Are you sure you want to permanently delete this order?')) return;
     try {
-      const res = await fetch(`/api/admin/orders/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         this.orders = this.orders.filter(o => String(o.id) !== String(id));
         this.renderOrders();
         this.renderDashboard();
         this.showToast('🗑️ Order removed.');
         closeModal('order-modal');
+      } else {
+        this.showToast(`❌ Delete failed (${res.status}): ${data.message || 'Could not delete order.'}`);
       }
     } catch (err) {
       this.showToast('❌ Error deleting order.');
@@ -4952,23 +4990,23 @@ const Admin = {
           </div>
           <div style="text-align:right;">
             <h2 style="margin:0;font-size:1.4rem;">TAX INVOICE</h2>
-            <p style="margin:2px 0;"><strong>Invoice #:</strong> ${order.id}</p>
-            <p style="margin:2px 0;"><strong>Date:</strong> ${new Date(order.createdAt).toLocaleDateString('en-IN')}</p>
+            <p style="margin:2px 0;"><strong>Invoice #:</strong> ${this.esc(order.id)}</p>
+            <p style="margin:2px 0;"><strong>Date:</strong> ${this.esc(new Date(order.createdAt).toLocaleDateString('en-IN'))}</p>
           </div>
         </div>
 
         <div style="display:flex;justify-content:space-between;margin-bottom:2rem;">
           <div>
             <h4 style="margin:0 0 4px 0;text-transform:uppercase;font-size:0.85rem;">Billed / Shipped To:</h4>
-            <p style="margin:2px 0;font-weight:bold;">${order.customer?.name || 'Valued Customer'}</p>
-            <p style="margin:2px 0;">${order.customer?.address || 'India'}</p>
-            <p style="margin:2px 0;">${order.customer?.city || ''} ${order.customer?.pincode ? '- ' + order.customer?.pincode : ''}</p>
-            <p style="margin:2px 0;">Phone: ${order.customer?.phone || '-'}</p>
+            <p style="margin:2px 0;font-weight:bold;">${this.esc(order.customer?.name || 'Valued Customer')}</p>
+            <p style="margin:2px 0;">${this.esc(order.customer?.address || 'India')}</p>
+            <p style="margin:2px 0;">${this.esc(order.customer?.city || '')} ${order.customer?.pincode ? '- ' + this.esc(order.customer?.pincode) : ''}</p>
+            <p style="margin:2px 0;">Phone: ${this.esc(order.customer?.phone || '-')}</p>
           </div>
           <div style="text-align:right;">
             <h4 style="margin:0 0 4px 0;text-transform:uppercase;font-size:0.85rem;">Payment Info:</h4>
-            <p style="margin:2px 0;">Method: ${order.paymentMethod || 'Prepaid'}</p>
-            <p style="margin:2px 0;">Status: ${order.paymentStatus || 'Paid'}</p>
+            <p style="margin:2px 0;">Method: ${this.esc(order.paymentMethod || 'Prepaid')}</p>
+            <p style="margin:2px 0;">Status: ${this.esc(order.paymentStatus || 'Paid')}</p>
           </div>
         </div>
 
@@ -4985,11 +5023,11 @@ const Admin = {
           <tbody>
             ${(order.items || []).map(item => `
               <tr style="border-bottom:1px solid #ddd;">
-                <td style="padding:8px;color:#000;">${item.title}</td>
-                <td style="padding:8px;color:#000;">${item.size || 'L'}</td>
-                <td style="padding:8px;text-align:right;color:#000;">${item.qty || 1}</td>
+                <td style="padding:8px;color:#000;">${this.esc(item.title)}</td>
+                <td style="padding:8px;color:#000;">${this.esc(item.size || 'L')}</td>
+                <td style="padding:8px;text-align:right;color:#000;">${Number(item.qty || item.quantity || 1)}</td>
                 <td style="padding:8px;text-align:right;color:#000;">₹${Number(item.price || order.total).toLocaleString('en-IN')}</td>
-                <td style="padding:8px;text-align:right;font-weight:bold;color:#000;">₹${Number((item.price || order.total) * (item.qty || 1)).toLocaleString('en-IN')}</td>
+                <td style="padding:8px;text-align:right;font-weight:bold;color:#000;">₹${Number((item.price || order.total) * (item.qty || item.quantity || 1)).toLocaleString('en-IN')}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -5282,8 +5320,13 @@ const Admin = {
   async openBroadcastModal() {
     const statusEl = document.getElementById('broadcast-status');
     const resultsEl = document.getElementById('wa-results-drawer');
+    const confirmBox = document.getElementById('broadcast-confirm-box');
+    const totpEl = document.getElementById('broadcast-totp');
     if (statusEl) { statusEl.style.display = 'none'; statusEl.textContent = ''; }
     if (resultsEl) { resultsEl.style.display = 'none'; resultsEl.innerHTML = ''; }
+    if (confirmBox) confirmBox.style.display = 'none';
+    if (totpEl) totpEl.value = '';
+    this._broadcastPendingConfirm = false;
 
     const btn = document.getElementById('btn-send-broadcast');
     if (btn) { btn.disabled = false; }
@@ -5294,13 +5337,13 @@ const Admin = {
     // Fetch marketing recipient counts
     try {
       const res = await fetch('/api/admin/marketing/recipients');
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         this.marketingRecipients = data;
         const bEmail = document.getElementById('badge-email-count');
         const bWa = document.getElementById('badge-wa-count');
-        if (bEmail) bEmail.innerHTML = `📧 <strong style="color:#fff;">${data.totalEmails}</strong> Email Subscribers`;
-        if (bWa) bWa.innerHTML = `💬 <strong style="color:#25D366;">${data.totalPhones}</strong> WhatsApp Contacts`;
+        if (bEmail) bEmail.innerHTML = `📧 <strong style="color:#fff;">${Number(data.totalEmails) || 0}</strong> Email Subscribers`;
+        if (bWa) bWa.innerHTML = `💬 <strong style="color:#25D366;">${Number(data.totalPhones) || 0}</strong> WhatsApp Contacts`;
       }
     } catch (e) {
       console.warn('Failed to fetch marketing recipients:', e.message);
@@ -5314,6 +5357,10 @@ const Admin = {
     const code = document.getElementById('broadcast-code')?.value?.trim();
     const link = document.getElementById('broadcast-link')?.value?.trim();
     const channel = this.broadcastChannel || 'all';
+    const confirmBox = document.getElementById('broadcast-confirm-box');
+    const confirmMsg = document.getElementById('broadcast-confirm-msg');
+    const totpInput = document.getElementById('broadcast-totp');
+    const totpCode = (totpInput?.value || '').trim();
 
     if (!message && !subject) {
       alert('Please fill in at least the Subject or Campaign Message Content.');
@@ -5324,35 +5371,83 @@ const Admin = {
     const statusEl = document.getElementById('broadcast-status');
     const resultsDrawer = document.getElementById('wa-results-drawer');
 
+    if (this._broadcastPendingConfirm && !/^\d{6}$/.test(totpCode)) {
+      if (confirmBox) confirmBox.style.display = 'block';
+      if (statusEl) {
+        statusEl.style.display = 'block';
+        statusEl.style.color = '#ef4444';
+        statusEl.style.background = 'rgba(239, 68, 68, 0.1)';
+        statusEl.textContent = '⚠️ Enter your 6-digit authenticator code to confirm and dispatch this broadcast.';
+      }
+      if (totpInput) totpInput.focus();
+      return;
+    }
+
+    const isConfirmed = Boolean(this._broadcastPendingConfirm && /^\d{6}$/.test(totpCode));
+
     if (btn) {
       btn.disabled = true;
-      btn.textContent = 'Broadcasting...';
+      btn.textContent = isConfirmed ? 'Broadcasting...' : 'Checking...';
     }
     if (statusEl) {
       statusEl.style.display = 'block';
       statusEl.style.color = 'var(--text-secondary)';
       statusEl.style.background = 'rgba(255,255,255,0.05)';
-      statusEl.textContent = '🚀 Dispatching marketing campaign across selected channels... Please wait.';
+      statusEl.textContent = isConfirmed
+        ? '🚀 Dispatching marketing campaign across selected channels... Please wait.'
+        : '🔐 Requesting broadcast confirmation & 2FA verification...';
     }
 
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (totpCode) headers['x-admin-totp'] = totpCode;
+      const bodyPayload = { channel, subject, headline, message, code, link };
+      if (isConfirmed) {
+        bodyPayload.confirmed = true;
+        bodyPayload.totpCode = totpCode;
+      }
+
       const res = await fetch('/api/admin/marketing/broadcast', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channel, subject, headline, message, code, link })
+        headers,
+        body: JSON.stringify(bodyPayload)
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
-      if (data.success) {
+      if (data.reauthRequired || data.requireConfirmation) {
+        this._broadcastPendingConfirm = true;
+        if (confirmBox) confirmBox.style.display = 'block';
+        if (confirmMsg) {
+          confirmMsg.textContent = data.message || `Confirm broadcast to ${Number(data.eligibleRecipientsCount) || 0} recipients by entering your 6-digit TOTP code.`;
+        }
+        if (statusEl) {
+          statusEl.style.color = '#fbbf24';
+          statusEl.style.background = 'rgba(251, 191, 36, 0.1)';
+          statusEl.textContent = data.message || 'Please enter your 6-digit authenticator code and click Confirm & Dispatch.';
+        }
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Confirm & Dispatch';
+        }
+        if (totpInput) totpInput.focus();
+        return;
+      }
+
+      if (res.ok && data.success) {
+        this._broadcastPendingConfirm = false;
+        if (confirmBox) confirmBox.style.display = 'none';
+        if (totpInput) totpInput.value = '';
+        const emailCount = Number(data.emailSentCount) || 0;
+        const waCount = Number(data.whatsappSentCount) || 0;
         if (statusEl) {
           statusEl.style.color = '#10b981';
           statusEl.style.background = 'rgba(16, 185, 129, 0.1)';
-          statusEl.innerHTML = `✅ <strong>Broadcast Success!</strong> Dispatched <strong>${data.emailSentCount}</strong> emails and reached <strong>${data.whatsappSentCount}</strong> WhatsApp numbers.`;
+          statusEl.innerHTML = `✅ <strong>Broadcast Success!</strong> Dispatched <strong>${emailCount}</strong> emails and reached <strong>${waCount}</strong> WhatsApp numbers.`;
         }
-        this.showToast(`📢 Campaign sent! (${data.emailSentCount} Emails, ${data.whatsappSentCount} WhatsApp)`);
+        this.showToast(`📢 Campaign sent! (${emailCount} Emails, ${waCount} WhatsApp)`);
 
         // If WhatsApp direct queue was returned, show 1-click links
-        if (resultsDrawer && data.waDispatchQueue && data.waDispatchQueue.length > 0) {
+        if (resultsDrawer && Array.isArray(data.waDispatchQueue) && data.waDispatchQueue.length > 0) {
           resultsDrawer.style.display = 'block';
           resultsDrawer.innerHTML = `
             <div style="font-size:0.75rem;font-weight:800;color:#25D366;margin-bottom:8px;text-transform:uppercase;">
@@ -5361,10 +5456,10 @@ const Admin = {
             ${data.waDispatchQueue.map(item => `
               <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.05);font-size:0.8rem;">
                 <div>
-                  <span style="font-weight:700;color:#fff;">${item.name || 'Customer'}</span>
-                  <span style="color:var(--text-muted);font-size:0.75rem;margin-left:6px;">+${item.phone}</span>
+                  <span style="font-weight:700;color:#fff;">${this.esc(item.name || 'Customer')}</span>
+                  <span style="color:var(--text-muted);font-size:0.75rem;margin-left:6px;">+${this.esc(item.phone)}</span>
                 </div>
-                <a href="${item.waLink}" target="_blank" rel="noopener" style="background:#25D366;color:#fff;padding:4px 10px;border-radius:4px;font-size:0.7rem;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;gap:4px;">
+                <a href="${this.esc(this.safeUrl(item.waLink, '#'))}" target="_blank" rel="noopener noreferrer" style="background:#25D366;color:#fff;padding:4px 10px;border-radius:4px;font-size:0.7rem;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;gap:4px;">
                   💬 Open Chat & Send
                 </a>
               </div>
@@ -5382,12 +5477,12 @@ const Admin = {
         if (statusEl) {
           statusEl.style.color = '#ef4444';
           statusEl.style.background = 'rgba(239, 68, 68, 0.1)';
-          statusEl.textContent = `⚠️ Error: ${data.message || 'Failed to dispatch broadcast'}`;
+          statusEl.textContent = `⚠️ Error (${res.status}): ${data.message || 'Failed to dispatch broadcast'}`;
         }
-        alert(data.message || 'Broadcast failed');
+        this.showToast('❌ Broadcast failed: ' + (data.message || `HTTP ${res.status}`));
         if (btn) {
           btn.disabled = false;
-          btn.textContent = 'Send Campaign';
+          btn.textContent = this._broadcastPendingConfirm ? 'Confirm & Dispatch' : 'Send Campaign';
         }
       }
     } catch (err) {
@@ -5397,7 +5492,7 @@ const Admin = {
       }
       if (btn) {
         btn.disabled = false;
-        btn.textContent = 'Send Campaign';
+        btn.textContent = this._broadcastPendingConfirm ? 'Confirm & Dispatch' : 'Send Campaign';
       }
     }
   },
@@ -5448,31 +5543,38 @@ const Admin = {
     const tbody = document.getElementById('discounts-table-body');
     if (!tbody) return;
 
-    tbody.innerHTML = this.discounts.map(d => `
+    tbody.innerHTML = this.discounts.map(d => {
+      const safeCode = this.esc(d.code);
+      const safeType = this.esc(d.type);
+      const safeId = this.esc(d.id);
+      const safeDesc = this.esc(d.description || '-');
+      const valDisplay = d.type === 'percentage' ? `${Number(d.value) || 0}%` : `₹${Number(d.value) || 0}`;
+      return `
       <tr>
         <td style="font-weight:700;letter-spacing:0.06em;">
           <span style="background:rgba(255,255,255,0.06);padding:3px 8px;border-radius:var(--radius-sm);border:1px dashed var(--border-strong);">
-            ${d.code}
+            ${safeCode}
           </span>
         </td>
-        <td style="text-transform:capitalize;">${d.type}</td>
-        <td style="font-weight:700;">${d.type === 'percentage' ? d.value + '%' : '₹' + d.value}</td>
-        <td>₹${Number(d.minOrderValue).toLocaleString('en-IN')}</td>
-        <td>${d.usageCount || 0}</td>
+        <td style="text-transform:capitalize;">${safeType}</td>
+        <td style="font-weight:700;">${valDisplay}</td>
+        <td>₹${Number(d.minOrderValue || 0).toLocaleString('en-IN')}</td>
+        <td>${Number(d.usageCount || 0)}</td>
         <td>
-          <button class="badge ${d.isActive ? 'badge-success' : 'badge-danger'}" onclick="Admin.toggleDiscount('${d.id}', ${!d.isActive})" style="cursor:pointer;">
+          <button class="badge ${d.isActive ? 'badge-success' : 'badge-danger'}" data-disc-id="${safeId}" data-next-active="${!d.isActive}" onclick="Admin.toggleDiscount(this.dataset.discId, this.dataset.nextActive === 'true')" style="cursor:pointer;">
             ${d.isActive ? 'Active' : 'Disabled'}
           </button>
         </td>
-        <td style="color:var(--text-muted);font-size:13px;">${d.description || '-'}</td>
+        <td style="color:var(--text-muted);font-size:13px;">${safeDesc}</td>
         <td>
           <div style="display:flex;gap:0.4rem;">
-            <button class="btn btn-secondary btn-sm" onclick="Admin.copyPromoCode('${d.code}')">Copy</button>
-            <button class="btn btn-danger btn-sm" onclick="Admin.deleteDiscount('${d.id}')">Delete</button>
+            <button class="btn btn-secondary btn-sm" data-disc-code="${safeCode}" onclick="Admin.copyPromoCode(this.dataset.discCode)">Copy</button>
+            <button class="btn btn-danger btn-sm" data-disc-id="${safeId}" onclick="Admin.deleteDiscount(this.dataset.discId)">Delete</button>
           </div>
         </td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
   },
 
   copyPromoCode(code) {
@@ -5686,14 +5788,15 @@ const Admin = {
     const maxVal = Math.max(...Object.values(breakdown), 1);
 
     container.innerHTML = Object.entries(breakdown).map(([cat, count]) => {
-      const pct = Math.round((count / maxVal) * 100);
+      const pct = Math.round((Number(count) / maxVal) * 100);
+      const safeCat = this.esc(cat);
       return `
         <div class="chart-bar-row">
-          <span class="chart-bar-label" title="${cat}">${cat}</span>
+          <span class="chart-bar-label" title="${safeCat}">${safeCat}</span>
           <div class="chart-bar-track">
             <div class="chart-bar-fill" style="width: ${pct}%;"></div>
           </div>
-          <span class="chart-bar-val">${count}</span>
+          <span class="chart-bar-val">${Number(count) || 0}</span>
         </div>
       `;
     }).join('');

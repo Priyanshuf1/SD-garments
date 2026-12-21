@@ -273,7 +273,6 @@
 <div style="text-align:center; font-size:0.75rem; color:#777; margin-top:8px; line-height:1.5;">
           By placing your order, you agree to ALLYRICH's <a href="/terms-of-service" target="_blank" style="color:#111; text-decoration:underline;">Terms of Service</a>, <a href="/privacy-policy" target="_blank" style="color:#111; text-decoration:underline;">Privacy Policy</a> &amp; <a href="/refund-policy" target="_blank" style="color:#111; text-decoration:underline;">Return Policy</a>. All sales include GST.
         </div>
-        </div>
       </section>
 
     </div>
@@ -358,7 +357,7 @@
     </div>
   </div>
 
-  <script src="/assets/js/auth.js?v=20261128"></script>
+  <script src="/assets/js/auth.js?v=20261222"></script>
   <script>
     let checkoutItems = [];
     let discountApplied = false;
@@ -702,8 +701,10 @@
 
         if (data.success && data.order) {
           currentCreatedOrderId = data.order.id;
-          cashfreePaymentSessionId = data.order.paymentSessionId || null;
-          checkoutVerificationToken = data.order.checkoutToken || null;
+          if (data.order.paymentSessionId) cashfreePaymentSessionId = data.order.paymentSessionId;
+          else if (!data.idempotentReplay) cashfreePaymentSessionId = null;
+          if (data.order.checkoutToken) checkoutVerificationToken = data.order.checkoutToken;
+          else if (!data.idempotentReplay) checkoutVerificationToken = null;
 
           if (selectedPayment === 'cashfree') {
             // Show Cashfree payment modal
@@ -740,7 +741,10 @@
           }
         } catch (_) {}
         const cashfree = window.Cashfree({ mode: window.location.hostname === 'alleyrich.com' || window.location.hostname === 'www.alleyrich.com' ? 'production' : 'sandbox' });
-        await cashfree.checkout({ paymentSessionId: cashfreePaymentSessionId, redirectTarget: '_modal' });
+        const cfResult = await cashfree.checkout({ paymentSessionId: cashfreePaymentSessionId, redirectTarget: '_modal' });
+        if (cfResult && cfResult.error) {
+          throw new Error(cfResult.error.message || 'Payment window was closed before completing payment.');
+        }
         const res = await fetch('/api/checkout/verify-payment', {
           method: 'POST',
           credentials: 'same-origin',
@@ -777,13 +781,13 @@
           badge.style.color = '#666';
           badge.innerHTML = 'Checking delivery serviceability...';
           const res = await fetch(`/api/shipping/pincode/${cleaned}`);
-          const data = await res.json();
+          const data = await res.json().catch(() => ({}));
           if (res.ok && data.serviceable) {
             badge.style.color = '#2e7d32';
-            badge.innerHTML = `✓ Delhivery Express Air Serviceable (${data.slaDays} business days • ${data.region})`;
+            badge.textContent = `✓ Delhivery Express Air Serviceable (${data.slaDays || '2-5'} business days • ${data.region || 'India'})`;
           } else {
             badge.style.color = '#c62828';
-            badge.innerHTML = `✕ ${data.message || 'Pincode not currently serviceable'}`;
+            badge.textContent = `✕ ${data.message || 'Pincode not currently serviceable'}`;
           }
         } catch (e) {
           badge.style.display = 'none';

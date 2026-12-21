@@ -1177,10 +1177,10 @@
   <div id="mobile-nav-backdrop" onclick="closeMobileNav()" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:99998; backdrop-filter:blur(2px);"></div>
 
 
-  <script src="/assets/js/app.js?v=20261127"></script>
+  <script src="/assets/js/app.js?v=20261222"></script>
   <script src="/assets/js/wishlist.js?v=20261129_motion"></script>
-  <script src="/assets/js/auth.js?v=20261128"></script>
-  <script src="/assets/js/quick-buy.js?v=20261129_motion"></script>
+  <script src="/assets/js/auth.js?v=20261222"></script>
+  <script src="/assets/js/quick-buy.js?v=20261222"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       const params = new URLSearchParams(window.location.search);
@@ -1256,7 +1256,7 @@
       const metaDesc = document.getElementById('meta-description');
       if (metaDesc) metaDesc.content = `Buy ${currentProduct.title} online at ALLYRICH India. High-end architectural streetwear, 380 GSM combed cotton with free delivery.`;
       const canLink = document.getElementById('canonical-link');
-      if (canLink) canLink.href = `https://allyrich.com/products/${currentProduct.handle}`;
+      if (canLink) canLink.href = `https://allyrich.com/products/${encodeURIComponent(currentProduct.handle || '')}`;
       const ogTitle = document.getElementById('og-title');
       if (ogTitle) ogTitle.content = `${currentProduct.title} | ALLYRICH`;
 
@@ -1318,23 +1318,51 @@
       renderPricing(basePrice, baseComparePrice);
 
       if (currentProduct.body_html) {
-        document.getElementById('pdp-description').innerHTML = currentProduct.body_html;
+        const descEl = document.getElementById('pdp-description');
+        const template = document.createElement('template');
+        template.innerHTML = String(currentProduct.body_html);
+        template.content.querySelectorAll('script, iframe, object, embed, link, meta, style, form, base').forEach(el => el.remove());
+        template.content.querySelectorAll('*').forEach(el => {
+          Array.from(el.attributes).forEach(attr => {
+            const name = attr.name.toLowerCase();
+            const val = String(attr.value || '').trim().toLowerCase();
+            if (name.startsWith('on')) el.removeAttribute(attr.name);
+            else if ((name === 'href' || name === 'src' || name === 'xlink:href') && /^(javascript|vbscript|data):/i.test(val)) el.removeAttribute(attr.name);
+          });
+        });
+        descEl.innerHTML = '';
+        descEl.appendChild(template.content);
       }
 
       // Images
       const images = currentProduct.images || [];
       const mainImg = document.getElementById('main-product-img');
       const thumbsContainer = document.getElementById('product-thumbnails');
+      const escPdp = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const safePdpUrl = v => {
+        const raw = String(v ?? '').trim();
+        if (!raw) return '/images/photo_1.webp';
+        if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
+        try {
+          const parsed = new URL(raw, window.location.origin);
+          if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return raw;
+        } catch (_) {}
+        return '/images/photo_1.webp';
+      };
 
       if (images.length > 0) {
-        mainImg.src = images[0].src;
-        thumbsContainer.innerHTML = images.map((img, i) => `
-          <img class="pdp-thumb-img ${i === 0 ? 'active' : ''}" src="${img.src}" alt="${currentProduct.title || 'Product view'} thumbnail ${i + 1}" onclick="
-            document.getElementById('main-product-img').src='${img.src}';
-            document.querySelectorAll('.pdp-thumb-img').forEach(t => t.classList.remove('active'));
-            this.classList.add('active');
-          ">
-        `).join('');
+        mainImg.src = safePdpUrl(images[0].src);
+        thumbsContainer.innerHTML = images.map((img, i) => {
+          const sUrl = escPdp(safePdpUrl(img.src));
+          return `<img class="pdp-thumb-img ${i === 0 ? 'active' : ''}" src="${sUrl}" data-src="${sUrl}" alt="${escPdp(currentProduct.title || 'Product view')} thumbnail ${i + 1}">`;
+        }).join('');
+        thumbsContainer.querySelectorAll('.pdp-thumb-img').forEach(thumb => {
+          thumb.addEventListener('click', () => {
+            mainImg.src = thumb.dataset.src;
+            thumbsContainer.querySelectorAll('.pdp-thumb-img').forEach(t => t.classList.remove('active'));
+            thumb.classList.add('active');
+          });
+        });
       }
 
       // Sizes & Variants
@@ -1356,7 +1384,6 @@
         renderPricing(selectedVariantPrice, vCompare);
       }
       const sizeContainer = document.getElementById('size-options-container');
-      const escPdp = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       sizeContainer.innerHTML = sizes.map((s, i) => {
         const inStock = isVariantInStock(s);
         return `<button type="button" class="size-option-pill ${i === defaultIdx ? 'active' : ''}" data-idx="${i}" ${!inStock ? 'disabled style="opacity:0.4;text-decoration:line-through;cursor:not-allowed;" title="Sold Out"' : ''}>${escPdp(s.title || 'Default')}${!inStock ? ' (Out)' : ''}</button>`;
@@ -1536,20 +1563,20 @@
         pinResult.textContent = '⏳ Checking Delhivery Express delivery...';
         try {
           const res = await fetch(`/api/shipping/pincode-check?pin=${cleanPin}`);
-          const data = await res.json();
-          if (data && data.serviceable !== false) {
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data && data.serviceable === true) {
             pinResult.style.color = '#2e7d32';
             const locationStr = data.city ? ` to ${data.city}${data.state ? ', ' + data.state : ''}` : '';
             const codStr = data.cod !== false ? 'COD Available' : 'Prepaid Only';
-            pinResult.innerHTML = `✅ Delivery in 2-3 days via Delhivery Express Air | ${codStr}${locationStr ? ' (' + locationStr.trim() + ')' : ''}`;
+            pinResult.textContent = `✅ Delivery in ${data.slaDays || '2-5'} days via Delhivery Express Air | ${codStr}${locationStr ? ' (' + locationStr.trim() + ')' : ''}`;
             localStorage.setItem('genrage_user_pincode', cleanPin);
           } else {
             pinResult.style.color = '#c5312d';
             pinResult.textContent = '❌ ' + (data.message || `Pincode ${cleanPin} is not currently serviceable by Delhivery`);
           }
         } catch (err) {
-          pinResult.style.color = '#2e7d32';
-          pinResult.innerHTML = '✅ Delivery in 2-3 days via Delhivery Express Air | COD Available';
+          pinResult.style.color = '#c5312d';
+          pinResult.textContent = '⚠️ Unable to check delivery serviceability right now. Please try again.';
         }
       }
 

@@ -757,18 +757,29 @@
       if (codBtn) { codBtn.style.opacity = '1'; codBtn.style.cursor = 'pointer'; }
 
       let subtotal = 0;
+      const escCart = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const safeCartImg = v => {
+        const raw = String(v ?? '').trim();
+        if (!raw) return '/images/photo_1.webp';
+        if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
+        try {
+          const parsed = new URL(raw, window.location.origin);
+          if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return raw;
+        } catch (_) {}
+        return '/images/photo_1.webp';
+      };
       container.innerHTML = cart.map((item, idx) => {
         const price = Number(item.price || 1899);
         const qty = Number(item.quantity || 1);
         subtotal += price * qty;
-        const img = item.image || '/images/photo_1.webp';
+        const img = escCart(safeCartImg(item.image || '/images/photo_1.webp'));
 
         return `
           <div style="display:flex; gap:12px; margin-bottom:1rem; padding-bottom:1rem; border-bottom:1px solid #f0f0f0; align-items:center;">
-            <img src="${img}" alt="${item.title}" style="width:60px; height:80px; object-fit:cover; border-radius:2px; background:#f5f5f5;">
+            <img src="${img}" alt="${escCart(item.title)}" style="width:60px; height:80px; object-fit:cover; border-radius:2px; background:#f5f5f5;">
             <div style="flex:1;">
-              <div style="font-weight:700; font-size:0.85rem; color:#111; line-height:1.2;">${item.title}</div>
-              <div style="font-size:0.75rem; color:#666; margin:3px 0;">Size: <strong>${item.size || 'M'}</strong></div>
+              <div style="font-weight:700; font-size:0.85rem; color:#111; line-height:1.2;">${escCart(item.title)}</div>
+              <div style="font-size:0.75rem; color:#666; margin:3px 0;">Size: <strong>${escCart(item.size || 'M')}</strong></div>
               <div style="font-weight:800; font-size:0.85rem; color:#000;">Rs. ${(price * qty).toLocaleString('en-IN')}</div>
             </div>
             <div style="display:flex; align-items:center; gap:6px;">
@@ -859,7 +870,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email })
           });
-          const data = await res.json();
+          const data = await res.json().catch(() => ({}));
 
           let msgEl = form.parentElement.querySelector('.newsletter-feedback-msg');
           if (!msgEl) {
@@ -868,15 +879,33 @@
             msgEl.style.cssText = 'font-size: 0.8rem; font-weight: 700; margin-top: 10px; color: #4ade80; letter-spacing: 0.04em; text-transform: uppercase;';
             form.parentElement.appendChild(msgEl);
           }
-          msgEl.textContent = '✓ Welcome to the Inner Circle. Exclusive drop access confirmed.';
-          msgEl.style.color = '#4ade80';
-          if (input) input.value = '';
-          if (submitBtn) {
-            submitBtn.textContent = 'JOINED ✓';
-            submitBtn.style.background = '#2e7d32';
-            submitBtn.style.borderColor = '#2e7d32';
+          if (res.ok && data.success) {
+            msgEl.textContent = '✓ Welcome to the Inner Circle. Exclusive drop access confirmed.';
+            msgEl.style.color = '#4ade80';
+            if (input) input.value = '';
+            if (submitBtn) {
+              submitBtn.textContent = 'JOINED ✓';
+              submitBtn.style.background = '#2e7d32';
+              submitBtn.style.borderColor = '#2e7d32';
+            }
+          } else {
+            msgEl.textContent = '✕ ' + (data.message || 'Could not subscribe right now. Please try again.');
+            msgEl.style.color = '#f87171';
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = originalBtnText;
+            }
           }
         } catch (err) {
+          let msgEl = form.parentElement.querySelector('.newsletter-feedback-msg');
+          if (!msgEl) {
+            msgEl = document.createElement('div');
+            msgEl.className = 'newsletter-feedback-msg';
+            msgEl.style.cssText = 'font-size: 0.8rem; font-weight: 700; margin-top: 10px; color: #f87171; letter-spacing: 0.04em; text-transform: uppercase;';
+            form.parentElement.appendChild(msgEl);
+          }
+          msgEl.textContent = '✕ Network error. Please try again.';
+          msgEl.style.color = '#f87171';
           if (submitBtn) {
             submitBtn.disabled = false;
             submitBtn.textContent = originalBtnText;
@@ -912,7 +941,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, phone })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       let msgEl = form.parentElement.querySelector('.newsletter-feedback-msg');
       if (!msgEl) {
         msgEl = document.createElement('div');
@@ -920,11 +949,27 @@
         msgEl.style.cssText = 'font-size: 0.8rem; font-weight: 700; margin-top: 10px; color: #4ade80; letter-spacing: 0.04em; text-transform: uppercase;';
         form.parentElement.appendChild(msgEl);
       }
-      msgEl.textContent = '✓ Welcome to the Inner Circle. Exclusive drop access confirmed.';
-      if (emailInput) emailInput.value = '';
-      if (phoneInput) phoneInput.value = '';
-      if (submitBtn) { submitBtn.textContent = 'JOINED ✓'; submitBtn.style.background = '#2e7d32'; }
+      if (res.ok && data.success) {
+        msgEl.textContent = '✓ Welcome to the Inner Circle. Exclusive drop access confirmed.';
+        msgEl.style.color = '#4ade80';
+        if (emailInput) emailInput.value = '';
+        if (phoneInput) phoneInput.value = '';
+        if (submitBtn) { submitBtn.textContent = 'JOINED ✓'; submitBtn.style.background = '#2e7d32'; }
+      } else {
+        msgEl.textContent = '✕ ' + (data.message || 'Could not subscribe right now. Please try again.');
+        msgEl.style.color = '#f87171';
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'SUBSCRIBE'; }
+      }
     } catch (e) {
+      let msgEl = form.parentElement.querySelector('.newsletter-feedback-msg');
+      if (!msgEl) {
+        msgEl = document.createElement('div');
+        msgEl.className = 'newsletter-feedback-msg';
+        msgEl.style.cssText = 'font-size: 0.8rem; font-weight: 700; margin-top: 10px; color: #f87171; letter-spacing: 0.04em; text-transform: uppercase;';
+        form.parentElement.appendChild(msgEl);
+      }
+      msgEl.textContent = '✕ Network error. Please try again.';
+      msgEl.style.color = '#f87171';
       if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'SUBSCRIBE'; }
     }
     return false;

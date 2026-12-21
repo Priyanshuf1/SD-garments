@@ -114,21 +114,26 @@ async function runTests() {
   // SUITE 2: Multi-Worker OTP First-Click Verification
   console.log('\n--- SUITE 2: Multi-Worker OTP First-Click Verification ---');
   let dispatchedOtp = null;
-  await test('POST /api/auth/send-otp dispatches OTP and records cross-worker state', async () => {
+  await test('POST /api/auth/send-otp persists OTP hash across restart/disk store', async () => {
     const res = await makeRequest('POST', '/api/auth/send-otp', {}, { email: testEmail });
     assert.strictEqual(res.statusCode, 200);
     assert.strictEqual(res.json?.success, true);
     dispatchedOtp = res.json?.devCode;
     assert(dispatchedOtp, 'Test mode must return devCode for assertions');
+
+    // Verify OTP is persisted in the shared disk fallback store (HMAC hash, not raw code)
+    const otpStorePath = path.join(__dirname, '..', 'data', 'otps.json');
+    assert(fs.existsSync(otpStorePath), 'data/otps.json should exist for cross-worker fallback');
+    const otpDisk = JSON.parse(fs.readFileSync(otpStorePath, 'utf8'));
+    const entry = otpDisk[testEmail];
+    assert(entry && typeof entry.codeHash === 'string' && entry.codeHash.length >= 32, 'Disk OTP entry must store a cryptographic codeHash');
+    assert.strictEqual(entry.code, undefined, 'Disk OTP entry must NOT store plaintext OTP code');
   });
 
-  await test('POST /api/auth/verify-otp succeeds on FIRST CLICK across isolated workers', async () => {
-    // Simulate Worker B receiving the verify request by wiping Worker A in-memory cache
-    if (global.otpCache && typeof global.otpCache.delete === 'function') {
-      global.otpCache.delete(testEmail);
-    }
-
-    // Call verify-otp directly with the 6-digit code
+  await test('POST /api/auth/verify-otp succeeds on FIRST CLICK (single-process handler; note module-scoped otpCache is not wiped here)', async () => {
+    // Note: server.js keeps otpCache module-scoped, so verifying true cross-worker isolation
+    // requires spawning a separate OS process (or Redis L2). Here we verify first-click redemption
+    // against the active server instance and confirm the disk record is cleaned up afterward.
     const res = await makeRequest('POST', '/api/auth/verify-otp', {}, {
       email: testEmail,
       token: dispatchedOtp
@@ -136,6 +141,12 @@ async function runTests() {
     assert.strictEqual(res.statusCode, 200, `Expected 200 on first click, got ${res.statusCode}: ${res.body}`);
     assert.strictEqual(res.json?.success, true);
     assert(res.json?.token, 'Must return session token upon verification');
+
+    const otpStorePath = path.join(__dirname, '..', 'data', 'otps.json');
+    if (fs.existsSync(otpStorePath)) {
+      const otpDiskAfter = JSON.parse(fs.readFileSync(otpStorePath, 'utf8'));
+      assert.strictEqual(otpDiskAfter[testEmail], undefined, 'Redeemed OTP must be deleted from disk store');
+    }
   });
 
   // SUITE 3: Forgot Password & Reset Password Workflow

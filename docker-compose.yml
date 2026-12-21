@@ -57,8 +57,15 @@ services:
     volumes:
       - ./data:/usr/src/app/data
       - ./assets/uploads:/usr/src/app/assets/uploads
+      - ./assets/videos:/usr/src/app/assets/videos
       - ./data:/app/data
       - ./assets/uploads:/app/assets/uploads
+      - ./assets/videos:/app/assets/videos
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # 2. Local Containerized PostgreSQL Database (Option 2 Deployment)
   postgres:
@@ -81,13 +88,18 @@ services:
       retries: 5
     networks:
       - alleyrich-network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # 3. Distributed Session, OTP, Cart & Rate-Limit Cache (Redis)
   redis:
     image: redis:7-alpine
     container_name: alleyrich-redis
     restart: always
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-lru"]
     volumes:
       - redis-data:/data
     healthcheck:
@@ -97,6 +109,11 @@ services:
       retries: 5
     networks:
       - alleyrich-network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 networks:
   alleyrich-network:

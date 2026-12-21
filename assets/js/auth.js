@@ -722,6 +722,7 @@ const AuthEngine = {
       if (accessToken) {
         console.log('🔑 Processing Supabase email auth callback...');
         let user = null;
+        let verified = false;
         try {
           const uRes = await fetch('https://shhjnxarewideotbhzby.supabase.co/auth/v1/user', {
             headers: {
@@ -731,54 +732,42 @@ const AuthEngine = {
           });
           if (uRes.ok) {
             const uData = await uRes.json();
-            user = {
-              id: uData.id,
-              email: uData.email,
-              name: uData.user_metadata?.full_name || uData.user_metadata?.name || uData.email.split('@')[0],
-              phone: uData.user_metadata?.phone || '',
-              city: '',
-              state: '',
-              address: '',
-              locality: '',
-              pincode: '',
-              country: 'India',
-              ordersCount: 0,
-              totalSpent: 0,
-              tags: ['Storefront Member', 'Supabase Link Verified'],
-              status: 'Active',
-              wishlist: []
-            };
+            if (uData && uData.id && uData.email) {
+              verified = true;
+              user = {
+                id: uData.id,
+                email: uData.email,
+                name: uData.user_metadata?.full_name || uData.user_metadata?.name || uData.email.split('@')[0],
+                phone: uData.user_metadata?.phone || '',
+                city: '',
+                state: '',
+                address: '',
+                locality: '',
+                pincode: '',
+                country: 'India',
+                ordersCount: 0,
+                totalSpent: 0,
+                tags: ['Storefront Member', 'Supabase Link Verified'],
+                status: 'Active',
+                wishlist: []
+              };
+            }
           }
         } catch (e) {}
 
-        if (!user) {
-          user = {
-            id: `CUST-${Date.now()}`,
-            email: 'member@allyrich.com',
-            name: 'Storefront Member',
-            phone: '',
-            city: '',
-            state: '',
-            address: '',
-            locality: '',
-            pincode: '',
-            country: 'India',
-            ordersCount: 0,
-            totalSpent: 0,
-            tags: ['Storefront Member', 'Supabase Link Verified'],
-            status: 'Active',
-            wishlist: []
-          };
+        // Remove hash/query tokens from URL regardless of outcome
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState(null, '', window.location.pathname);
+        }
+
+        if (!verified || !user) {
+          console.warn('Auth callback token could not be verified. Refusing to create local session.');
+          return;
         }
 
         localStorage.setItem(this.USER_KEY, JSON.stringify(user));
         localStorage.setItem(this.TOKEN_KEY, accessToken);
         if (refreshToken) localStorage.setItem('genrage_refresh_token', refreshToken);
-
-        // Remove hash from URL for clean address bar
-        if (window.history && window.history.replaceState) {
-          window.history.replaceState(null, '', window.location.pathname);
-        }
 
         this.updateHeader();
         if (window.WishlistEngine) {

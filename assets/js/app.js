@@ -13,6 +13,21 @@ const GenrageApp = {
   STORAGE_CART: 'genrage_cart',
   STORAGE_WISHLIST: 'genrage_wishlist',
 
+  escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+  },
+
+  safeUrl(url, fallback = '') {
+    const raw = String(url ?? '').trim();
+    if (!raw) return fallback;
+    if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
+    try {
+      const parsed = new URL(raw, window.location.origin);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return raw;
+    } catch (_) {}
+    return fallback;
+  },
+
   async init() {
     this.loadState();
     await this.fetchData();
@@ -153,19 +168,25 @@ const GenrageApp = {
 
     const formattedPrice = '₹ ' + price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const formattedCompare = hasDiscount ? '₹ ' + comparePrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+    const safeId = this.escapeHtml(p.id);
+    const safeHandleAttr = this.escapeHtml(p.handle);
+    const safeHandleUrl = encodeURIComponent(p.handle || '');
+    const safeTitle = this.escapeHtml(p.title);
+    const safePrimaryImg = this.escapeHtml(this.safeUrl(primaryImg));
+    const safeSecondaryImg = this.escapeHtml(this.safeUrl(secondaryImg));
 
     return `
-      <div class="product-card" data-id="${p.id}" data-handle="${p.handle}">
+      <div class="product-card" data-id="${safeId}" data-handle="${safeHandleAttr}">
         <div class="product-card__figure">
-          <a href="/products/${p.handle}" class="product-card__media">
-            <img class="product-card__image product-card__image--primary object-cover aspect-tall" src="${primaryImg}" alt="${p.title}" loading="lazy">
-            ${secondaryImg ? `<img class="product-card__image product-card__image--secondary" src="${secondaryImg}" alt="${p.title}" loading="lazy">` : ''}
+          <a href="/products/${safeHandleUrl}" class="product-card__media">
+            <img class="product-card__image product-card__image--primary object-cover aspect-tall" src="${safePrimaryImg}" alt="${safeTitle}" loading="lazy">
+            ${safeSecondaryImg ? `<img class="product-card__image product-card__image--secondary" src="${safeSecondaryImg}" alt="${safeTitle}" loading="lazy">` : ''}
           </a>
         </div>
         <div class="product-card__info">
           <div class="product-card__title-row">
-            <a href="/products/${p.handle}" class="product-title" title="${p.title}">${p.title}</a>
-            <button type="button" class="product-card__quick-add-button quick-buy-btn" data-id="${p.id}" title="Quick Add" aria-label="Quick Add">+</button>
+            <a href="/products/${safeHandleUrl}" class="product-title" title="${safeTitle}">${safeTitle}</a>
+            <button type="button" class="product-card__quick-add-button quick-buy-btn" data-id="${safeId}" title="Quick Add" aria-label="Quick Add">+</button>
           </div>
           ${hasDiscount ? `
             <div class="product-card__compare-price"><span class="price-compare money">${formattedCompare}</span></div>
@@ -402,17 +423,17 @@ const GenrageApp = {
 
     list.innerHTML = this.cart.map((item, index) => `
       <div class="cart-item">
-        <img class="cart-item-img" src="${item.image}" alt="${item.title}">
+        <img class="cart-item-img" src="${this.escapeHtml(this.safeUrl(item.image, '/images/photo_1.webp'))}" alt="${this.escapeHtml(item.title)}">
         <div class="cart-item-details">
-          <div class="cart-item-title">${item.title}</div>
-          <div class="cart-item-variant">Size: <strong>${item.size}</strong></div>
+          <div class="cart-item-title">${this.escapeHtml(item.title)}</div>
+          <div class="cart-item-variant">Size: <strong>${this.escapeHtml(item.size)}</strong></div>
           <div class="cart-item-bottom">
             <div class="qty-control">
               <button class="qty-btn" onclick="GenrageApp.updateQuantity(${index}, -1)">−</button>
-              <span class="qty-val">${item.quantity}</span>
+              <span class="qty-val">${Number(item.quantity) || 1}</span>
               <button class="qty-btn" onclick="GenrageApp.updateQuantity(${index}, 1)">+</button>
             </div>
-            <div class="cart-item-price">Rs. ${(item.price * item.quantity).toLocaleString('en-IN')}</div>
+            <div class="cart-item-price">Rs. ${((Number(item.price) || 0) * (Number(item.quantity) || 1)).toLocaleString('en-IN')}</div>
           </div>
         </div>
       </div>
@@ -448,20 +469,27 @@ const GenrageApp = {
     const comparePrice = variant.compare_at_price ? parseFloat(variant.compare_at_price) : (price * 1.5).toFixed(0);
     const images = product.images && product.images.length > 0 ? product.images : [{ src: '' }];
 
+    const mainQvImg = this.escapeHtml(this.safeUrl(images[0].src, '/images/photo_1.webp'));
+    const safeVendor = this.escapeHtml(product.vendor || 'ALLEYRICH');
+    const safeQvTitle = this.escapeHtml(product.title);
+    const safeDescText = this.escapeHtml(product.body_html ? String(product.body_html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180) + '...' : 'Crafted from premium heavyweight combed cotton with custom relaxed streetwear tailoring.');
+    const safeHandleParam = encodeURIComponent(product.handle || '');
+
     container.innerHTML = `
       <div style="display: grid; grid-template-columns: 1fr; gap: 2rem; padding: 2rem;" class="quick-view-grid">
         <div>
-          <img id="qv-main-img" src="${images[0].src}" style="width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 4px; margin-bottom: 1rem;">
+          <img id="qv-main-img" src="${mainQvImg}" style="width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 4px; margin-bottom: 1rem;">
           <div style="display: flex; gap: 0.5rem; overflow-x: auto;">
-            ${images.slice(0, 5).map(img => `
-              <img src="${img.src}" style="width: 60px; height: 75px; object-fit: cover; border-radius: 2px; cursor: pointer; border: 1px solid #333;" onclick="document.getElementById('qv-main-img').src='${img.src}'">
-            `).join('')}
+            ${images.slice(0, 5).map(img => {
+              const sImg = this.escapeHtml(this.safeUrl(img.src, '/images/photo_1.webp'));
+              return `<img class="qv-thumb-img" src="${sImg}" data-src="${sImg}" style="width: 60px; height: 75px; object-fit: cover; border-radius: 2px; cursor: pointer; border: 1px solid #333;">`;
+            }).join('')}
           </div>
         </div>
 
         <div style="display: flex; flex-direction: column;">
-          <span style="font-size: 0.75rem; color: #888; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 0.5rem;">${product.vendor || 'ALLEYRICH'}</span>
-          <h2 style="font-size: 1.5rem; margin-bottom: 0.75rem;">${product.title}</h2>
+          <span style="font-size: 0.75rem; color: #888; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 0.5rem;">${safeVendor}</span>
+          <h2 style="font-size: 1.5rem; margin-bottom: 0.75rem;">${safeQvTitle}</h2>
           
           <div style="display: flex; align-items: baseline; gap: 1rem; margin-bottom: 1.25rem;">
             <span style="font-size: 1.35rem; font-weight: 800; color: #fff;">Rs. ${price.toLocaleString('en-IN')}</span>
@@ -470,7 +498,7 @@ const GenrageApp = {
           </div>
 
           <p style="font-size: 0.85rem; color: #bbb; line-height: 1.6; margin-bottom: 1.5rem;">
-            ${product.body_html ? product.body_html.replace(/<[^>]+>/g, ' ').slice(0, 180) + '...' : 'Crafted from premium heavyweight combed cotton with custom relaxed streetwear tailoring.'}
+            ${safeDescText}
           </p>
 
           <div style="margin-bottom: 1.5rem;">
@@ -478,7 +506,7 @@ const GenrageApp = {
             <div style="display: flex; gap: 0.5rem;" id="qv-size-selector">
               ${(product.variants && product.variants.length > 1 ? product.variants : [{title: 'S'}, {title: 'M'}, {title: 'L'}, {title: 'XL'}]).map((v, i) => `
                 <button class="size-pill ${i === 1 ? 'selected' : ''}" style="border: 1px solid #444; background: ${i === 1 ? '#fff' : '#1a1a1a'}; color: ${i === 1 ? '#000' : '#fff'}; padding: 0.4rem 0.9rem; font-weight: 700; border-radius: 2px; font-size: 0.8rem;" onclick="GenrageApp.selectSize(this)">
-                  ${v.title}
+                  ${this.escapeHtml(v.title)}
                 </button>
               `).join('')}
             </div>
@@ -488,13 +516,19 @@ const GenrageApp = {
             <button id="qv-add-btn" class="btn-primary" style="flex: 1; padding: 0.9rem;">
               ADD TO CART
             </button>
-            <a href="/product.html?handle=${product.handle}" class="btn-outline" style="padding: 0.9rem 1.25rem;">
+            <a href="/product.html?handle=${safeHandleParam}" class="btn-outline" style="padding: 0.9rem 1.25rem;">
               DETAILS
             </a>
           </div>
         </div>
       </div>
     `;
+    container.querySelectorAll('.qv-thumb-img').forEach(thumb => {
+      thumb.addEventListener('click', () => {
+        const mainEl = document.getElementById('qv-main-img');
+        if (mainEl) mainEl.src = thumb.dataset.src;
+      });
+    });
 
     document.getElementById('qv-add-btn').onclick = () => {
       const selectedSize = document.querySelector('#qv-size-selector .size-pill.selected')?.innerText || 'M';
@@ -544,18 +578,20 @@ const GenrageApp = {
       ).slice(0, 10);
 
       if (matches.length === 0) {
-        resultsContainer.innerHTML = `<p style="color: #888; text-align: center; padding: 2rem;">No items found for "${q}"</p>`;
+        resultsContainer.innerHTML = `<p style="color: #888; text-align: center; padding: 2rem;">No items found for "${this.escapeHtml(q)}"</p>`;
         return;
       }
 
       resultsContainer.innerHTML = matches.map(p => {
-        const img = p.images && p.images[0] ? p.images[0].src : '';
+        const img = this.escapeHtml(this.safeUrl(p.images && p.images[0] ? p.images[0].src : '', '/images/photo_1.webp'));
         const price = p.variants && p.variants[0] ? p.variants[0].price : '1,499';
+        const safeTitle = this.escapeHtml(p.title);
+        const safeHandleParam = encodeURIComponent(p.handle || '');
         return `
-          <a href="/product.html?handle=${p.handle}" class="search-result-item">
-            <img src="${img}" alt="${p.title}">
+          <a href="/product.html?handle=${safeHandleParam}" class="search-result-item">
+            <img src="${img}" alt="${safeTitle}">
             <div style="flex-grow: 1;">
-              <h4 style="font-size: 0.85rem; margin-bottom: 0.2rem; color: #fff;">${p.title}</h4>
+              <h4 style="font-size: 0.85rem; margin-bottom: 0.2rem; color: #fff;">${safeTitle}</h4>
               <span style="font-size: 0.8rem; font-weight: 700; color: #aaa;">Rs. ${parseFloat(price).toLocaleString('en-IN')}</span>
             </div>
             <span style="font-size: 0.75rem; text-transform: uppercase; color: #fff; background: #222; padding: 0.3rem 0.6rem; border-radius: 2px;">VIEW</span>
@@ -659,7 +695,7 @@ const GenrageApp = {
     toast.className = 'toast';
     toast.innerHTML = `
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4cd964" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
-      <span>${message}</span>
+      <span>${this.escapeHtml(message)}</span>
     `;
 
     container.appendChild(toast);

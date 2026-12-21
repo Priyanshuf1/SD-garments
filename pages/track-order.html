@@ -450,6 +450,16 @@
       ];
 
       const escTrack = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const safeTrackImg = v => {
+        const raw = String(v ?? '').trim();
+        if (!raw) return '/assets/ar-logo.png';
+        if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
+        try {
+          const parsed = new URL(raw, window.location.origin);
+          if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return raw;
+        } catch (_) {}
+        return '/assets/ar-logo.png';
+      };
       steps.forEach(step => {
         const stepEl = document.createElement('div');
         stepEl.className = 'timeline-step ' + escTrack(step.status || '');
@@ -466,23 +476,28 @@
       const itemsList = document.getElementById('items-list');
       itemsList.innerHTML = '';
       (order.items || []).forEach(it => {
+        const qty = Math.max(1, Number(it.quantity) || 1);
+        const unitPrice = Number(it.price ?? it.unitPrice ?? (it.price_paise != null ? Number(it.price_paise) / 100 : 0));
+        const hasLinePrice = Number.isFinite(unitPrice) && unitPrice > 0;
         const row = document.createElement('div');
         row.className = 'item-row';
         row.innerHTML = `
-          <img src="${escTrack(it.image || '/assets/ar-logo.png')}" class="item-img" alt="${escTrack(it.title)}">
+          <img src="${escTrack(safeTrackImg(it.image))}" class="item-img" alt="${escTrack(it.title)}">
           <div style="flex:1;">
             <div style="font-weight:700; color:#fff; font-size:0.95rem;">${escTrack(it.title)}</div>
-            <div style="font-size:0.8rem; color:#888;">Size: ${escTrack(it.size || 'L')} &bull; Qty: ${Number(it.quantity || 1)}</div>
+            <div style="font-size:0.8rem; color:#888;">Size: ${escTrack(it.size || 'L')} &bull; Qty: ${qty}</div>
           </div>
-          <div style="font-weight:800; color:#fff;">₹${((Number(it.price) || 0) * (Number(it.quantity) || 1)).toLocaleString('en-IN')}</div>
+          ${hasLinePrice ? `<div style="font-weight:800; color:#fff;">₹${(unitPrice * qty).toLocaleString('en-IN')}</div>` : ''}
         `;
         itemsList.appendChild(row);
       });
 
-      // Total & Address
+      // Total & Location (privacy-safe: avoid rendering missing PII fields as blank/broken)
       document.getElementById('order-total-price').textContent = '₹' + (Number(order.total) || 0).toLocaleString('en-IN');
       const cust = order.customer || {};
-      document.getElementById('order-delivery-address').textContent = `${cust.name || 'Valued Client'} • ${cust.address || ''}${cust.locality ? ', ' + cust.locality : ''}, ${cust.city || 'Mumbai'}, ${cust.state || 'Maharashtra'} ${cust.pincode || ''}`;
+      const locationParts = [cust.address, cust.locality, cust.city, cust.state, cust.pincode, cust.country].filter(Boolean);
+      const addrLabel = cust.name ? `${cust.name} • ${locationParts.join(', ')}` : (locationParts.join(', ') || 'India');
+      document.getElementById('order-delivery-address').textContent = addrLabel;
 
       // WhatsApp Button URL with order ID prefilled
       const waBtn = document.getElementById('whatsapp-updates-btn');

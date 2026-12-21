@@ -247,6 +247,49 @@ function generateOrderId() {
   return `GR-${crypto.randomBytes(10).toString('hex').toUpperCase()}`;
 }
 
+function extractAdminTokens(req) {
+  const tokens = new Set();
+  const add = (val) => {
+    const clean = String(val || '').trim();
+    if (clean) tokens.add(clean);
+  };
+  add(req?.headers?.['x-admin-token']);
+  add(req?.headers?.['x-admin-key']);
+  const authHeader = String(req?.headers?.authorization || '');
+  if (authHeader.startsWith('Bearer ')) {
+    add(authHeader.replace(/^Bearer\s+/i, ''));
+  }
+  const cookies = typeof security.parseCookies === 'function' ? security.parseCookies(req) : {};
+  add(cookies['alleyrich_admin_session']);
+  add(cookies['__Host-alleyrich_admin_session']);
+  return Array.from(tokens);
+}
+
+async function isAdminAuthorizedAsync(req, parsedUrl) {
+  const clientIp = security.getClientIp(req);
+  if (!security.isAdminIpAllowed(clientIp)) {
+    return false;
+  }
+  const cfCheck = typeof security.verifyCfAccessAsync === 'function'
+    ? await security.verifyCfAccessAsync(req)
+    : security.verifyCfAccess(req);
+  if (!cfCheck.valid) {
+    return false;
+  }
+  const adminKey = process.env.ADMIN_SECRET_KEY;
+  if (!adminKey || adminKey.length < 32) return false;
+
+  const tokens = extractAdminTokens(req);
+  for (const token of tokens) {
+    if (constantTimeStringEquals(token, adminKey)) return true;
+    const valid = typeof security.validateAdminSessionAsync === 'function'
+      ? await security.validateAdminSessionAsync(token)
+      : security.validateAdminSession(token);
+    if (valid) return true;
+  }
+  return false;
+}
+
 function constantTimeStringEquals(leftValue, rightValue) {
   const left = Buffer.from(String(leftValue || ''));
   const right = Buffer.from(String(rightValue || ''));
@@ -376,14 +419,27 @@ async function releaseInventory(items) {
       }
     }
   } else {
+    let pgAttempted = false;
+    let pgFailed = false;
     if (db && db.isConfigured && db.variants) {
       for (const item of items || []) {
         if (item.variantId) {
-          await db.variants.incrementStock(item.variantId, item.quantity).catch(() => {});
+          pgAttempted = true;
+          try {
+            await db.variants.incrementStock(item.variantId, item.quantity);
+          } catch (err) {
+            pgFailed = true;
+            console.warn('DB variant stock release warning:', err.message);
+          }
         }
       }
+      if (pgFailed && process.env.ALLOW_JSON_FALLBACK === 'false') {
+        throw new Error('Failed to release inventory in PostgreSQL');
+      }
     }
-    await releaseLocalInventory(items);
+    if (process.env.ALLOW_JSON_FALLBACK !== 'false' && (!pgAttempted || pgFailed)) {
+      await releaseLocalInventory(items);
+    }
   }
   await redis.cacheDel('alleyrich:catalog:products:*');
 }
@@ -678,7 +734,12 @@ function parseBody(req) {
     let receivedBytes = 0;
     let settled = false;
     // Allow up to 15MB for media uploads, 2MB max for standard JSON endpoints
-    const isUpload = req.url && (req.url.includes('/media/upload') || req.url.includes('/videos/upload') || req.url.includes('/videos/update'));
+    const isUpload = req.url && (
+      req.url.includes('/media/upload') ||
+      req.url.includes('/videos/upload') ||
+      req.url.includes('/videos/update') ||
+      req.url.includes('/api/admin/upload')
+    );
     const maxBytes = isUpload ? 15 * 1024 * 1024 : 2 * 1024 * 1024;
 
     const declaredLength = Number(req.headers['content-length'] || 0);
@@ -1664,7 +1725,7 @@ async function handleAiChat(req, res) {
   }
   const userMsg = (payload.message || '').trim();
   const customerIdentity = await getAuthenticatedIdentity(req);
-  const canAccessOrderData = Boolean(customerIdentity || security.isAdminAuthorized(req));
+  const canAccessOrderData = Boolean(customerIdentity || (await isAdminAuthorizedAsync(req)));
 
   if (!userMsg) {
     return sendJson(res, 400, { success: false, reply: 'Please provide a question or message.' });
@@ -1681,8 +1742,9 @@ async function handleAiChat(req, res) {
       if (canAccessOrderData && (orderIdMatch || phoneMatch)) {
         const query = orderIdMatch ? (orderIdMatch[0].toUpperCase()) : (phoneMatch ? phoneMatch[0] : '');
         const cleanQ = query.replace(/\D/g, '');
+        const isAdminChat = await isAdminAuthorizedAsync(req);
         const match = orders.find(o => {
-          if (!security.isAdminAuthorized(req) && !orderBelongsToIdentity(o, customerIdentity)) return false;
+          if (!isAdminChat && !orderBelongsToIdentity(o, customerIdentity)) return false;
           const oId = String(o.id || '').toUpperCase();
           if (oId.includes(query.toUpperCase())) return true;
           const oPhone = String(o.customer?.phone || '').replace(/\D/g, '');
@@ -1710,6 +1772,7 @@ Provide an elegant, helpful, and concise response in markdown.`;
         const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${geminiApiKey}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(10000),
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
@@ -1744,8 +1807,9 @@ Provide an elegant, helpful, and concise response in markdown.`;
     if (query) {
       const orders = await getAllOrders();
       const cleanQ = query.replace(/\D/g, '');
+      const isAdminChat = await isAdminAuthorizedAsync(req);
       const match = orders.find(o => {
-        if (!security.isAdminAuthorized(req) && !orderBelongsToIdentity(o, customerIdentity)) return false;
+        if (!isAdminChat && !orderBelongsToIdentity(o, customerIdentity)) return false;
         const oId = String(o.id || '').toUpperCase();
         if (oId.includes(query.toUpperCase())) return true;
         const oPhone = String(o.customer?.phone || '').replace(/\D/g, '');
@@ -1878,16 +1942,19 @@ async function handleGetSingleOrder(req, res, orderId) {
     return sendJson(res, 404, { success: false, message: `Order '${orderId}' not found` });
   }
 
-  if (!security.isAdminAuthorized(req)) {
+  const isAdmin = await isAdminAuthorizedAsync(req);
+  if (!isAdmin) {
     const identity = await getAuthenticatedIdentity(req);
     const ownerEmail = String(order.customer?.email || order.email || order.guest_email || '').toLowerCase();
     const ownerId = String(order.userId || order.user_id || order.customerId || '');
-    if (!identity || (identity.email !== ownerEmail && identity.id !== ownerId)) {
+    const matchesEmail = Boolean(identity?.email && ownerEmail && identity.email === ownerEmail);
+    const matchesId = Boolean(identity?.id && ownerId && identity.id === ownerId);
+    if (!identity || (!matchesEmail && !matchesId)) {
       return sendJson(res, 404, { success: false, message: 'Order not found' });
     }
   }
 
-  return sendJson(res, 200, { success: true, order: security.isAdminAuthorized(req) ? order : customerOrderView(order) });
+  return sendJson(res, 200, { success: true, order: isAdmin ? order : customerOrderView(order) });
 }
 
 async function handleGetProducts(req, res, parsedUrl) {
@@ -2194,7 +2261,7 @@ async function handleGetOrders(req, res, parsedUrl) {
   const requestedEmail = parsedUrl.searchParams.get('email')?.toLowerCase();
   const requestedPhone = parsedUrl.searchParams.get('phone');
   const requestedUserId = parsedUrl.searchParams.get('userId');
-  const isAdmin = security.isAdminAuthorized(req, parsedUrl);
+  const isAdmin = await isAdminAuthorizedAsync(req, parsedUrl);
   const identity = isAdmin ? null : await getAuthenticatedIdentity(req);
 
   if (!isAdmin && !identity) {
@@ -2348,8 +2415,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
   }
 
   const allProducts = await getAllProducts();
-  const processedItems = [];
-  let subtotalPaise = 0;
+  const aggregatedMap = new Map();
 
   for (const rawItem of rawItems) {
     const qty = Number(rawItem.quantity ?? rawItem.qty);
@@ -2396,14 +2462,42 @@ async function calculateAuthoritativeCart(cartData, client = null) {
       throw { statusCode: 400, message: 'A cart item has an invalid catalog price.' };
     }
 
-    // Check drop item limits
     const isDrop = Boolean(variant?.is_drop_item || (prod.tags && prod.tags.includes('drop')));
     const dropLimit = variant?.max_qty_per_customer || DROP_ITEM_MAX_QTY;
+    const resolvedSize = reqSize || variant?.title || 'Default';
+    const aggKey = variant?.id ? `v:${String(variant.id)}` : `p:${String(prod.id)}:${resolvedSize.toLowerCase()}`;
+
+    if (aggregatedMap.has(aggKey)) {
+      aggregatedMap.get(aggKey).qty += qty;
+    } else {
+      aggregatedMap.set(aggKey, {
+        prod,
+        variant,
+        unitPricePaise,
+        isDrop,
+        dropLimit,
+        resolvedSize,
+        qty
+      });
+    }
+  }
+
+  const processedItems = [];
+  let subtotalPaise = 0;
+
+  for (const entry of aggregatedMap.values()) {
+    const { prod, variant, unitPricePaise, isDrop, dropLimit, resolvedSize, qty } = entry;
+
+    if (qty > MAX_QTY_PER_ITEM) {
+      throw { statusCode: 400, message: `Maximum combined quantity for "${prod.title}" is ${MAX_QTY_PER_ITEM}.` };
+    }
+
+    // Check drop item limits on aggregated quantity
     if (isDrop && qty > dropLimit) {
       throw { statusCode: 400, message: `Drop item "${prod.title}" is strictly limited to ${dropLimit} per customer.` };
     }
 
-    // Check available inventory
+    // Check available inventory on aggregated quantity
     const inStock = (variant?.available !== false) && Number(variant?.inventory_quantity ?? 100) >= qty;
     if (!inStock) {
       throw { statusCode: 409, message: `${prod.title} is out of stock.` };
@@ -2417,7 +2511,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
       handle: prod.handle,
       variantId: variant?.id || null,
       title: prod.title,
-      size: reqSize || variant?.title || 'Default',
+      size: resolvedSize,
       price: unitPricePaise / 100,
       price_paise: unitPricePaise,
       quantity: qty,
@@ -2440,10 +2534,13 @@ async function calculateAuthoritativeCart(cartData, client = null) {
         rule = await db.coupons.get(couponCode, client);
       } catch (dbErr) {
         console.warn('DB coupon lookup warning:', dbErr.message);
+        if (process.env.ALLOW_JSON_FALLBACK === 'false') {
+          throw { statusCode: 503, message: 'Unable to validate coupon right now. Please try again.' };
+        }
       }
     }
 
-    if (!rule) {
+    if (!rule && (!db?.isConfigured || process.env.ALLOW_JSON_FALLBACK !== 'false')) {
       const discounts = readJsonFile('discounts.json', []);
       const localRule = discounts.find(d => d.isActive !== false && String(d.code || '').toUpperCase() === couponCode);
       if (localRule) {
@@ -2474,7 +2571,13 @@ async function calculateAuthoritativeCart(cartData, client = null) {
           if (userUsage >= (rule.per_user_limit || 1)) {
             perUserLimitReached = true;
           }
-        } catch (_) {}
+        } catch (usageErr) {
+          console.warn('DB coupon per-user usage check failed (failing closed):', usageErr.message);
+          if (process.env.ALLOW_JSON_FALLBACK === 'false') {
+            throw { statusCode: 503, message: 'Unable to verify coupon eligibility right now. Please try again.' };
+          }
+          perUserLimitReached = true;
+        }
       }
 
       if (rule.is_active !== false && !isExpired && !isGlobalLimitReached && !perUserLimitReached && subtotalPaise >= minPaise) {
@@ -2533,12 +2636,9 @@ async function calculateAuthoritativeCart(cartData, client = null) {
 
 async function handleCreateOrder(req, res, isCheckout = false) {
   const clientIp = security.getClientIp(req);
-  const turnstileHeader = req.headers['cf-turnstile-response'];
-  if (turnstileHeader) {
-    const turnstileCheck = await security.verifyTurnstileToken(turnstileHeader, clientIp);
-    if (!turnstileCheck.success) {
-      return sendJson(res, 400, { success: false, message: turnstileCheck.message });
-    }
+  const turnstileCheck = await security.verifyTurnstileToken(req.headers['cf-turnstile-response'] || '', clientIp);
+  if (!turnstileCheck.success) {
+    return sendJson(res, 400, { success: false, message: turnstileCheck.message });
   }
   const createLimit = await redis.checkRateLimit(`order_create:${clientIp}`, 10, 300);
   if (!createLimit.allowed) {
@@ -2552,15 +2652,20 @@ async function handleCreateOrder(req, res, isCheckout = false) {
   }
 
   if (idempotencyKey) {
-    // 1. Check Redis idempotency cache
+    // 1. Check Redis idempotency cache (scoped strictly to this idempotency key)
     try {
       const cachedOrder = await redis.cacheGet(`idempotency:${idempotencyKey}`);
       if (cachedOrder) {
         const orderObj = typeof cachedOrder === 'string' ? JSON.parse(cachedOrder) : cachedOrder;
+        const safeReplay = customerOrderView(orderObj);
+        const replayStatus = String(orderObj.status || '').toLowerCase();
+        if (orderObj.paymentSessionId && (replayStatus === 'payment_pending' || orderObj.paymentStatus === 'Pending')) {
+          safeReplay.paymentSessionId = orderObj.paymentSessionId;
+        }
         return sendJson(res, 200, {
           success: true,
           orderId: orderObj.id,
-          order: customerOrderView(orderObj),
+          order: safeReplay,
           idempotentReplay: true
         }, { 'X-Cache-Lookup': 'HIT-IDEMPOTENCY' });
       }
@@ -2572,10 +2677,15 @@ async function handleCreateOrder(req, res, isCheckout = false) {
         const existing = await db.orders.getByIdempotencyKey(idempotencyKey);
         if (existing) {
           await redis.cacheSet(`idempotency:${idempotencyKey}`, existing, 86400).catch(() => {});
+          const safeReplay = customerOrderView(existing);
+          const replayStatus = String(existing.status || '').toLowerCase();
+          if (existing.paymentSessionId && (replayStatus === 'payment_pending' || existing.paymentStatus === 'Pending')) {
+            safeReplay.paymentSessionId = existing.paymentSessionId;
+          }
           return sendJson(res, 200, {
             success: true,
             orderId: existing.id,
-            order: customerOrderView(existing),
+            order: safeReplay,
             idempotentReplay: true
           }, { 'X-Cache-Lookup': 'HIT-IDEMPOTENCY' });
         }
@@ -2742,6 +2852,35 @@ async function handleCreateOrder(req, res, isCheckout = false) {
       if (txErr && txErr.statusCode === 409) {
         return sendJson(res, 409, { success: false, message: txErr.message });
       }
+      const isUniqueViolation = txErr && (
+        txErr.code === '23505' ||
+        String(txErr.message || '').toLowerCase().includes('duplicate key') ||
+        String(txErr.constraint || '').toLowerCase().includes('idempotency')
+      );
+      if (isUniqueViolation) {
+        if (idempotencyKey && db.orders && typeof db.orders.getByIdempotencyKey === 'function') {
+          try {
+            const existing = await db.orders.getByIdempotencyKey(idempotencyKey);
+            if (existing) {
+              const safeReplay = customerOrderView(existing);
+              const cachedReplay = await redis.cacheGet(`idempotency:${idempotencyKey}`).catch(() => null);
+              const cachedObj = typeof cachedReplay === 'string' ? (() => { try { return JSON.parse(cachedReplay); } catch (_) { return null; } })() : cachedReplay;
+              const replayStatus = String(existing.status || '').toLowerCase();
+              const retrySessionId = cachedObj?.paymentSessionId || existing.paymentSessionId;
+              if (retrySessionId && (replayStatus === 'payment_pending' || existing.paymentStatus === 'Pending')) {
+                safeReplay.paymentSessionId = retrySessionId;
+              }
+              return sendJson(res, 200, {
+                success: true,
+                orderId: existing.id,
+                order: safeReplay,
+                idempotentReplay: true
+              }, { 'X-Cache-Lookup': 'HIT-IDEMPOTENCY-23505' });
+            }
+          } catch (_) {}
+        }
+        return sendJson(res, 409, { success: false, message: 'Duplicate order submission detected. Please refresh your orders.' });
+      }
       console.warn('DB transactional order creation error:', txErr.message);
       if (process.env.ALLOW_JSON_FALLBACK === 'false') {
         return sendJson(res, txErr.statusCode || 500, {
@@ -2765,6 +2904,9 @@ async function handleCreateOrder(req, res, isCheckout = false) {
     }
   } else {
     // Fallback / Local mode
+    if (db && db.isConfigured && process.env.ALLOW_JSON_FALLBACK === 'false') {
+      return sendJson(res, 503, { success: false, message: 'Authoritative database transaction handler is unavailable.' });
+    }
     const inventoryReserved = await reserveInventory(cart.items);
     if (!inventoryReserved) {
       return sendJson(res, 409, { success: false, message: 'One or more items became unavailable. Please refresh your bag and try again.' });
@@ -2793,14 +2935,14 @@ async function handleCreateOrder(req, res, isCheckout = false) {
     try {
       gatewayOrder = await createCashfreeOrder(req, newOrder);
     } catch (error) {
-      await releaseInventory(cart.items);
+      await releaseInventory(cart.items).catch(() => {});
       if (dbTxSucceeded && db && db.isConfigured && db.orders) {
         await db.orders.updateStatus(orderId, { status: 'cancelled', payment_status: 'Failed', fulfillment_status: 'Cancelled' }).catch(() => {});
       }
       return sendJson(res, error.statusCode || 502, { success: false, message: 'Unable to initialise the payment gateway. Please try again.' });
     }
     if (!gatewayOrder.configured) {
-      await releaseInventory(cart.items);
+      await releaseInventory(cart.items).catch(() => {});
       if (dbTxSucceeded && db && db.isConfigured && db.orders) {
         await db.orders.updateStatus(orderId, { status: 'cancelled', payment_status: 'Failed', fulfillment_status: 'Cancelled' }).catch(() => {});
       }
@@ -2808,6 +2950,11 @@ async function handleCreateOrder(req, res, isCheckout = false) {
     }
     newOrder.cashfreeOrderId = gatewayOrder.cashfreeOrderId;
     paymentSessionId = gatewayOrder.paymentSessionId;
+    if (dbTxSucceeded && db && db.isConfigured && db.orders) {
+      await db.orders.create(newOrder).catch(e => {
+        console.warn('Failed to persist cashfreeOrderId to DB:', e.message);
+      });
+    }
   }
 
   // Persist order in JSON/memory for instant reads & fallback sync
@@ -2815,11 +2962,14 @@ async function handleCreateOrder(req, res, isCheckout = false) {
   orders.unshift(newOrder);
   memoryOrders = orders;
   memoryOrdersLastFetch = Date.now();
-  writeJsonFile('orders.json', orders);
+  if (process.env.ALLOW_JSON_FALLBACK !== 'false' || !dbTxSucceeded) {
+    writeJsonFile('orders.json', orders);
+  }
   await syncOrderToSupabase(newOrder);
 
   if (idempotencyKey) {
-    await redis.cacheSet(`idempotency:${idempotencyKey}`, newOrder, 86400).catch(() => {});
+    const idempRecord = paymentSessionId ? { ...newOrder, paymentSessionId } : newOrder;
+    await redis.cacheSet(`idempotency:${idempotencyKey}`, idempRecord, 86400).catch(() => {});
   }
 
   // Customer sync
@@ -2909,18 +3059,45 @@ async function handleUpdateOrder(req, res, id) {
 
   const allowedOrderStatuses = new Set(['Processing', 'Pending', 'Shipped', 'Delivered', 'Cancelled', 'Refunded']);
   const allowedPaymentStatuses = new Set(['Paid', 'Pending', 'Pending COD', 'Failed', 'Refunded']);
+  const currentCanonical = String(
+    order.status ||
+    (order.orderStatus === 'Cancelled' ? 'cancelled'
+      : order.orderStatus === 'Refunded' || order.paymentStatus === 'Refunded' ? 'refunded'
+      : order.orderStatus === 'Delivered' ? 'fulfilled'
+      : order.paymentStatus === 'Paid' ? 'paid'
+      : order.paymentStatus === 'Pending' ? 'payment_pending'
+      : 'created')
+  ).toLowerCase();
+
+  let nextCanonical = null;
   if (payload.orderStatus) {
     if (!allowedOrderStatuses.has(String(payload.orderStatus))) return sendJson(res, 400, { success: false, message: 'Invalid order status.' });
-    order.orderStatus = String(payload.orderStatus);
-    if (order.orderStatus === 'Cancelled') order.status = 'cancelled';
-    else if (order.orderStatus === 'Refunded') order.status = 'refunded';
-    else if (order.orderStatus === 'Delivered') order.status = 'fulfilled';
+    const reqOrderStatus = String(payload.orderStatus);
+    if (reqOrderStatus === 'Cancelled') nextCanonical = 'cancelled';
+    else if (reqOrderStatus === 'Refunded') nextCanonical = 'refunded';
+    else if (reqOrderStatus === 'Delivered') nextCanonical = 'fulfilled';
   }
   if (payload.paymentStatus) {
     if (!allowedPaymentStatuses.has(String(payload.paymentStatus))) return sendJson(res, 400, { success: false, message: 'Payment status can only be changed by the payment verification flow.' });
+    const reqPaymentStatus = String(payload.paymentStatus);
+    if (reqPaymentStatus === 'Refunded') nextCanonical = 'refunded';
+    else if (reqPaymentStatus === 'Paid' && !nextCanonical) nextCanonical = 'paid';
+  }
+  if (nextCanonical && nextCanonical !== currentCanonical && !orderStateMachine.canTransition(currentCanonical, nextCanonical)) {
+    return sendJson(res, 400, {
+      success: false,
+      message: `Illegal order state transition: cannot move order from '${currentCanonical}' to '${nextCanonical}'.`
+    });
+  }
+
+  if (payload.orderStatus) {
+    order.orderStatus = String(payload.orderStatus);
+  }
+  if (payload.paymentStatus) {
     order.paymentStatus = String(payload.paymentStatus);
-    if (order.paymentStatus === 'Paid' && !['cancelled', 'refunded', 'fulfilled'].includes(String(order.status || ''))) order.status = 'paid';
-    else if (order.paymentStatus === 'Refunded') order.status = 'refunded';
+  }
+  if (nextCanonical) {
+    order.status = nextCanonical;
   }
   if (payload.paymentMethod) order.paymentMethod = cleanText(payload.paymentMethod, 80);
   if (payload.trackingNumber !== undefined) order.trackingNumber = cleanText(payload.trackingNumber, 80);
@@ -2934,19 +3111,32 @@ async function handleUpdateOrder(req, res, id) {
   }
   order.updatedAt = new Date().toISOString();
 
-  if (!writeJsonFile('orders.json', orders)) return sendJson(res, 500, { success: false, message: 'Unable to save order changes.' });
-  memoryOrders = orders;
-  memoryOrdersLastFetch = Date.now();
-  if ((order.orderStatus === 'Cancelled' || order.orderStatus === 'Refunded') && order.inventoryReservedAt && !order.inventoryReleasedAt) {
-    await releaseInventory(order.items);
-    order.inventoryReleasedAt = new Date().toISOString();
-    writeJsonFile('orders.json', orders);
-  }
-  if (db && db.orders && typeof db.orders.create === 'function') {
+  if (db && db.isConfigured && db.orders && typeof db.orders.create === 'function') {
     try {
       await db.orders.create(order);
     } catch (e) {
       console.warn('DB order update warning:', e.message);
+      if (process.env.ALLOW_JSON_FALLBACK === 'false') {
+        return sendJson(res, 500, { success: false, message: 'Unable to save order changes to database.' });
+      }
+    }
+  }
+  if (process.env.ALLOW_JSON_FALLBACK !== 'false') {
+    if (!writeJsonFile('orders.json', orders) && !db?.isConfigured) return sendJson(res, 500, { success: false, message: 'Unable to save order changes.' });
+    memoryOrders = orders;
+    memoryOrdersLastFetch = Date.now();
+  } else {
+    memoryOrders = null;
+    memoryOrdersLastFetch = 0;
+  }
+  if ((order.orderStatus === 'Cancelled' || order.orderStatus === 'Refunded') && order.inventoryReservedAt && !order.inventoryReleasedAt) {
+    await releaseInventory(order.items);
+    order.inventoryReleasedAt = new Date().toISOString();
+    if (process.env.ALLOW_JSON_FALLBACK !== 'false') {
+      writeJsonFile('orders.json', orders);
+    }
+    if (db && db.isConfigured && db.orders && typeof db.orders.create === 'function') {
+      await db.orders.create(order).catch(e => console.warn('DB release timestamp warning:', e.message));
     }
   }
   await syncOrderToSupabase(order);
@@ -2965,7 +3155,7 @@ async function handleUpdateOrder(req, res, id) {
       }
     }).catch(() => {});
   }
-  return sendJson(res, 200, { success: true, order: security.isAdminAuthorized(req) ? order : customerOrderView(order) });
+  return sendJson(res, 200, { success: true, order: (await isAdminAuthorizedAsync(req)) ? order : customerOrderView(order) });
 }
 
 async function handleDelhiveryAwb(req, res, id) {
@@ -3326,14 +3516,18 @@ async function handleShippingLabel(req, res, id) {
 
   if (process.env.ALLOW_SYNTHETIC_AWB !== 'true') {
     try {
-      const pdfUrl = await delhivery.getPackingSlipPdfUrl(waybill);
-      if (pdfUrl && pdfUrl.startsWith('http')) {
-        // 302 redirect directly to Delhivery's pre-signed Amazon S3 PDF sticker
-        res.writeHead(302, {
-          'Location': pdfUrl,
+      const slip = await delhivery.fetchPackingSlipBuffer(waybill);
+      if (slip && slip.ok && slip.buffer) {
+        const safeWaybill = String(waybill).replace(/[^a-zA-Z0-9_-]/g, '');
+        res.writeHead(200, {
+          'Content-Type': slip.contentType || 'application/pdf',
+          'Content-Disposition': `inline; filename="delhivery-label-${safeWaybill}.pdf"`,
           'Cache-Control': 'no-cache, no-store, must-revalidate'
         });
-        return res.end();
+        return res.end(slip.buffer);
+      }
+      if (slip && slip.error) {
+        console.warn(`Delhivery live packing slip note for ${waybill}:`, slip.error);
       }
     } catch (err) {
       console.warn(`Delhivery live packing slip note for ${waybill}:`, err.message);
@@ -3440,9 +3634,6 @@ async function handleCashfreeWebhook(req, res) {
   }
 
   const eventId = String(req.headers['x-idempotency-key'] || event.event_id || hashSecret(rawBody.toString('utf8')));
-  const isNew = await redis.checkWebhookIdempotency(eventId, 86400);
-  if (!isNew || cashfreeWebhookEvents.has(eventId)) return sendJson(res, 200, { success: true, duplicate: true });
-  cashfreeWebhookEvents.set(eventId, Date.now());
 
   const data = event.data || {};
   const payment = data.payment || {};
@@ -3452,33 +3643,64 @@ async function handleCashfreeWebhook(req, res) {
     return sendJson(res, 200, { success: true, processed: false });
   }
 
-  let orders = await getAllOrders();
-  let order = orders.find(candidate => String(candidate.id) === gatewayOrderId || String(candidate.cashfreeOrderId || '') === gatewayOrderId);
-  if (!order) {
-    const freshOrders = readJsonFile('orders.json', []);
-    order = freshOrders.find(candidate => String(candidate.id) === gatewayOrderId || String(candidate.cashfreeOrderId || '') === gatewayOrderId);
-    if (order) {
-      orders = freshOrders;
-      memoryOrders = freshOrders;
-      memoryOrdersLastFetch = Date.now();
+  // Look up order directly from authoritative DB first (bypassing stale 5s memoryOrders)
+  let order = null;
+  let orders = [];
+  if (db && db.isConfigured && db.orders) {
+    try {
+      if (typeof db.orders.getById === 'function') {
+        order = await db.orders.getById(gatewayOrderId);
+      }
+      if (!order && typeof db.orders.getAll === 'function') {
+        const dbOrders = await db.orders.getAll();
+        if (Array.isArray(dbOrders)) {
+          orders = dbOrders;
+          order = dbOrders.find(candidate => String(candidate.id) === gatewayOrderId || String(candidate.cashfreeOrderId || '') === gatewayOrderId) || null;
+        }
+      }
+    } catch (dbErr) {
+      console.error('[CASHFREE WEBHOOK] DB lookup error (returning 500 for retry):', dbErr.message);
+      return sendJson(res, 500, { success: false, message: 'Temporary database error while looking up order.' });
     }
   }
-  if (!order) return sendJson(res, 200, { success: true, processed: false });
+  if (!order && process.env.ALLOW_JSON_FALLBACK !== 'false') {
+    const freshOrders = readJsonFile('orders.json', []);
+    orders = freshOrders;
+    order = freshOrders.find(candidate => String(candidate.id) === gatewayOrderId || String(candidate.cashfreeOrderId || '') === gatewayOrderId) || null;
+  }
+  if (!order) {
+    // Do NOT lock eventId in Redis for transient miss so Cashfree retries cleanly
+    return sendJson(res, 500, { success: false, message: 'Order not yet available for webhook processing.' });
+  }
   if (Math.abs(Number(payment.payment_amount || data.order?.order_amount || 0) - Number(order.total)) >= 0.01 || String(payment.payment_currency || 'INR').toUpperCase() !== 'INR') {
     return sendJson(res, 400, { success: false, message: 'Webhook amount or currency does not match the order.' });
   }
 
+  // Fast duplicate check once order is verified
+  if (cashfreeWebhookEvents.has(eventId) && order.paymentStatus === 'Paid') {
+    return sendJson(res, 200, { success: true, duplicate: true });
+  }
+
+  // Enforce monotonic state transition: never overwrite cancelled/refunded back to paid
+  const currentStatus = String(order.status || '').toLowerCase();
+  const currentLegacyStatus = String(order.orderStatus || '').toLowerCase();
+  if (['cancelled', 'refunded'].includes(currentStatus) || ['cancelled', 'refunded'].includes(currentLegacyStatus)) {
+    console.warn(`[CASHFREE WEBHOOK] Refusing to regress terminal order ${order.id} (${currentStatus || currentLegacyStatus}) back to paid.`);
+    return sendJson(res, 200, { success: true, processed: false, reason: 'Order is already in a terminal state.' });
+  }
+
   if (order.paymentStatus !== 'Paid') {
+    const isNew = await redis.checkWebhookIdempotency(eventId, 86400);
+    if (!isNew) return sendJson(res, 200, { success: true, duplicate: true });
+
+    const prevPaymentStatus = order.paymentStatus;
+    const prevStatus = order.status;
+    const prevCfPaymentId = order.cashfreePaymentId;
     order.paymentStatus = 'Paid';
     order.status = 'paid';
     order.cashfreePaymentId = payment.cf_payment_id || null;
     order.updatedAt = new Date().toISOString();
-    if (!writeJsonFile('orders.json', orders)) {
-      cashfreeWebhookEvents.delete(eventId);
-      return sendJson(res, 500, { success: false, message: 'Unable to persist payment webhook.' });
-    }
-    memoryOrders = orders;
-    memoryOrdersLastFetch = Date.now();
+
     if (db && db.isConfigured && db.orders && typeof db.orders.create === 'function') {
       try {
         await db.orders.create(order);
@@ -3491,12 +3713,35 @@ async function handleCashfreeWebhook(req, res) {
             amountPaise: order.total_paise || Math.round(Number(order.total || 0) * 100),
             status: 'paid',
             rawResponse: payment
-          }).catch(() => {});
+          });
         }
       } catch (dbErr) {
-        console.warn('AWS RDS webhook payment persist warning:', dbErr.message);
+        order.paymentStatus = prevPaymentStatus;
+        order.status = prevStatus;
+        order.cashfreePaymentId = prevCfPaymentId;
+        await redis.cacheDel(`webhook_idempotency:${eventId}`).catch(() => {});
+        console.error('[CASHFREE WEBHOOK] DB persist failed (returning 500 for retry):', dbErr.message);
+        return sendJson(res, 500, { success: false, message: 'Unable to persist payment confirmation.' });
       }
     }
+
+    if (process.env.ALLOW_JSON_FALLBACK !== 'false') {
+      if (!orders.length) orders = readJsonFile('orders.json', []);
+      const idx = orders.findIndex(o => String(o.id) === String(order.id));
+      if (idx >= 0) orders[idx] = order;
+      else orders.unshift(order);
+      if (!writeJsonFile('orders.json', orders) && !db?.isConfigured) {
+        await redis.cacheDel(`webhook_idempotency:${eventId}`).catch(() => {});
+        return sendJson(res, 500, { success: false, message: 'Unable to persist payment webhook.' });
+      }
+      memoryOrders = orders;
+      memoryOrdersLastFetch = Date.now();
+    } else {
+      memoryOrders = null;
+      memoryOrdersLastFetch = 0;
+    }
+
+    cashfreeWebhookEvents.set(eventId, Date.now());
     await syncOrderToSupabase(order);
     sendOrderConfirmationEmail(order).catch(() => {});
   }
@@ -3504,8 +3749,23 @@ async function handleCashfreeWebhook(req, res) {
 }
 
 async function handleCashfreeVerify(req, res, id) {
-  const orders = await getAllOrders();
-  const order = orders.find(o => String(o.id) === String(id));
+  let order = null;
+  let orders = [];
+  if (db && db.isConfigured && db.orders && typeof db.orders.getById === 'function') {
+    try {
+      order = await db.orders.getById(id);
+    } catch (dbErr) {
+      if (process.env.ALLOW_JSON_FALLBACK === 'false') {
+        console.error('[CASHFREE VERIFY] DB lookup error:', dbErr.message);
+        return sendJson(res, 500, { success: false, message: 'Temporary database error.' });
+      }
+      console.warn('[CASHFREE VERIFY] DB lookup warning (falling back to orders.json):', dbErr.message);
+    }
+  }
+  if (!order && process.env.ALLOW_JSON_FALLBACK !== 'false') {
+    orders = readJsonFile('orders.json', []);
+    order = orders.find(o => String(o.id) === String(id)) || null;
+  }
   if (!order) {
     return sendJson(res, 404, { success: false, message: 'Order not found' });
   }
@@ -3527,15 +3787,18 @@ async function handleCashfreeVerify(req, res, id) {
     return sendJson(res, 200, { success: true, message: 'Cashfree payment was already verified.', order: customerOrderView(order) });
   }
 
+  const currentStatus = String(order.status || '').toLowerCase();
+  const currentLegacyStatus = String(order.orderStatus || '').toLowerCase();
+  if (['cancelled', 'refunded'].includes(currentStatus) || ['cancelled', 'refunded'].includes(currentLegacyStatus)) {
+    return sendJson(res, 409, { success: false, message: 'Order is in a terminal state and cannot be marked Paid automatically.' });
+  }
+
   order.paymentStatus = 'Paid';
   order.status = 'paid';
   order.paymentMethod = order.paymentMethod || 'Cashfree Online Payment';
   order.cashfreePaymentId = verification.paymentId;
   order.updatedAt = new Date().toISOString();
 
-  if (!writeJsonFile('orders.json', orders)) return sendJson(res, 500, { success: false, message: 'Unable to save payment confirmation.' });
-  memoryOrders = orders;
-  memoryOrdersLastFetch = Date.now();
   if (db && db.isConfigured && db.orders && typeof db.orders.create === 'function') {
     try {
       await db.orders.create(order);
@@ -3547,9 +3810,27 @@ async function handleCashfreeVerify(req, res, id) {
           providerPaymentId: verification.paymentId,
           amountPaise: order.total_paise || Math.round(Number(order.total || 0) * 100),
           status: 'paid'
-        }).catch(() => {});
+        });
       }
-    } catch (e) {}
+    } catch (dbErr) {
+      console.error('[CASHFREE VERIFY] DB persist failed:', dbErr.message);
+      return sendJson(res, 500, { success: false, message: 'Unable to save payment confirmation to database.' });
+    }
+  }
+
+  if (process.env.ALLOW_JSON_FALLBACK !== 'false') {
+    if (!orders.length) orders = readJsonFile('orders.json', []);
+    const idx = orders.findIndex(o => String(o.id) === String(order.id));
+    if (idx >= 0) orders[idx] = order;
+    else orders.unshift(order);
+    if (!writeJsonFile('orders.json', orders) && !db?.isConfigured) {
+      return sendJson(res, 500, { success: false, message: 'Unable to save payment confirmation.' });
+    }
+    memoryOrders = orders;
+    memoryOrdersLastFetch = Date.now();
+  } else {
+    memoryOrders = null;
+    memoryOrdersLastFetch = 0;
   }
   await syncOrderToSupabase(order);
 
@@ -3586,7 +3867,13 @@ async function handleGenericWebhook(req, res, providerName = 'razorpay') {
   const provider = payments.getProvider(providerName);
   const secret = process.env[`${providerName.toUpperCase()}_WEBHOOK_SECRET`] ||
                  process.env.PAYMENT_WEBHOOK_SECRET ||
-                 'stub_webhook_secret';
+                 '';
+  if (!secret) {
+    return sendJson(res, 503, {
+      success: false,
+      message: 'Payment webhook secret is not configured.'
+    });
+  }
 
   const verification = provider.verifyWebhook({
     rawBody,
@@ -3604,24 +3891,26 @@ async function handleGenericWebhook(req, res, providerName = 'razorpay') {
   const evt = verification.event;
   const eventId = String(evt.eventId || hashSecret(rawBody.toString('utf8')));
 
-  // Deduplicate by event_id across Redis and memory
-  const isNew = await redis.checkWebhookIdempotency(`${providerName}:${eventId}`, 86400);
-  if (!isNew) {
-    return sendJson(res, 200, { success: true, duplicate: true });
-  }
-
-  // Look up order
+  // Look up order directly from authoritative DB first before locking eventId
   const orderId = evt.orderId;
-  let orders = await getAllOrders();
-  let order = orders.find(o => String(o.id) === String(orderId));
-  if (!order) {
+  let order = null;
+  let orders = [];
+  if (db && db.isConfigured && db.orders && typeof db.orders.getById === 'function') {
+    try {
+      order = await db.orders.getById(orderId);
+    } catch (dbErr) {
+      console.error('[GENERIC WEBHOOK] DB lookup failed:', dbErr.message);
+      return sendJson(res, 500, { success: false, message: 'Temporary database error.' });
+    }
+  }
+  if (!order && process.env.ALLOW_JSON_FALLBACK !== 'false') {
     const freshOrders = readJsonFile('orders.json', []);
-    order = freshOrders.find(o => String(o.id) === String(orderId));
-    if (order) orders = freshOrders;
+    orders = freshOrders;
+    order = freshOrders.find(o => String(o.id) === String(orderId)) || null;
   }
 
   if (!order) {
-    return sendJson(res, 200, { success: true, processed: false, reason: 'Order not found' });
+    return sendJson(res, 500, { success: false, message: 'Order not yet available for webhook processing.' });
   }
 
   // Check amount and currency against the order
@@ -3635,46 +3924,80 @@ async function handleGenericWebhook(req, res, providerName = 'razorpay') {
     });
   }
 
-  // Order State Machine Transition: payment_pending / created -> paid
+  // Enforce Order State Machine Transition strictly (do not swallow errors or regress terminal orders)
   const currentStatus = String(order.status || (order.paymentStatus === 'Pending' ? 'payment_pending' : 'created')).toLowerCase();
-  if (currentStatus === 'payment_pending' || currentStatus === 'created') {
-    try {
-      await orderStateMachine.transitionOrder(order.id, currentStatus, orderStateMachine.ORDER_STATUSES.PAID, {
-        readJsonFile,
-        writeJsonFile
-      });
-      order.status = orderStateMachine.ORDER_STATUSES.PAID;
-      order.paymentStatus = 'Paid';
-    } catch (transErr) {
-      console.warn('[WEBHOOK STATE MACHINE WARNING]:', transErr.message);
-    }
+  if (currentStatus === 'paid' && order.paymentStatus === 'Paid') {
+    return sendJson(res, 200, { success: true, duplicate: true, orderId: order.id });
+  }
+  if (!orderStateMachine.canTransition(currentStatus, orderStateMachine.ORDER_STATUSES.PAID)) {
+    return sendJson(res, 409, {
+      success: false,
+      message: `Cannot transition order ${order.id} from '${currentStatus}' to 'paid'.`
+    });
   }
 
-  // Record payment in payments table if DB available
-  if (db && db.isConfigured && db.payments && typeof db.payments.create === 'function') {
-    try {
-      await db.payments.create({
-        orderId: order.id,
-        provider: providerName,
-        providerOrderId: evt.providerOrderId || null,
-        providerPaymentId: evt.paymentId || null,
-        amountPaise: webhookAmountPaise,
-        currency: evt.currency || 'INR',
-        status: 'captured',
-        rawResponse: evt.raw
-      });
-    } catch (pErr) {
-      console.warn('[WEBHOOK PAYMENT CREATE WARNING]:', pErr.message);
-    }
+  // Deduplicate by event_id across Redis and memory now that order & transition are validated
+  const isNew = await redis.checkWebhookIdempotency(`${providerName}:${eventId}`, 86400);
+  if (!isNew) {
+    return sendJson(res, 200, { success: true, duplicate: true });
+  }
+
+  try {
+    await orderStateMachine.transitionOrder(order.id, currentStatus, orderStateMachine.ORDER_STATUSES.PAID, {
+      readJsonFile,
+      writeJsonFile
+    });
+  } catch (transErr) {
+    await redis.cacheDel(`webhook_idempotency:${providerName}:${eventId}`).catch(() => {});
+    console.error('[WEBHOOK STATE MACHINE ERROR]:', transErr.message);
+    return sendJson(res, transErr.statusCode || 500, {
+      success: false,
+      message: transErr.message || 'Order state transition failed.'
+    });
   }
 
   order.paymentId = evt.paymentId;
   order.paymentStatus = 'Paid';
-  order.status = 'paid';
+  order.status = orderStateMachine.ORDER_STATUSES.PAID;
   order.updatedAt = new Date().toISOString();
-  writeJsonFile('orders.json', orders);
-  memoryOrders = orders;
-  memoryOrdersLastFetch = Date.now();
+
+  // Persist order & payment record in PostgreSQL (propagate failure)
+  if (db && db.isConfigured) {
+    try {
+      if (db.orders && typeof db.orders.create === 'function') {
+        await db.orders.create(order);
+      }
+      if (db.payments && typeof db.payments.create === 'function') {
+        await db.payments.create({
+          orderId: order.id,
+          provider: providerName,
+          providerOrderId: evt.providerOrderId || null,
+          providerPaymentId: evt.paymentId || null,
+          amountPaise: webhookAmountPaise,
+          currency: evt.currency || 'INR',
+          status: 'captured',
+          rawResponse: evt.raw
+        });
+      }
+    } catch (pErr) {
+      await redis.cacheDel(`webhook_idempotency:${providerName}:${eventId}`).catch(() => {});
+      console.error('[WEBHOOK DB PERSIST ERROR]:', pErr.message);
+      return sendJson(res, 500, { success: false, message: 'Failed to persist payment event.' });
+    }
+  }
+
+  if (process.env.ALLOW_JSON_FALLBACK !== 'false') {
+    if (!orders.length) orders = readJsonFile('orders.json', []);
+    const idx = orders.findIndex(o => String(o.id) === String(order.id));
+    if (idx >= 0) orders[idx] = order;
+    else orders.unshift(order);
+    writeJsonFile('orders.json', orders);
+    memoryOrders = orders;
+    memoryOrdersLastFetch = Date.now();
+  } else {
+    memoryOrders = null;
+    memoryOrdersLastFetch = 0;
+  }
 
   sendOrderConfirmationEmail(order).catch(() => {});
 
@@ -3758,24 +4081,59 @@ async function handleConfirmCodOrder(req, res) {
 async function handleDeleteOrder(req, res, id) {
   const orders = await getAllOrders();
   const order = orders.find(o => String(o.id) === String(id));
-  const filtered = orders.filter(o => String(o.id) !== String(id));
-  if (filtered.length === orders.length) {
+  if (!order) {
     return sendJson(res, 404, { success: false, message: 'Order not found' });
   }
-  if (!writeJsonFile('orders.json', filtered)) return sendJson(res, 500, { success: false, message: 'Unable to delete order.' });
+  const reauth = await security.verifyAdminTotpReauth(req, {}, `order_delete:${order.id}`, true);
+  if (!reauth.authorized) {
+    return sendJson(res, 403, {
+      success: false,
+      reauthRequired: true,
+      message: reauth.message || 'TOTP re-authentication required to delete orders.'
+    });
+  }
+  const canonicalStatus = String(order.status || '').toLowerCase();
+  if (order.paymentStatus === 'Paid' || ['paid', 'fulfilled'].includes(canonicalStatus)) {
+    return sendJson(res, 409, {
+      success: false,
+      message: 'Cannot delete a Paid or Fulfilled order. Please refund or cancel it first.'
+    });
+  }
+  const filtered = orders.filter(o => String(o.id) !== String(id));
+  if (!writeJsonFile('orders.json', filtered) && process.env.ALLOW_JSON_FALLBACK !== 'false' && !db?.isConfigured) {
+    return sendJson(res, 500, { success: false, message: 'Unable to delete order.' });
+  }
   if (order?.inventoryReservedAt && !order.inventoryReleasedAt) {
     await releaseInventory(order.items);
   }
   memoryOrders = filtered;
   memoryOrdersLastFetch = Date.now();
-  if (db && db.orders && typeof db.orders.delete === 'function') {
+  if (db && db.isConfigured && db.orders && typeof db.orders.delete === 'function') {
     try {
       await db.orders.delete(id);
     } catch (e) {
       console.warn('DB order delete warning:', e.message);
+      if (process.env.ALLOW_JSON_FALLBACK === 'false') {
+        return sendJson(res, 500, { success: false, message: 'Unable to delete order from database.' });
+      }
     }
   }
   await deleteOrderFromSupabase(id);
+
+  if (typeof security.logAuditAsync === 'function') {
+    security.logAuditAsync({
+      adminUsername: 'admin',
+      ipAddress: security.getClientIp(req),
+      action: 'order_delete',
+      targetType: 'order',
+      targetId: order.id,
+      details: {
+        previousStatus: order.status || order.orderStatus,
+        paymentStatus: order.paymentStatus,
+        total: order.total
+      }
+    }).catch(() => {});
+  }
 
   return sendJson(res, 200, { success: true, message: 'Order deleted' });
 }
@@ -3806,7 +4164,7 @@ async function appHandler(req, res) {
 
   // Inject Global Defense-in-Depth HTTP Security Headers
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(self)');
   if (process.env.NODE_ENV === 'production' || req.headers['x-forwarded-proto'] === 'https') {
@@ -3856,6 +4214,11 @@ async function appHandler(req, res) {
 
   // Phase 3: Content-Security-Policy Violation Reporting Endpoint
   if (pathname === '/csp-report' && req.method === 'POST') {
+    const cspLimit = await redis.checkRateLimit(`csp_report:${security.getClientIp(req)}`, 30, 60);
+    if (!cspLimit.allowed) {
+      res.writeHead(429, { 'Retry-After': String(cspLimit.resetAfterSeconds || 60) });
+      return res.end();
+    }
     const reportBody = await parseBody(req).catch(() => ({}));
     if (process.env.DEBUG_CSP === 'true' || (process.env.NODE_ENV !== 'production' && reportBody['csp-report'])) {
       console.warn('[CSP REPORT VIOLATION]:', JSON.stringify(reportBody));
@@ -3895,7 +4258,7 @@ async function appHandler(req, res) {
   // 3. Block unauthorized direct access to /data/ directory (except public products & collections catalog)
   if (normalizedPath.startsWith('/data/')) {
     if (normalizedPath !== '/data/products.json' && normalizedPath !== '/data/collections.json') {
-      if (!security.isAdminAuthorized(req, parsedUrl)) {
+      if (!await isAdminAuthorizedAsync(req, parsedUrl)) {
         return sendJson(res, 401, { success: false, message: 'Unauthorized: Administrator privileges required to access internal data archives.' });
       }
     }
@@ -3971,7 +4334,9 @@ async function appHandler(req, res) {
     if (!security.isAdminIpAllowed(clientIp)) {
       return sendJson(res, 403, { success: false, message: 'Access denied: IP address not authorized in administrator allowlist.' });
     }
-    const cfCheck = security.verifyCfAccess(req);
+    const cfCheck = typeof security.verifyCfAccessAsync === 'function'
+    ? await security.verifyCfAccessAsync(req)
+    : security.verifyCfAccess(req);
     if (!cfCheck.valid) {
       return sendJson(res, 403, { success: false, message: `Access denied: ${cfCheck.message}` });
     }
@@ -3989,7 +4354,7 @@ async function appHandler(req, res) {
   }
 
   if (pathname === '/data/orders.json') {
-    if (!security.isAdminAuthorized(req, parsedUrl)) {
+    if (!await isAdminAuthorizedAsync(req, parsedUrl)) {
       return sendJson(res, 401, { success: false, message: 'Unauthorized: Administrator authentication required to view raw orders archive.' });
     }
     const ords = await getAllOrders();
@@ -4003,7 +4368,8 @@ async function appHandler(req, res) {
     if (!pincodeLimit.allowed) return sendJson(res, 429, { success: false, message: 'Too many pincode checks.' }, { 'Retry-After': String(pincodeLimit.resetAfterSeconds) });
     const pin = parsedUrl.searchParams?.get('pin') || parsedUrl.searchParams?.get('pincode') || (parsedUrl.query && parsedUrl.query.pin);
     const result = await delhivery.checkPincodeServiceability(pin);
-    return sendJson(res, result.serviceable ? 200 : 400, { success: Boolean(result.serviceable), ...result });
+    const pinStatus = result.serviceable ? 200 : (result.mode === 'api_error' ? 503 : 400);
+    return sendJson(res, pinStatus, { success: Boolean(result.serviceable), ...result });
   }
 
   // Storefront & Public REST APIs for Products & Orders
@@ -4018,7 +4384,7 @@ async function appHandler(req, res) {
     }
   // Catalog mutation requires admin authorization
     if ((req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE')) {
-      if (!security.isAdminAuthorized(req, parsedUrl)) {
+      if (!await isAdminAuthorizedAsync(req, parsedUrl)) {
         return sendJson(res, 401, { success: false, message: 'Unauthorized: Administrator privileges required to modify catalog products.' });
       }
     }
@@ -4072,7 +4438,8 @@ async function appHandler(req, res) {
         : (parsedUrl.searchParams.get('pincode') || parsedUrl.searchParams.get('code') || '').trim();
       
       const result = await delhivery.checkPincodeServiceability(pinParam);
-      return sendJson(res, result.serviceable ? 200 : 400, {
+      const pinStatus = result.serviceable ? 200 : (result.mode === 'api_error' ? 503 : 400);
+      return sendJson(res, pinStatus, {
         success: result.serviceable,
         ...result
       });
@@ -4099,7 +4466,7 @@ async function appHandler(req, res) {
 
   if (pathname === '/api/orders' || pathname.startsWith('/api/orders/')) {
     if (pathname.includes('/shipping-label') && req.method === 'GET') {
-      if (!security.isAdminAuthorized(req, parsedUrl)) {
+      if (!await isAdminAuthorizedAsync(req, parsedUrl)) {
         return sendJson(res, 401, { success: false, message: 'Administrator authentication required.' });
       }
       const id = pathname.replace('/api/orders/', '').replace(/\/shipping-label\/?$/, '');
@@ -4117,7 +4484,7 @@ async function appHandler(req, res) {
     }
     // Order mutation/deletion requires admin authorization
     if (req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
-      if (!security.isAdminAuthorized(req, parsedUrl)) {
+      if (!await isAdminAuthorizedAsync(req, parsedUrl)) {
         return sendJson(res, 401, { success: false, message: 'Unauthorized: Administrator privileges required to modify or delete orders.' });
       }
     }
@@ -4154,7 +4521,9 @@ async function appHandler(req, res) {
     }
 
     // Phase 3: Cloudflare Access Verification
-    const cfCheck = security.verifyCfAccess(req);
+    const cfCheck = typeof security.verifyCfAccessAsync === 'function'
+    ? await security.verifyCfAccessAsync(req)
+    : security.verifyCfAccess(req);
     if (!cfCheck.valid) {
       return sendJson(res, 403, {
         success: false,
@@ -4248,7 +4617,6 @@ async function appHandler(req, res) {
       await redis.clearAdminLoginFailures(username, clientIp);
     }
     const session = security.createAdminSession(username);
-    await redis.setAdminSession(session.token, { username, createdAt: Date.now() }, 43200);
     security.setSessionCookie(res, 'alleyrich_admin_session', session.token, 1800, true, req);
 
     if (typeof security.logAuditAsync === 'function') {
@@ -4269,9 +4637,16 @@ async function appHandler(req, res) {
   }
 
   if (pathname === '/api/admin/logout' && req.method === 'POST') {
-    const token = req.headers['x-admin-token'] || req.headers['x-admin-key'] || '';
-    security.revokeAdminSession(token);
-    await redis.delAdminSession(token);
+    const tokens = extractAdminTokens(req);
+    for (const token of tokens) {
+      security.revokeAdminSession(token);
+      if (redis && typeof redis.delAdminSession === 'function') {
+        await redis.delAdminSession(token).catch(() => {});
+      }
+    }
+    if (typeof security.clearSessionCookie === 'function') {
+      security.clearSessionCookie(res, 'alleyrich_admin_session', req);
+    }
     return sendJson(res, 200, { success: true, message: 'Logged out successfully.' });
   }
 
@@ -4288,7 +4663,9 @@ async function appHandler(req, res) {
     }
 
     // Phase 3: Cloudflare Access Verification
-    const cfCheck = security.verifyCfAccess(req);
+    const cfCheck = typeof security.verifyCfAccessAsync === 'function'
+    ? await security.verifyCfAccessAsync(req)
+    : security.verifyCfAccess(req);
     if (!cfCheck.valid) {
       return sendJson(res, 403, {
         success: false,
@@ -4297,7 +4674,7 @@ async function appHandler(req, res) {
     }
 
     // 1. Enforce strict Admin Authorization across all /api/admin/* endpoints
-    if (!security.isAdminAuthorized(req, parsedUrl)) {
+    if (!await isAdminAuthorizedAsync(req, parsedUrl)) {
       return sendJson(res, 401, {
         success: false,
         message: 'Unauthorized: Administrator authentication required. Please pass valid x-admin-key header.'
@@ -4979,13 +5356,29 @@ async function appHandler(req, res) {
             return sendJson(res, 500, { success: false, message: 'Failed to download video from URL: ' + dlErr.message });
           }
           } else {
-            // Local path like /assets/uploads/...
-            const relPath = rawUrl.replace(/^\//, '');
+            // Local path strictly restricted to public/assets/uploads with allowed extension & magic bytes
+            const uploadsDir = path.resolve(PUBLIC_DIR, 'assets', 'uploads');
             const localSrc = path.resolve(PUBLIC_DIR, `.${rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`}`);
-            if (!localSrc.startsWith(path.resolve(PUBLIC_DIR) + path.sep)) {
-              return sendJson(res, 400, { success: false, message: 'Local source path is not allowed.' });
+            if (!localSrc.startsWith(uploadsDir + path.sep)) {
+              return sendJson(res, 400, { success: false, message: 'Local source path must reside inside /assets/uploads/.' });
+            }
+            if (!/\.(mp4|webm)$/i.test(localSrc)) {
+              return sendJson(res, 400, { success: false, message: 'Only .mp4 and .webm local video files are allowed.' });
             }
           if (fs.existsSync(localSrc) && fs.statSync(localSrc).isFile()) {
+            const fd = fs.openSync(localSrc, 'r');
+            const headerBuf = Buffer.alloc(12);
+            let bytesRead = 0;
+            try {
+              bytesRead = fs.readSync(fd, headerBuf, 0, 12, 0);
+            } finally {
+              fs.closeSync(fd);
+            }
+            const isMp4 = bytesRead >= 12 && headerBuf.subarray(4, 8).toString('ascii') === 'ftyp';
+            const isWebm = bytesRead >= 4 && headerBuf[0] === 0x1A && headerBuf[1] === 0x45 && headerBuf[2] === 0xDF && headerBuf[3] === 0xA3;
+            if (!isMp4 && !isWebm) {
+              return sendJson(res, 400, { success: false, message: 'Local source file is not a valid MP4 or WebM video.' });
+            }
             fs.copyFileSync(localSrc, destPath);
           } else {
             return sendJson(res, 404, { success: false, message: 'Local source video not found: ' + rawUrl });
@@ -5025,13 +5418,53 @@ async function appHandler(req, res) {
           return sendJson(res, 400, { success: false, message: 'Subject and message are required for broadcast' });
         }
 
+        const isConfirmed = payload.confirmed === true;
+
+        // Enforce 60s cooldown on execution before consuming TOTP
+        if (isConfirmed) {
+          const broadcastLimit = await redis.checkRateLimit('subscribers_broadcast_cooldown', 1, 60);
+          if (!broadcastLimit.allowed) {
+            return sendJson(res, 429, {
+              success: false,
+              message: `Broadcast send-rate limit: Please wait ${broadcastLimit.resetAfterSeconds}s before sending another campaign.`
+            }, { 'Retry-After': String(broadcastLimit.resetAfterSeconds) });
+          }
+        }
+
+        // Enforce TOTP re-authentication
+        const reauth = await security.verifyAdminTotpReauth(req, payload, 'subscribers_broadcast', isConfirmed);
+        if (!reauth.authorized) {
+          return sendJson(res, 403, {
+            success: false,
+            reauthRequired: true,
+            message: reauth.message || 'TOTP re-authentication required for subscriber broadcast.'
+          });
+        }
+
         const subs = await getUnifiedSubscribers();
+        const eligibleSubs = subs.filter(s =>
+          s &&
+          s.marketing_consent !== false &&
+          s.subscribed !== false &&
+          String(s.status || '').toLowerCase() !== 'unsubscribed'
+        );
         const uniqueEmails = Array.from(new Set(
-          subs.map(s => (s.email || '').toLowerCase().trim()).filter(e => e && e.includes('@'))
+          eligibleSubs.map(s => (s.email || '').toLowerCase().trim()).filter(e => e && e.includes('@'))
         ));
+
+        if (!isConfirmed) {
+          return sendJson(res, 200, {
+            success: false,
+            requireConfirmation: true,
+            eligibleRecipientsCount: uniqueEmails.length,
+            message: `Confirmation required: This broadcast will be sent to ${uniqueEmails.length} consented subscriber(s). Pass confirmed: true to dispatch.`
+          });
+        }
 
         const hasEmailEngine = Boolean(process.env.BREVO_API_KEY || process.env.RESEND_API_KEY);
         let sentCount = 0;
+        let simulatedCount = 0;
+        let failedCount = 0;
 
         for (const email of uniqueEmails) {
           if (hasEmailEngine) {
@@ -5062,17 +5495,40 @@ async function appHandler(req, res) {
               tags: ['broadcast']
             });
             if (delivered) sentCount++;
+            else failedCount++;
           } else {
-            sentCount++;
+            simulatedCount++;
           }
         }
 
-        console.log(`✅ [BROADCAST CAMPAIGN] Dispatched to ${sentCount}/${uniqueEmails.length} subscribers.`);
-        return sendJson(res, 200, {
-          success: true,
+        if (typeof security.logAuditAsync === 'function') {
+          security.logAuditAsync({
+            adminUsername: 'admin',
+            ipAddress: security.getClientIp(req),
+            action: 'subscribers_broadcast_send',
+            targetType: 'subscriber_campaign',
+            details: {
+              sentCount,
+              simulatedCount,
+              failedCount,
+              total: uniqueEmails.length,
+              subject: cleanText(subject, 100)
+            }
+          }).catch(() => {});
+        }
+
+        console.log(`📢 [BROADCAST CAMPAIGN] Sent: ${sentCount}, Simulated: ${simulatedCount}, Failed: ${failedCount} (total ${uniqueEmails.length}).`);
+        return sendJson(res, hasEmailEngine ? 200 : 200, {
+          success: hasEmailEngine ? (failedCount < uniqueEmails.length || uniqueEmails.length === 0) : false,
           count: sentCount,
+          sentCount,
+          simulatedCount,
+          failedCount,
+          simulated: !hasEmailEngine,
           total: uniqueEmails.length,
-          message: `Successfully broadcasted to ${sentCount} subscriber${sentCount === 1 ? '' : 's'}.`
+          message: hasEmailEngine
+            ? `Broadcast finished: ${sentCount} delivered, ${failedCount} failed out of ${uniqueEmails.length} subscriber${uniqueEmails.length === 1 ? '' : 's'}.`
+            : `No email provider configured. ${simulatedCount} subscriber email(s) simulated (0 delivered).`
         });
       }
 
@@ -5180,7 +5636,11 @@ async function appHandler(req, res) {
         }
 
         let emailSentCount = 0;
+        let emailSimulatedCount = 0;
+        let emailFailedCount = 0;
         let whatsappSentCount = 0;
+        let whatsappSimulatedCount = 0;
+        let whatsappFailedCount = 0;
         const waDispatchQueue = [];
 
         // 1. Dispatch Emails if channel is 'all' or 'email'
@@ -5218,8 +5678,9 @@ async function appHandler(req, res) {
                 tags: ['marketing-drop']
               });
               if (delivered) emailSentCount++;
+              else emailFailedCount++;
             } else {
-              emailSentCount++;
+              emailSimulatedCount++;
             }
           }
         }
@@ -5236,7 +5697,7 @@ async function appHandler(req, res) {
 
           for (const contact of aggregated.phoneContacts) {
             const dispatchRes = await whatsapp.dispatchWhatsAppMessage(contact.phone, promoText);
-            if (dispatchRes.success) {
+            if (dispatchRes && dispatchRes.success && !dispatchRes.simulated) {
               whatsappSentCount++;
               waDispatchQueue.push({
                 phone: contact.phone,
@@ -5246,11 +5707,23 @@ async function appHandler(req, res) {
                 mode: dispatchRes.mode,
                 waLink: dispatchRes.waLink
               });
+            } else if (dispatchRes && dispatchRes.simulated) {
+              whatsappSimulatedCount++;
+              waDispatchQueue.push({
+                phone: contact.phone,
+                rawPhone: contact.rawPhone,
+                name: contact.name,
+                source: contact.source,
+                mode: dispatchRes.mode || 'simulated',
+                waLink: dispatchRes.waLink
+              });
+            } else {
+              whatsappFailedCount++;
             }
           }
         }
 
-        console.log(`📢 [OMNICHANNEL BROADCAST] Dispatched Channel: ${channel} (Emails: ${emailSentCount}/${aggregated.totalEmails}, WhatsApp: ${whatsappSentCount}/${aggregated.totalPhones})`);
+        console.log(`📢 [OMNICHANNEL BROADCAST] Channel: ${channel} (Emails: ${emailSentCount} sent / ${emailSimulatedCount} simulated / ${emailFailedCount} failed; WhatsApp: ${whatsappSentCount} sent / ${whatsappSimulatedCount} simulated / ${whatsappFailedCount} failed)`);
 
         if (typeof security.logAuditAsync === 'function') {
           security.logAuditAsync({
@@ -5261,7 +5734,11 @@ async function appHandler(req, res) {
             details: {
               channel,
               emailSentCount,
+              emailSimulatedCount,
+              emailFailedCount,
               whatsappSentCount,
+              whatsappSimulatedCount,
+              whatsappFailedCount,
               subject: cleanText(subject || headline, 100)
             }
           }).catch(() => {});
@@ -5271,11 +5748,17 @@ async function appHandler(req, res) {
           success: true,
           channel,
           emailSentCount,
+          emailSimulatedCount,
+          emailFailedCount,
           totalEmails: aggregated.totalEmails,
           whatsappSentCount,
+          whatsappSimulatedCount,
+          whatsappFailedCount,
+          simulatedCount: emailSimulatedCount + whatsappSimulatedCount,
+          failedCount: emailFailedCount + whatsappFailedCount,
           totalPhones: aggregated.totalPhones,
           waDispatchQueue: waDispatchQueue.slice(0, 50),
-          message: `Campaign broadcast completed! Dispatched ${emailSentCount} emails and reached ${whatsappSentCount} WhatsApp contacts.`
+          message: `Campaign processed: ${emailSentCount} email(s) sent (${emailSimulatedCount} simulated, ${emailFailedCount} failed), ${whatsappSentCount} WhatsApp sent (${whatsappSimulatedCount} simulated, ${whatsappFailedCount} failed).`
         });
       }
     }
@@ -5292,9 +5775,14 @@ async function appHandler(req, res) {
 
     // POST /api/auth/signup
     if (authRoute === 'signup' && req.method === 'POST') {
-      const signupLimit = await redis.checkRateLimit(`signup:${security.getClientIp(req)}`, 5, 3600);
+      const clientIp = security.getClientIp(req);
+      const signupLimit = await redis.checkRateLimit(`signup:${clientIp}`, 5, 3600);
       if (!signupLimit.allowed) return sendJson(res, 429, { success: false, message: 'Too many registration attempts. Please try again later.' }, { 'Retry-After': String(signupLimit.resetAfterSeconds) });
       const payload = await parseBody(req);
+      const turnstileCheck = await security.verifyTurnstileToken(payload.turnstileToken || req.headers['cf-turnstile-response'] || '', clientIp);
+      if (!turnstileCheck.success) {
+        return sendJson(res, 400, { success: false, message: turnstileCheck.message });
+      }
       const email = (payload.email || '').toLowerCase().trim();
       const password = String(payload.password || '');
       const name = payload.name || 'Storefront Member';
@@ -5329,7 +5817,7 @@ async function appHandler(req, res) {
         });
       }
 
-      let userId = `CUST-${Math.floor(1000 + Math.random() * 9000)}`;
+      let userId = `CUST-${crypto.randomUUID()}`;
       let supabaseProfile = null;
 
       // 1. Supabase Auth Registration
@@ -5411,6 +5899,10 @@ async function appHandler(req, res) {
       }
 
       const payload = await parseBody(req);
+      const turnstileCheck = await security.verifyTurnstileToken(payload.turnstileToken || req.headers['cf-turnstile-response'] || '', clientIp);
+      if (!turnstileCheck.success) {
+        return sendJson(res, 400, { success: false, message: turnstileCheck.message });
+      }
       const email = (payload.email || '').toLowerCase().trim();
       const password = payload.password || '';
 
@@ -5598,11 +6090,10 @@ async function appHandler(req, res) {
 
       otpCache.set(email, {
         codeHash,
-        code: otpCode, // Memory cache for immediate worker lookup
         expiresAt,
         attempts: 0
       });
-      await redis.cacheSet(`otp:${email}`, { code: otpCode, codeHash, expiresAt, attempts: 0 }, 600);
+      await redis.cacheSet(`otp:${email}`, { codeHash, expiresAt, attempts: 0 }, 600);
       security.recordOtpDisk(email, codeHash, expiresAt);
       security.recordOtpSent(email);
 
@@ -5626,7 +6117,7 @@ async function appHandler(req, res) {
       return sendJson(res, 200, {
         success: true,
         emailSent: dispatched,
-        ...(!dispatched || process.env.NODE_ENV !== 'production' ? { devCode: otpCode } : {}),
+        ...(process.env.NODE_ENV !== 'production' ? { devCode: otpCode } : {}),
         message: 'A 6-digit verification code has been dispatched to your email address.'
       });
     }
@@ -5645,32 +6136,32 @@ async function appHandler(req, res) {
       let verified = false;
       const now = Date.now();
 
-      // 1. In-memory check
+      // 1. In-memory check (hash-only constant-time compare)
       const cached = otpCache.get(email);
       if (cached && now <= cached.expiresAt) {
-        if (cached.code === token || security.compareOtpCode(token, cached.codeHash)) {
+        if (security.compareOtpCode(token, cached.codeHash)) {
           verified = true;
         }
       }
 
-      // 2. Redis check
+      // 2. Redis check (hash-only constant-time compare)
       if (!verified && redis) {
         try {
           const redisOtp = await redis.cacheGet(`otp:${email}`);
           if (redisOtp && now <= redisOtp.expiresAt) {
-            if ((redisOtp.code && String(redisOtp.code) === token) || security.compareOtpCode(token, redisOtp.codeHash)) {
+            if (security.compareOtpCode(token, redisOtp.codeHash)) {
               verified = true;
             }
           }
         } catch (_) {}
       }
 
-      // 3. PostgreSQL RDS check
+      // 3. PostgreSQL RDS check (hash-only constant-time compare)
       if (!verified && db && db.events && typeof db.events.getOtp === 'function') {
         try {
           const dbOtp = await db.events.getOtp(email);
           if (dbOtp && now <= dbOtp.expiresAt) {
-            if (security.compareOtpCode(token, dbOtp.code) || String(dbOtp.code) === token) {
+            if (security.compareOtpCode(token, dbOtp.codeHash || dbOtp.code)) {
               verified = true;
             }
           }
@@ -5691,7 +6182,7 @@ async function appHandler(req, res) {
       if (!verified && supabase.isConfigured && supabase.otp) {
         try {
           const cloudOtp = await supabase.otp.get(email);
-          if (cloudOtp && now <= cloudOtp.expiresAt && (String(cloudOtp.code) === token || security.compareOtpCode(token, cloudOtp.code))) {
+          if (cloudOtp && now <= cloudOtp.expiresAt && security.compareOtpCode(token, cloudOtp.codeHash || cloudOtp.code)) {
             verified = true;
           }
         } catch (e) {}
@@ -5900,6 +6391,10 @@ async function appHandler(req, res) {
     if ((authRoute === 'forgot-password' || authRoute === 'send-reset-otp') && req.method === 'POST') {
       const clientIp = security.getClientIp(req);
       const payload = await parseBody(req);
+      const turnstileCheck = await security.verifyTurnstileToken(payload.turnstileToken || req.headers['cf-turnstile-response'] || '', clientIp);
+      if (!turnstileCheck.success) {
+        return sendJson(res, 400, { success: false, message: turnstileCheck.message });
+      }
       const email = (payload.email || '').toLowerCase().trim();
 
       if (!isValidEmail(email)) {
@@ -5946,8 +6441,8 @@ async function appHandler(req, res) {
       const expiresAt = Date.now() + 15 * 60 * 1000; // 15 min TTL
       const resetKey = `reset:${email}`;
 
-      otpCache.set(resetKey, { codeHash, code: resetCode, expiresAt, attempts: 0 });
-      await redis.cacheSet(`otp:${resetKey}`, { code: resetCode, codeHash, expiresAt, attempts: 0 }, 900);
+      otpCache.set(resetKey, { codeHash, expiresAt, attempts: 0 });
+      await redis.cacheSet(`otp:${resetKey}`, { codeHash, expiresAt, attempts: 0 }, 900);
       security.recordOtpDisk(resetKey, codeHash, expiresAt);
 
       if (db && db.events && typeof db.events.setOtp === 'function') {
@@ -6013,32 +6508,32 @@ async function appHandler(req, res) {
       let verified = false;
       const now = Date.now();
 
-      // 1. In-memory check (strictly resetKey, never fall back to login OTP)
+      // 1. In-memory check (strictly resetKey, hash-only constant-time compare)
       const cached = otpCache.get(resetKey);
       if (cached && now <= cached.expiresAt) {
-        if (cached.code === token || security.compareOtpCode(token, cached.codeHash)) {
+        if (security.compareOtpCode(token, cached.codeHash)) {
           verified = true;
         }
       }
 
-      // 2. Redis check
+      // 2. Redis check (hash-only constant-time compare)
       if (!verified && redis) {
         try {
           const redisOtp = await redis.cacheGet(`otp:${resetKey}`);
           if (redisOtp && now <= redisOtp.expiresAt) {
-            if ((redisOtp.code && String(redisOtp.code) === token) || security.compareOtpCode(token, redisOtp.codeHash)) {
+            if (security.compareOtpCode(token, redisOtp.codeHash)) {
               verified = true;
             }
           }
         } catch (_) {}
       }
 
-      // 3. PostgreSQL RDS check
+      // 3. PostgreSQL RDS check (hash-only constant-time compare)
       if (!verified && db && db.events && typeof db.events.getOtp === 'function') {
         try {
           const dbOtp = await db.events.getOtp(resetKey);
           if (dbOtp && now <= dbOtp.expiresAt) {
-            if (security.compareOtpCode(token, dbOtp.code) || String(dbOtp.code) === token) {
+            if (security.compareOtpCode(token, dbOtp.codeHash || dbOtp.code)) {
               verified = true;
             }
           }
@@ -6144,7 +6639,12 @@ async function appHandler(req, res) {
       delete safeUser.passwordHash;
       delete safeUser.password_hash;
 
-      // Automatically log the customer in
+      // Revoke all existing sessions for this customer on password reset
+      if (targetUser.id && typeof security.revokeAllCustomerSessions === 'function') {
+        await security.revokeAllCustomerSessions(targetUser.id).catch(() => {});
+      }
+
+      // Automatically log the customer in with a fresh session
       const sess = await security.createCustomerSessionAsync(targetUser.id, targetUser.email || email, req);
       security.setSessionCookie(res, 'alleyrich_session', sess.token, 7 * 24 * 3600, false, req);
 
@@ -6216,6 +6716,12 @@ async function appHandler(req, res) {
         localCust.password_hash = newHash;
         delete localCust.password;
         writeJsonFile('customers.json', customers);
+      }
+
+      // Revoke all existing sessions for this customer on password change
+      const revokeUserId = rdsUser?.id || localCust?.id || session.userId;
+      if (revokeUserId && typeof security.revokeAllCustomerSessions === 'function') {
+        await security.revokeAllCustomerSessions(revokeUserId).catch(() => {});
       }
 
       return sendJson(res, 200, {
@@ -6608,7 +7114,7 @@ async function appHandler(req, res) {
   if (pathname.startsWith('/api/checkout/')) {
     const checkoutRoute = pathname.replace('/api/checkout/', '');
 
-    // POST /api/checkout/create-payment (Phase 4: Gateway Scaffolding - Disabled)
+    // POST /api/checkout/create-payment (Phase 4: Gateway Scaffolding - Authoritative DB Amount)
     if (checkoutRoute === 'create-payment' && req.method === 'POST') {
       if (!payments.isOnlinePaymentsEnabled()) {
         return sendJson(res, 200, {
@@ -6618,13 +7124,50 @@ async function appHandler(req, res) {
         });
       }
       const payload = await parseBody(req);
+      const orderId = cleanText(payload.orderId || '', 80);
+      if (!orderId) {
+        return sendJson(res, 400, { success: false, message: 'Order ID is required.' });
+      }
+      let order = null;
+      if (db && db.isConfigured && db.orders && typeof db.orders.getById === 'function') {
+        try {
+          order = await db.orders.getById(orderId);
+        } catch (dbErr) {
+          console.error('[CREATE-PAYMENT] DB lookup error:', dbErr.message);
+          return sendJson(res, 500, { success: false, message: 'Temporary database error.' });
+        }
+      }
+      if (!order && process.env.ALLOW_JSON_FALLBACK !== 'false') {
+        const localOrders = readJsonFile('orders.json', []);
+        order = localOrders.find(o => String(o.id) === orderId) || null;
+      }
+      if (!order) {
+        return sendJson(res, 404, { success: false, message: 'Order not found.' });
+      }
+      const isAdmin = await isAdminAuthorizedAsync(req, parsedUrl);
+      const identity = isAdmin ? null : await getAuthenticatedIdentity(req);
+      const hasValidToken = isCheckoutTokenValid(order, String(payload.checkoutToken || ''));
+      if (!isAdmin && !hasValidToken && !orderBelongsToIdentity(order, identity)) {
+        return sendJson(res, 401, { success: false, message: 'Unauthorized to initiate payment for this order.' });
+      }
+      const orderStatus = String(order.status || '').toLowerCase();
+      if (['paid', 'fulfilled', 'cancelled', 'refunded'].includes(orderStatus) || order.paymentStatus === 'Paid') {
+        return sendJson(res, 409, { success: false, message: `Order is already in '${orderStatus || order.paymentStatus}' state.` });
+      }
+      // Strictly ignore client-supplied amountPaise / currency
+      const authoritativeAmountPaise = Number.isSafeInteger(Number(order.total_paise)) && Number(order.total_paise) > 0
+        ? Number(order.total_paise)
+        : Math.round(Number(order.total || 0) * 100);
+      if (!Number.isSafeInteger(authoritativeAmountPaise) || authoritativeAmountPaise <= 0) {
+        return sendJson(res, 400, { success: false, message: 'Order total is invalid for online payment.' });
+      }
       const provider = payments.getProvider(payload.provider || 'razorpay');
       try {
         const orderResult = await provider.createOrder({
-          orderId: payload.orderId,
-          amountPaise: payload.amountPaise,
-          currency: payload.currency || 'INR',
-          customer: payload.customer || {}
+          orderId: order.id,
+          amountPaise: authoritativeAmountPaise,
+          currency: 'INR',
+          customer: order.customer || {}
         });
         return sendJson(res, 200, { success: true, ...orderResult });
       } catch (err) {
@@ -6675,16 +7218,20 @@ async function appHandler(req, res) {
         return sendJson(res, 400, { success: false, message: 'Order ID is required' });
       }
 
-      let orders = await getAllOrders();
-      let order = orders.find(o => String(o.id) === String(orderId));
-      if (!order) {
-        const freshOrders = readJsonFile('orders.json', []);
-        order = freshOrders.find(o => String(o.id) === String(orderId));
-        if (order) {
-          orders = freshOrders;
-          memoryOrders = freshOrders;
-          memoryOrdersLastFetch = Date.now();
+      let order = null;
+      let orders = [];
+      if (db && db.isConfigured && db.orders && typeof db.orders.getById === 'function') {
+        try {
+          order = await db.orders.getById(orderId);
+        } catch (dbErr) {
+          console.error('[VERIFY-PAYMENT] DB lookup error:', dbErr.message);
+          return sendJson(res, 500, { success: false, message: 'Temporary database error.' });
         }
+      }
+      if (!order && process.env.ALLOW_JSON_FALLBACK !== 'false') {
+        const freshOrders = readJsonFile('orders.json', []);
+        orders = freshOrders;
+        order = freshOrders.find(o => String(o.id) === String(orderId)) || null;
       }
       if (!order) return sendJson(res, 404, { success: false, message: 'Order not found' });
       if (!isCheckoutTokenValid(order, checkoutToken)) {
@@ -6708,14 +7255,17 @@ async function appHandler(req, res) {
         return sendJson(res, 200, { success: true, message: 'Payment already confirmed', order: customerOrderView(order) });
       }
 
+      const currentStatus = String(order.status || '').toLowerCase();
+      const currentLegacyStatus = String(order.orderStatus || '').toLowerCase();
+      if (['cancelled', 'refunded'].includes(currentStatus) || ['cancelled', 'refunded'].includes(currentLegacyStatus)) {
+        return sendJson(res, 409, { success: false, message: 'Order is in a terminal state and cannot be marked Paid.' });
+      }
+
       order.paymentStatus = 'Paid';
       order.status = 'paid';
       order.cashfreePaymentId = verification.paymentId;
       order.updatedAt = new Date().toISOString();
 
-      if (!writeJsonFile('orders.json', orders)) return sendJson(res, 500, { success: false, message: 'Unable to save payment confirmation.' });
-      memoryOrders = orders;
-      memoryOrdersLastFetch = Date.now();
       if (db && db.isConfigured && db.orders && typeof db.orders.create === 'function') {
         try {
           await db.orders.create(order);
@@ -6727,11 +7277,25 @@ async function appHandler(req, res) {
               providerPaymentId: verification.paymentId,
               amountPaise: order.total_paise || Math.round(Number(order.total || 0) * 100),
               status: 'paid'
-            }).catch(() => {});
+            });
           }
         } catch (dbErr) {
-          console.warn('AWS RDS checkout payment persist warning:', dbErr.message);
+          console.error('[VERIFY-PAYMENT] DB persist error:', dbErr.message);
+          return sendJson(res, 500, { success: false, message: 'Unable to save payment confirmation to database.' });
         }
+      }
+
+      if (process.env.ALLOW_JSON_FALLBACK !== 'false') {
+        if (!orders.length) orders = readJsonFile('orders.json', []);
+        const idx = orders.findIndex(o => String(o.id) === String(order.id));
+        if (idx >= 0) orders[idx] = order;
+        else orders.unshift(order);
+        if (!writeJsonFile('orders.json', orders) && !db?.isConfigured) return sendJson(res, 500, { success: false, message: 'Unable to save payment confirmation.' });
+        memoryOrders = orders;
+        memoryOrdersLastFetch = Date.now();
+      } else {
+        memoryOrders = null;
+        memoryOrdersLastFetch = 0;
       }
       await syncOrderToSupabase(order);
       sendOrderConfirmationEmail(order).catch(() => {});
@@ -6837,12 +7401,14 @@ async function appHandler(req, res) {
       } catch (_) {}
     }
 
-    if (!security.isAdminAuthorized(req)) {
+    if (!await isAdminAuthorizedAsync(req)) {
       const identity = await getAuthenticatedIdentity(req);
-      const matchesIdentity = identity && customer && (
-        String(customer.id) === identity.id ||
-        String(customer.email || '').toLowerCase() === identity.email
-      );
+      const custIdStr = customer ? String(customer.id || '') : '';
+      const custEmailStr = customer ? String(customer.email || '').toLowerCase() : '';
+      const matchesIdentity = Boolean(identity && customer && (
+        (identity.id && custIdStr && custIdStr === identity.id) ||
+        (identity.email && custEmailStr && custEmailStr === identity.email)
+      ));
       if (!matchesIdentity) return sendJson(res, 404, { success: false, message: 'Customer not found' });
     }
 
@@ -7366,10 +7932,35 @@ if (!process.env.VERCEL && require.main === module) {
     console.log('🚀 ALLEYRICH Multi-Core Cluster Active!');
     console.log('⚡ Master PID: ' + process.pid + ' - Spawning ' + numCPUs + ' Workers across CPU cores');
     console.log('==================================================\n');
+
+    let reconLeaderWorkerId = null;
+    const electReconLeader = () => {
+      const aliveIds = Object.keys(cluster.workers || {})
+        .map(Number)
+        .filter(id => Number.isFinite(id) && cluster.workers[id] && !cluster.workers[id].isDead())
+        .sort((a, b) => a - b);
+      if (aliveIds.length === 0) {
+        reconLeaderWorkerId = null;
+        return;
+      }
+      if (reconLeaderWorkerId && aliveIds.includes(reconLeaderWorkerId)) return;
+      reconLeaderWorkerId = aliveIds[0];
+      try {
+        cluster.workers[reconLeaderWorkerId].send({ type: 'recon-leader' });
+      } catch (_) {}
+    };
+
     for (let i = 0; i < numCPUs; i++) cluster.fork();
+    electReconLeader();
+
     cluster.on('exit', (w, code, signal) => {
       console.warn('Worker ' + w.process.pid + ' exited (' + (signal || code) + '). Spawning replacement...');
+      const wasLeader = w.id === reconLeaderWorkerId;
       cluster.fork();
+      if (wasLeader) {
+        reconLeaderWorkerId = null;
+        electReconLeader();
+      }
     });
   } else {
     server.listen(PORT, () => {
@@ -7381,8 +7972,11 @@ if (!process.env.VERCEL && require.main === module) {
       console.log('==================================================\n');
     });
 
-    // Leader-only scheduled reconciliation (every 15 min) to cancel stale >30m unpaid holds & release inventory
-    if (process.env.NODE_ENV !== 'test' && (!cluster.isWorker || cluster.worker.id === 1)) {
+    // Leader-only scheduled reconciliation (every 15 min) with automatic failover on leader crash
+    let reconTimerStarted = false;
+    const startReconLoop = () => {
+      if (reconTimerStarted || process.env.NODE_ENV === 'test') return;
+      reconTimerStarted = true;
       const reconTimer = setInterval(async () => {
         try {
           const r = await reconciliation.reconcileStuckOrders({
@@ -7402,6 +7996,16 @@ if (!process.env.VERCEL && require.main === module) {
         }
       }, 15 * 60 * 1000);
       if (reconTimer.unref) reconTimer.unref();
+    };
+
+    if (!cluster.isWorker) {
+      startReconLoop();
+    } else {
+      process.on('message', (msg) => {
+        if (msg && msg.type === 'recon-leader') {
+          startReconLoop();
+        }
+      });
     }
   }
 }

@@ -64,15 +64,58 @@ async function runTests() {
     // 1. Delhivery Pincode Serviceability API
     // -----------------------------------------------------------------
     console.log('[1] Testing Delhivery Live Pincode Serviceability API (/api/shipping/pincode-check):');
-    
-    const pinRes1 = await get('/api/shipping/pincode-check?pin=110001');
-    check('Pincode check returns HTTP 200', pinRes1.status === 200);
-    check('Pincode response has success: true', pinRes1.json && pinRes1.json.success === true);
-    check('Pincode 110001 is serviceable', pinRes1.json && pinRes1.json.serviceable === true);
-    check('COD flag is defined in response', pinRes1.json && typeof pinRes1.json.cod === 'boolean');
 
-    const pinRes2 = await get('/api/shipping/pincode-check?pin=209721');
-    check('Warehouse pincode 209721 is serviceable', pinRes2.json && pinRes2.json.serviceable === true);
+    const origFetch = global.fetch;
+    try {
+      // (a) Fail-closed 503 when upstream Delhivery API returns 401/error
+      global.fetch = async (url, opts) => {
+        if (String(url).includes('track.delhivery.com/c/api/pin-codes/json/')) {
+          return { ok: false, status: 401, json: async () => ({ detail: 'Invalid token' }) };
+        }
+        return origFetch(url, opts);
+      };
+      const pinResErr = await get('/api/shipping/pincode-check?pin=110001');
+      check('Delhivery upstream 401 fails closed with HTTP 503', pinResErr.status === 503);
+      check('Fail-closed response reports serviceable: false and mode: api_error',
+        pinResErr.json && pinResErr.json.serviceable === false && pinResErr.json.mode === 'api_error'
+      );
+
+      // (b) Live API 200 when Delhivery returns valid delivery_codes payload
+      global.fetch = async (url, opts) => {
+        const u = String(url);
+        if (u.includes('track.delhivery.com/c/api/pin-codes/json/')) {
+          const pin = (u.match(/filter_codes=(\d{6})/) || [])[1] || '110001';
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              delivery_codes: [{
+                postal_code: {
+                  pin: Number(pin),
+                  city: pin === '209721' ? 'Chhibramau' : 'New Delhi',
+                  state_code: pin === '209721' ? 'UP' : 'DL',
+                  pre_paid: 'Y',
+                  cod: 'Y',
+                  pickup: 'Y'
+                }
+              }]
+            })
+          };
+        }
+        return origFetch(url, opts);
+      };
+
+      const pinRes1 = await get('/api/shipping/pincode-check?pin=110001');
+      check('Pincode check returns HTTP 200', pinRes1.status === 200);
+      check('Pincode response has success: true and mode: live_api', pinRes1.json && pinRes1.json.success === true && pinRes1.json.mode === 'live_api');
+      check('Pincode 110001 is serviceable', pinRes1.json && pinRes1.json.serviceable === true);
+      check('COD flag is defined in response', pinRes1.json && typeof pinRes1.json.cod === 'boolean');
+
+      const pinRes2 = await get('/api/shipping/pincode-check?pin=209721');
+      check('Warehouse pincode 209721 is serviceable', pinRes2.json && pinRes2.json.serviceable === true);
+    } finally {
+      global.fetch = origFetch;
+    }
 
     const pinResInvalid = await get('/api/shipping/pincode-check?pin=123');
     check('Invalid pincode length returns serviceable: false', pinResInvalid.json && pinResInvalid.json.serviceable === false);
