@@ -90,16 +90,22 @@ html:has(.store-home), body.store-home,body.store-home #main {background-color:#
 #store-header #departments summary:hover,#departments a:hover {color:#e1c695}
 .slideshow__slide {background:center/cover url(/assets/videos/hero_desktop.jpg)}
 @media(max-width:699px){.slideshow__slide {background-image:url(/assets/videos/hero_mobile.jpg)}}
-#client-gallery,#client-voices {text-align:center;padding:32px 0;overflow:hidden}
-#client-gallery h2,#client-voices h2 {font:400 clamp(16px,2vw,25px) Georgia,serif;letter-spacing:.19em}
-#gallery-stage {position:relative;height:clamp(250px,32vw,460px);margin:32px auto;perspective:1100px;touch-action:pan-y}
-#gallery-stage img {height:100%;aspect-ratio:3/4;object-fit:cover;position:absolute;left:50%;top:0;transition:transform .65s ease,opacity .5s}
-.gallery-nav {display:flex;justify-content:center;gap:14px}
-.gallery-nav button {border:1px solid #18181866;border-radius:50%;width:46px;height:46px;background:transparent;color:black;font-size:20px}
-.gallery-nav button:hover {background:black;color:white}
-#client-voices {border-top:1px solid #0002}
-#client-voices p {max-width:560px;margin:16px auto;padding:0 20px;overflow-wrap:anywhere}
-@media(prefers-reduced-motion:reduce){#gallery-stage img{transition:none}}
+#client-voices {background:#0f0f0f;color:#ededed;text-align:center;overflow:hidden;font-family:"Space Mono",monospace;scroll-margin-top:96px}
+#client-voices .review-hero-header-wrap {padding:50px 24px 28px}
+#client-voices .review-hero-title {font:800 clamp(2.2rem,4.4vw,3.6rem)/1.15 "Space Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:white;margin:0 0 14px}
+#client-voices .review-hero-rating-summary {display:inline-flex;align-items:center;gap:12px;font:700 .96rem/1.6 "Space Mono",monospace;letter-spacing:.08em}
+#client-voices .review-hero-stars {color:gold;font-size:1.2rem;letter-spacing:3px}
+#client-voices .review-hero-stars:empty {display:none}
+#review-canvas-container {position:relative;width:100%;height:720px;touch-action:pan-y;user-select:none;overflow:hidden;background:#c4c4c4}
+#review-canvas-container canvas {display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+#review-canvas-container canvas:active {cursor:grabbing}
+@media(max-width:768px){
+  #review-canvas-container {height:560px}
+  #client-voices .review-hero-header-wrap {padding:38px 18px 20px}
+  #client-voices .review-hero-title {font-size:1.85rem}
+}
+#review-canvas-container.photo-list {display:flex;justify-content:safe center;overflow-x:auto;scroll-snap-type:x mandatory;align-items:center;gap:18px;padding:24px;touch-action:auto}
+.photo-list img {height:74%;max-width:80vw;object-fit:cover;scroll-snap-align:center}
 #store-header.past-top .store-bar {background:#101110!important}
 html:has(#sidebar-menu[open]) {overflow:hidden}
 #store-footer .site-footer__newsletter-input {

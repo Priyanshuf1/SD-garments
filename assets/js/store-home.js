@@ -81,54 +81,43 @@
     item.append(figure,info);
     return item;
   }
-  function gallery(products) {
-    const stage = document.querySelector('#gallery-stage');
-    const sources = [...new Set(products.flatMap(p=>Array.isArray(p.images)?p.images:[]).map(i=>typeof i==='string'?i:i?.src).filter(src=>src && !src.includes('photo-pending')))].slice(0,16);
-    if (sources.length < 2) { stage.parentElement.hidden = true; return; }
-    const [prev,pause,next] = document.querySelectorAll('.gallery-nav button');
-    let index=0, timer, visible=false, stopped=matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const cards = Array.from({length:7},()=>stage.appendChild(element('img','','')));
-    cards.forEach(img=>img.alt='');
-    function draw() {
-      cards.forEach((img,i)=>{
-        const d=i-3;
-        img.style.transform='translateX(-50%) translateX('+d*101+'%) translateZ('+(-Math.abs(d)*70)+'px) rotateY('+(-d*12)+'deg)';
-        img.style.opacity=1-Math.abs(d)*.3;
-        const url=sources[(index+d+sources.length*2)%sources.length];
-        if(img.src!==url) img.src=url;
-      });
+  async function loadReviews() {
+    const response = await fetch('/api/published-reviews');
+    if (!response.ok) return;
+    const {reviews} = await response.json();
+    const section = document.querySelector('#client-voices');
+    const stage = section.querySelector('#review-canvas-container');
+    if (reviews.length) {
+      const mean = reviews.reduce((sum,r)=>sum+r.rating,0)/reviews.length;
+      const stars = Math.round(mean);
+      section.querySelector('.review-hero-stars').textContent = '★'.repeat(stars)+'☆'.repeat(5-stars);
+      section.querySelector('.review-hero-score').textContent = mean.toFixed(1)+' / 5.0 Rating';
     }
-    function move(step){
-      index=(index+step+sources.length)%sources.length;
-      if(step>0) cards.push(cards.shift()); else cards.unshift(cards.pop());
-      const recycled=cards[step>0?6:0];
-      recycled.style.transition='none';
-      draw();
-      recycled.getBoundingClientRect();
-      recycled.style.transition='';
-      schedule();
-    }
-    function schedule(){
-      clearTimeout(timer);
-      pause.textContent=stopped?'▷':'Ⅱ';
-      pause.setAttribute('aria-label',stopped?'Play gallery':'Pause gallery');
-      if(visible&&!stopped&&!document.hidden) timer=setTimeout(()=>move(1),3800);
-    }
-    prev.onclick=()=>move(-1);
-    next.onclick=()=>move(1);
-    pause.onclick=()=>{stopped=!stopped;schedule()};
-    let start;
-    stage.onpointerdown=e=>{start=e.clientX;stage.setPointerCapture(e.pointerId)};
-    stage.ondragstart=()=>false;
-    stage.onpointerup=e=>{if(Math.abs(e.clientX-start)>36) move(e.clientX<start?1:-1)};
-    document.addEventListener('visibilitychange',schedule);
-    new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(visible)draw();schedule()}).observe(stage);
+    // Limit simultaneous textures on mobile. All approved photos remain on /reviews.
+    const photos = reviews.filter(r=>r.photo).map(r=>r.photo).slice(0,24);
+    if (!photos.length) return;
+    stage.parentElement.hidden = false;
+    const observer = new IntersectionObserver(async ([entry])=>{
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      try {
+        const {mountReel} = await import('/assets/js/review-fisheye.js?v=reviewPhotos3');
+        mountReel(photos);
+      } catch (error) {
+        console.warn('WebGL reel unavailable',error);
+        stage.replaceChildren();
+        stage.classList.add('photo-list');
+        for (const url of photos) {
+          const image = new Image();
+          image.src = url;
+          image.alt = 'Customer review photo';
+          stage.append(image);
+        }
+      }
+    }, {rootMargin:'400px'});
+    observer.observe(stage);
   }
-  fetch('/api/published-reviews').then(r=>r.json()).then(({reviews})=>{
-    for(const review of reviews.slice(0,3)){
-      document.querySelector('#client-voices div').append(element('p','',review.productTitle+' · '+review.rating+'/5 — '+review.comment));
-    }
-  }).catch(()=>{ /* The reviews page remains accessible when offline. */ });
+  loadReviews().catch(error => console.warn('Review feed unavailable',error));
   async function populate() {
     const response = await fetch('/api/products');
     if (!response.ok) throw Error('Catalog unavailable');
@@ -153,7 +142,6 @@
       new ResizeObserver(update).observe(track);
       update();
     }
-    gallery(products);
     window.WishlistEngine?.renderButtons();
     window.WishlistEngine?.decorateCards();
     window.dispatchEvent(new Event('resize'));

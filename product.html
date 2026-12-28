@@ -874,6 +874,7 @@
           <a href="/pages/shipping-policy.html"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:6px" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 18H2V5h13v13H9m6-10h4l3 5v5h-1m-4 0h-2"/><circle cx="7" cy="18" r="2"/><circle cx="19" cy="18" r="2"/></svg>Shipping policy</a>
           <a href="/pages/refund-policy.html"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:6px" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 3 3 9l6 6M3 9h12a6 6 0 0 1 0 12H9"/></svg>Returns &amp; exchanges</a>
         </nav>
+        <a href="/reviews#review-form" id="write-review" style="display:inline-block;padding:14px 0;text-decoration:underline;text-underline-offset:4px">Write a review</a>
         <!-- Accordions -->
         <div class="accordion-item open">
           <div class="accordion-header" onclick="this.parentElement.classList.toggle('open')">
@@ -1244,6 +1245,7 @@
       });
       document.getElementById('breadcrumb-title').textContent = currentProduct.title;
       document.getElementById('product-title').textContent = currentProduct.title;
+      document.getElementById('write-review').href = '/reviews?productId='+encodeURIComponent(currentProduct.id)+'#review-form';
       fetch('/api/published-reviews?productId=' + encodeURIComponent(currentProduct.id))
         .then(response => response.json()).then(({reviews}) => {
           if (!reviews?.length) return;

@@ -57,6 +57,36 @@ try {
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = __dirname;
 const DATA_DIR = path.join(PUBLIC_DIR, 'data');
+const reviewPhotos = require('./lib/review-photos');
+
+async function createReview(req, res, customer = null) {
+  const payload = await parseBody(req);
+  const product = (await getAllProducts()).find(p => String(p.id) === String(payload.productId));
+  const rating = Number(payload.rating);
+  const comment = cleanText(payload.comment, 2000);
+  if (!product || !Number.isInteger(rating) || rating < 1 || rating > 5 || !comment)
+    return sendJson(res,400,{success:false,message:'Choose a product, rating and review text.'});
+  const photo = payload.photo && reviewPhotos.decode(payload.photo);
+  if (payload.photo && !photo)
+    return sendJson(res,400,{success:false,message:'Please choose another photo.'});
+  const review = {
+    id:'REV-'+crypto.randomUUID(), productId:product.id, productTitle:product.title,
+    customerName:cleanText(payload.customerName,80) || 'Customer',
+    title:cleanText(payload.title,100), rating, comment, verified:false,
+    status: !customer && payload.status === 'Approved' ? 'Approved' : 'Pending',
+    date:new Date().toISOString()
+  };
+  if (customer) review.customerId = customer.id;
+  const reviews = readJsonFile('reviews.json', fs.existsSync(path.join(DATA_DIR,'reviews.json')) ? null : []);
+  if (!Array.isArray(reviews)) return sendJson(res,503,{success:false,message:'Reviews temporarily unavailable.'});
+  if (photo) review.photoKey = reviewPhotos.save(photo);
+  reviews.unshift(review);
+  if (!writeJsonFile('reviews.json',reviews)) {
+    reviewPhotos.remove(review.photoKey);
+    return sendJson(res,503,{success:false,message:'Could not save the review.'});
+  }
+  return sendJson(res,201,customer ? {success:true,status:review.status} : {success:true,review});
+}
 const otpCache = new Map();
 const cashfreeWebhookEvents = new Map();
 let orderMutationQueue = Promise.resolve();
@@ -4262,7 +4292,7 @@ async function appHandler(req, res) {
     res.writeHead(302, {Location:'/assets/photo-pending.svg','Cache-Control':'no-store'});
     return res.end();
   }
-  if (/^\/(images\/projects\.json|tick\.mp3|assets\/js\/review-fisheye\.js)$/i.test(normalizedPath)) {
+  if (/^\/images\/projects\.json$/i.test(normalizedPath)) {
     res.writeHead(404);
     return res.end();
   }
@@ -4427,15 +4457,25 @@ async function appHandler(req, res) {
 
   // Storefront & Public REST APIs for Products & Orders
   // -------------------------------------------------------------
+  if (pathname === '/api/reviews' && req.method === 'POST') {
+    const identity = await getAuthenticatedIdentity(req);
+    if (!identity) return sendJson(res,401,{message:'Please sign in before posting a review.'});
+    const limit = await redis.checkRateLimit('review:'+identity.id, 6, 3600);
+    if (!limit.allowed) return sendJson(res,429,{message:'Please wait before posting another review.'});
+    return await createReview(req,res,identity);
+  }
+  if (pathname.startsWith('/api/published-reviews/') && req.method === 'GET') {
+    const key = pathname.slice('/api/published-reviews/'.length);
+    return reviewPhotos.serve(res,readJsonFile('reviews.json',[]).find(r => r.photoKey === key && reviewPhotos.published(r)));
+  }
   if (pathname === '/api/published-reviews' && req.method === 'GET') {
     const id = parsedUrl.searchParams.get('productId');
-    // Existing sample records remain available to admin for reconciliation only.
     const reviews = readJsonFile('reviews.json', []).filter(r =>
-      !/^REV-200[1-5]$/.test(r.id) && r.status === 'Approved' &&
-      (!id || String(r.productId) === id) && Number.isInteger(r.rating) &&
-      r.rating >= 1 && r.rating <= 5 && String(r.comment || '').trim()
-    ).map(({rating,comment,productTitle}) => ({rating,comment,productTitle}));
-    return sendJson(res, 200, { reviews });
+      reviewPhotos.published(r) && (!id || String(r.productId) === id)
+    ).map(({id,rating,comment,productTitle,photoKey}) => ({
+      id,rating,comment,productTitle,photo:photoKey ? '/api/published-reviews/'+photoKey : null
+    }));
+    return sendJson(res,200,{reviews},{'Cache-Control':'no-store'});
   }
   if (pathname === '/api/products' || pathname.startsWith('/api/products/')) {
     const prodId = pathname.replace('/api/products', '').replace(/^\//, '');
@@ -5224,48 +5264,51 @@ async function appHandler(req, res) {
         return sendJson(res, 200, { success: true, count: filtered.length, reviews: filtered });
       }
 
-      if (req.method === 'POST' && apiRoute === 'reviews') {
-        const payload = await parseBody(req);
-        const product = (await getAllProducts()).find(p => String(p.id) === String(payload.productId));
-        const rating = Number(payload.rating);
-        if (!product || !Number.isInteger(rating) || rating < 1 || rating > 5 || !String(payload.comment || '').trim())
-          return sendJson(res,400,{success:false,message:'Choose a product, rating and review text.'});
-        const newReview = {
-          id: 'REV-' + crypto.randomUUID(),
-          productId: product.id,
-          productTitle: product.title,
-          customerName: cleanText(payload.customerName || '', 80),
-          rating,
-          title: cleanText(payload.title || '', 100),
-          comment: cleanText(payload.comment, 2000),
-          verified: false,
-          status: payload.status || 'Pending',
-          date: new Date().toISOString()
-        };
-        reviews.unshift(newReview);
-        writeJsonFile('reviews.json', reviews);
-        return sendJson(res, 201, { success: true, review: newReview });
+      if (req.method === 'POST' && apiRoute === 'reviews') return await createReview(req,res);
+      if (req.method === 'GET' && apiRoute.startsWith('reviews/photo/')) {
+        const key = apiRoute.slice('reviews/photo/'.length);
+        return reviewPhotos.serve(res,reviews.find(r=>r.photoKey === key));
       }
-
-      if (req.method === 'PUT') {
+      if (req.method === 'PUT' || req.method === 'DELETE') {
         const id = apiRoute.replace('reviews/', '');
-        const payload = await parseBody(req);
-        const review = reviews.find(r => String(r.id) === String(id));
-        if (!review) return sendJson(res, 404, { success: false, message: 'Review not found' });
-
-        if (payload.status) review.status = payload.status;
-        if (payload.rating !== undefined) review.rating = Number(payload.rating);
-        if (payload.comment) review.comment = payload.comment;
-
-        writeJsonFile('reviews.json', reviews);
-        return sendJson(res, 200, { success: true, review });
-      }
-
-      if (req.method === 'DELETE') {
-        const id = apiRoute.replace('reviews/', '');
-        const filtered = reviews.filter(r => String(r.id) !== String(id));
-        writeJsonFile('reviews.json', filtered);
-        return sendJson(res, 200, { success: true, message: 'Review deleted' });
+        const payload = req.method === 'PUT' ? await parseBody(req) : {};
+        reviews = readJsonFile('reviews.json', []);
+        const review = reviews.find(r => String(r.id) === id);
+        if (!review) return sendJson(res,404,{success:false,message:'Review not found'});
+        const oldKey = review.photoKey;
+        const previousStatus = review.status;
+        if (req.method === 'DELETE') {
+          reviews = reviews.filter(r=>r!==review);
+        } else {
+          if (payload.status !== undefined) {
+            if (!['Pending','Approved'].includes(payload.status)) return sendJson(res,400,{success:false,message:'Invalid review status'});
+            review.status = payload.status;
+          }
+          if (payload.rating !== undefined) {
+            const rating = Number(payload.rating);
+            if (![1,2,3,4,5].includes(rating)) return sendJson(res,400,{success:false,message:'Invalid rating'});
+            review.rating = rating;
+          }
+          if (payload.comment) review.comment = cleanText(payload.comment,2000);
+          if (payload.photo === null) delete review.photoKey;
+          else if (payload.photo !== undefined) {
+            const bytes = reviewPhotos.decode(payload.photo);
+            if (!bytes) return sendJson(res,400,{success:false,message:'Please choose another photo.'});
+            review.photoKey = reviewPhotos.save(bytes);
+          }
+          // A new photo on an older review belongs at the front of the homepage reel.
+          if (review.photoKey && review.status === 'Approved' &&
+              (oldKey !== review.photoKey || previousStatus !== review.status)) {
+            reviews.splice(reviews.indexOf(review), 1);
+            reviews.unshift(review);
+          }
+        }
+        if (!writeJsonFile('reviews.json', reviews)) {
+          if (oldKey !== review.photoKey) reviewPhotos.remove(review.photoKey);
+          return sendJson(res,503,{success:false,message:'Could not save the review.'});
+        }
+        if (req.method === 'DELETE' || oldKey !== review.photoKey) reviewPhotos.remove(oldKey);
+        return sendJson(res,200,req.method === 'DELETE' ? {success:true,message:'Review deleted'} : {success:true,review});
       }
     }
 
@@ -7909,7 +7952,7 @@ async function appHandler(req, res) {
   }
   // Limit filesystem access to storefront assets and supported legacy routes.
   const publicFile = pathname.startsWith('/assets/') || pathname.startsWith('/images/') ||
-    ['/background.png', '/collections.html', '/product.html', '/track.html',
+    ['/tick.mp3', '/background.png', '/collections.html', '/product.html', '/track.html',
      '/data/collections.json', '/data/customers.json', '/data/subscribers.json',
      '/data/settings.json', '/data/reviews.json', '/data/discounts.json'].includes(pathname);
   if (publicFile && fs.existsSync(localPath) && fs.statSync(localPath).isFile()) {

@@ -2061,7 +2061,7 @@
           <div class="panel-header">
             <div class="panel-title">
               Customer Reviews & Verified Ratings
-              <span class="panel-title-badge" id="rev-total-count">5 Reviews</span>
+              <span class="panel-title-badge" id="rev-total-count">Reviews</span>
             </div>
             <div class="panel-actions">
               <select id="rev-filter-status" style="width:140px;" onchange="Admin.filterReviews(this.value)">
@@ -2069,7 +2069,7 @@
                 <option value="Approved">Approved</option>
                 <option value="Pending">Pending</option>
               </select>
-              <button class="btn btn-primary btn-sm" id="btn-add-review" onclick="openModal('review-modal')">
+              <button class="btn btn-primary btn-sm" id="btn-add-review" onclick="Admin.openReview()">
                 + Add Review
               </button>
             </div>
@@ -2909,6 +2909,7 @@
 <!-- ============================================================== -->
 <!-- REVIEW MODAL -->
 <!-- ============================================================== -->
+<script src="/assets/js/review-photo.js?v=1"></script>
 <div class="modal-backdrop" id="review-modal">
   <div class="modal">
     <div class="modal-header">
@@ -2920,7 +2921,12 @@
     <div class="modal-body">
       <div class="form-group">
         <label class="form-label">Product Name</label>
-        <input type="text" id="rev-product-title" placeholder="Zaraki Corduroy Full Sleeves">
+        <select id="rev-product-id" aria-label="Product"></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="rev-photo">Review photo (optional)</label>
+        <input id="rev-photo" type="file" accept="image/jpeg,image/png,image/webp">
+        <small>Only upload a photo you have permission to publish.</small>
       </div>
       <div class="form-row">
         <div class="form-group">
@@ -2949,7 +2955,7 @@
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary btn-sm" onclick="closeModal('review-modal')">Cancel</button>
-      <button class="btn btn-primary btn-sm" onclick="Admin.saveReview()">Submit Review</button>
+      <button class="btn btn-primary btn-sm" onclick="Admin.saveReview(this)">Submit Review</button>
     </div>
   </div>
 </div>
@@ -5786,6 +5792,11 @@ const Admin = {
         <td>
           <div style="font-weight:700;">${this.esc(r.title)}</div>
           <div style="font-size:13px;color:var(--text-sub);">${this.esc(r.comment)}</div>
+          ${/^REV-200[1-5]$/.test(r.id) ? '<small>Archived sample · never published</small>' : `
+            ${r.photoKey ? '<button class="btn btn-sm" data-key="'+this.esc(r.photoKey)+'" onclick="Admin.viewReviewPhoto(this)">View photo</button>' : ''}
+            <label class="btn btn-sm">${r.photoKey ? 'Replace photo':'Add photo'}<input hidden type="file" accept="image/jpeg,image/png,image/webp" data-id="${this.esc(r.id)}" onchange="Admin.setReviewPhoto(this)"></label>
+            ${r.photoKey ? '<button class="btn btn-sm" data-id="'+this.esc(r.id)+'" onclick="Admin.setReviewPhoto(this,true)">Remove photo</button>' : ''}
+          `}
         </td>
         <td>
           <span class="badge ${r.status === 'Approved' ? 'badge-success' : 'badge-warning'}">${this.esc(r.status)}</span>
@@ -5809,45 +5820,81 @@ const Admin = {
         body: JSON.stringify({ status: newStatus })
       });
       const data = await res.json();
-      if (data.success) {
-        const rev = this.reviews.find(r => String(r.id) === String(id));
-        if (rev) rev.status = newStatus;
-        this.renderReviews();
-        this.showToast(`✅ Review status changed to ${newStatus}`);
+      if (!data.success) {
+        this.showToast(data.message || 'Could not change review status.');
+        return;
       }
+      const rev = this.reviews.find(r => String(r.id) === String(id));
+      if (rev) rev.status = newStatus;
+      this.filterReviews(document.getElementById('rev-filter-status').value);
+      this.showToast('Review status changed to ' + newStatus);
     } catch (err) {
       this.showToast('❌ Error updating review.');
     }
   },
 
-  async saveReview() {
-    const productTitle = document.getElementById('rev-product-title').value.trim();
-    const customerName = document.getElementById('rev-cust-name').value.trim();
-    const rating = Number(document.getElementById('rev-rating').value) || 5;
-    const title = document.getElementById('rev-title').value.trim();
-    const comment = document.getElementById('rev-comment').value.trim();
+  openReview() {
+    const select = document.getElementById('rev-product-id');
+    select.replaceChildren(new Option('Select a product',''), ...this.products.map(p=>new Option(p.title,p.id)));
+    for (const field of ['photo','title','comment','cust-name']) document.getElementById('rev-'+field).value = '';
+    document.getElementById('rev-rating').value = '5';
+    openModal('review-modal');
+  },
 
-    if (!customerName || !title) {
-      this.showToast('⚠️ Please enter reviewer name and headline.');
+  async viewReviewPhoto(button) {
+    try {
+      const response = await fetch('/api/admin/reviews/photo/'+encodeURIComponent(button.dataset.key));
+      if (!response.ok) throw Error('Photo unavailable.');
+      const image = new Image();
+      image.style.cssText = 'display:block;max-width:220px;max-height:300px;object-fit:contain';
+      image.alt = 'Review photo';
+      image.onload = image.onerror = () => URL.revokeObjectURL(image.src);
+      image.src = URL.createObjectURL(await response.blob());
+      button.replaceWith(image);
+    } catch (err) { this.showToast(err.message); }
+  },
+
+  async setReviewPhoto(input,remove=false) {
+    if (remove ? !confirm('Remove this photo from the review?') : !input.files.length) return;
+    input.disabled = true;
+    try {
+      const photo = remove ? null : await readReviewPhoto(input.files[0]);
+      const id = input.dataset.id;
+      const result = await fetch('/api/admin/reviews/'+encodeURIComponent(id),{
+        method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({photo})
+      });
+      const data = await result.json();
+      if (!data.success) throw Error(data.message || 'Photo update failed.');
+      this.reviews = this.reviews.map(r=>String(r.id)===id ? data.review : r);
+      this.filterReviews(document.getElementById('rev-filter-status').value);
+      this.showToast('Review photo updated.');
+    } catch (err) { this.showToast(err.message); }
+    finally { input.disabled = false; if (!remove) input.value = ''; }
+  },
+
+  async saveReview(button) {
+    const field = key=>document.getElementById('rev-'+key).value.trim();
+    const payload = {productId:field('product-id'),customerName:field('cust-name'),rating:Number(field('rating')),
+      title:field('title'),comment:field('comment'),status:'Approved'};
+    if (!payload.productId || !payload.comment || !payload.customerName) {
+      this.showToast('Select a product and enter the customer name and comment.');
       return;
     }
-
+    button.disabled = true;
     try {
+      payload.photo = await readReviewPhoto(document.getElementById('rev-photo').files[0]);
       const res = await fetch('/api/admin/reviews', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ productTitle, customerName, rating, title, comment, status: 'Approved' })
+        method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
       });
       const data = await res.json();
-      if (data.success) {
-        this.reviews.unshift(data.review);
-        this.filterReviews('all');
-        this.showToast('✅ Customer review added!');
-        closeModal('review-modal');
-      }
-    } catch (err) {
-      this.showToast('❌ Error adding review.');
-    }
+      if (!data.success) throw Error(data.message || 'Review could not be saved.');
+      this.reviews.unshift(data.review);
+      document.getElementById('rev-filter-status').value = 'all';
+      this.filterReviews('all');
+      this.showToast('Review published.');
+      closeModal('review-modal');
+    } catch (err) { this.showToast(err.message); }
+    finally { button.disabled = false; }
   },
 
   async deleteReview(id) {
@@ -5857,7 +5904,7 @@ const Admin = {
       const data = await res.json();
       if (data.success) {
         this.reviews = this.reviews.filter(r => String(r.id) !== String(id));
-        this.renderReviews();
+        this.filterReviews(document.getElementById('rev-filter-status').value);
         this.showToast('🗑️ Review deleted.');
       }
     } catch (err) {

@@ -106,7 +106,7 @@
   </style>
 
 
-<link href="/assets/css/storefront.css" rel="stylesheet" type="text/css" media="all" />
+<link href="/assets/css/storefront.css?v=reviewPhotos3" rel="stylesheet" type="text/css" media="all" />
 <link rel="stylesheet" href="/assets/css/custom.css?v=stock5">
 <style>
   /* 1:1 Streetwear Product Card Styles & Dual Image Hover */
@@ -669,12 +669,18 @@
     <canvas id="allyrich-spline-canvas" aria-hidden="true"></canvas>
   </div>
   <script type="module" src="/assets/js/allyrich-3d-hero.js?v=rights2"></script>
-</section><section id="client-gallery" aria-label="Collection gallery">
-<h2>THE COLLECTION</h2>
-<div id="gallery-stage"></div>
-<div class="gallery-nav"><button aria-label="Previous photo">←</button><button aria-label="Pause gallery">Ⅱ</button><button aria-label="Next photo">→</button></div>
+</section><section id="client-voices" aria-label="Customer reviews">
+  <div class="review-hero-header-wrap">
+    <h2 class="review-hero-title"><a href="/reviews">Let Clients Speak For Us</a></h2>
+    <a class="review-hero-rating-summary" href="/reviews">
+      <span class="review-hero-stars" aria-hidden="true"></span>
+      <span class="review-hero-score">Write a review</span>
+    </a>
+  </div>
+  <div id="client-gallery" hidden>
+    <div id="review-canvas-container" role="region" aria-label="Review photos. Swipe or use the arrow keys." tabindex="0"></div>
+  </div>
 </section>
-<section id="client-voices"><h2><a href="/reviews">CUSTOMER REVIEWS ↗</a></h2><div aria-live="polite"></div></section>
 
 <!-- BEGIN sections: footer-group -->
 <footer id="store-footer" class="store-section site-footer-wrapper">
@@ -976,7 +982,7 @@
   });
 })();
 </script>
-<script src="/assets/js/store-home.js"></script>
+<script src="/assets/js/store-home.js?v=reviewPhotos3"></script>
 <script>new ResizeObserver(([entry])=>document.documentElement.style.setProperty('--header-height', Math.round(entry.target.offsetHeight)+'px')).observe(document.querySelector('.store-bar'))</script>
   <script>
 (function(){

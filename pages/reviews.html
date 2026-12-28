@@ -38,6 +38,16 @@
     .page-content-wrapper li {
       margin-bottom: 0.5rem;
     }
+    body:has(#review-form) { background:#101010; }
+    #review-form {display:grid;gap:16px;border-bottom:1px solid #ffffff30;padding-bottom:28px;scroll-margin-top:100px}
+    #review-form label {display:grid;gap:5px;font-size:14px}
+    #review-form :is(select,textarea,input) {background:#191919;color:#fff;padding:12px;border:1px solid #ffffff30;width:100%;font:inherit;font-size:16px}
+    #review-form button {background:#eeeae1;color:#111;padding:16px;letter-spacing:.14em;font-size:12px;text-transform:uppercase}
+    #review-form a {text-decoration:underline}
+    #review-form :is(h2,p) {margin:0}
+    #published-reviews {margin-top:24px;overflow-wrap:anywhere}
+    #published-reviews img {max-height:430px;max-width:100%;object-fit:contain}
+    #published-reviews article {scroll-margin-top:100px;border-bottom:1px solid #ffffff30;padding-bottom:20px}
   </style>
 </head>
 <body>
@@ -115,24 +125,23 @@
     </div>
   </div>
 
-  <main class="page-content-wrapper"><h1>Customer reviews</h1>
+  <main class="page-content-wrapper">
+    <form id="review-form">
+      <h2>Write a review</h2>
+      <label>Product<select name="productId" required><option value="">Select your product</option></select></label>
+      <label>Rating<select name="rating" required><option value="">Select a rating</option>
+        <option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option>
+        <option value="2">2 stars</option><option value="1">1 star</option></select></label>
+      <label>Your review<textarea name="comment" required maxlength="2000" rows="3"></textarea></label>
+      <label>Photo (optional)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+      <small>Only share photos you have permission to publish. Approved photos may appear on the homepage.</small>
+      <button type="submit">Submit review</button>
+      <p role="status"></p>
+      <a href="/login" hidden>Sign in to review</a>
+    </form>
     <div id="published-reviews"></div>
-    <script>
-      const list = document.getElementById('published-reviews');
-      fetch('/api/published-reviews').then(r => r.json()).then(({reviews}) => {
-        if (!reviews.length) list.textContent = 'There are no published reviews yet.';
-        for (const review of reviews) {
-          const entry = document.createElement('article');
-          entry.className = 'review-card';
-          const title = document.createElement('h3');
-          title.textContent = review.productTitle + ' · ' + review.rating + ' / 5';
-          const body = document.createElement('p');
-          body.textContent = review.comment;
-          entry.append(title, body);
-          list.append(entry);
-        }
-      }).catch(() => { list.textContent = 'Reviews are temporarily unavailable.'; });
-    </script>
+    <script src="/assets/js/review-photo.js?v=1"></script>
+    <script src="/assets/js/customer-reviews.js?v=1" defer></script>
   </main>
 
   <footer id="shopify-section-sections--footer" class="shopify-section shopify-section-group-footer-group site-footer-wrapper">
