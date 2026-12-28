@@ -3947,7 +3947,9 @@ class yc {
     this.snapTimeout = null;
     this.lastIntPos = 0;
     this.lastDetent = 0;
-    this.autoScrollSpeed = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 0.32;
+    this.autoScrollSpeed = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 0.48;
+    this.isMuted = false;
+    this.setupSoundButton();
     this.isHovered = false;
     this.lastInteractionTime = 0;
     this.lastFrameTime = performance.now();
@@ -3983,6 +3985,35 @@ class yc {
       this.isInViewport = true;
       this.rafId = requestAnimationFrame(this.animate);
     }
+  }
+
+  setupSoundButton() {
+    if (!this.container || this.container.querySelector('.reel-sound-btn')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'reel-sound-btn';
+    const sync = () => {
+      const running = this.audio?.ctx?.state === 'running';
+      if (this.isMuted) { btn.textContent = '🔇 Sound Off'; btn.classList.remove('is-on'); btn.setAttribute('aria-pressed', 'false'); }
+      else if (running) { btn.textContent = '🔊 Sound On'; btn.classList.add('is-on'); btn.setAttribute('aria-pressed', 'true'); }
+      else { btn.textContent = '🔊 Tap for Sound'; btn.classList.remove('is-on'); btn.setAttribute('aria-pressed', 'false'); }
+    };
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!this.audio?.ctx || this.audio.ctx.state !== 'running') {
+        this.isMuted = false;
+        this.audio.init();
+        setTimeout(() => { this.audio.playTick(0.95); sync(); }, 80);
+      } else {
+        this.isMuted = !this.isMuted;
+        if (!this.isMuted) this.audio.playTick(0.95);
+        sync();
+      }
+    });
+    window.addEventListener('pointerdown', () => setTimeout(sync, 120), { passive: true });
+    window.addEventListener('keydown', () => setTimeout(sync, 120), { passive: true });
+    sync();
+    this.container.appendChild(btn);
   }
 
   setupObserver() {
@@ -4039,6 +4070,12 @@ class yc {
         tex.generateMipmaps = true;
         this.updateCardCover(idx);
         this._hasRenderedCube = false;
+        try {
+          this.cubeCamera.position.copy(this.camera.position);
+          this.cubeCamera.update(this.renderer, this.scene);
+          this.renderer.render(this.postScene, this.postCamera);
+          this._hasRenderedCube = true;
+        } catch (_) {}
       });
       this.textures.push(tex);
     });
@@ -4053,10 +4090,10 @@ class yc {
   getCardDimensions() {
     const { visibleH } = this.getVisibleSize();
     const t = 1 + 0.35 * this.fisheyeAmount;
-    let cardH = visibleH * 0.74 * t;
-    if (this.width <= 760) cardH = visibleH * 0.80 * t;
+    let cardH = visibleH * 0.88 * t;
+    if (this.width <= 760) cardH = visibleH * 0.92 * t;
     const cardW = cardH * Tc;
-    const spacing = cardW * 1.14;
+    const spacing = cardW * 1.10;
     return { cardW, cardH, spacing };
   }
 
@@ -4558,9 +4595,11 @@ class yc {
 
     const cardsMoved = Math.abs(this.pos - prevPos) > 0.0001 || this.isDragging || !this._hasRenderedCube;
     const currentCard = Math.round(this.pos);
-    if (this.isDragging && currentCard !== this.lastIntPos) {
+    if (currentCard !== this.lastIntPos) {
       this.lastIntPos = currentCard;
-      this.audio.playTick(0.88);
+      if (!this.isMuted && this.isInViewport && !document.hidden) {
+        this.audio.playTick(this.isDragging ? 0.88 : 0.72);
+      }
     }
 
     const currentDetent = Math.floor(this.pos * 3.5);
