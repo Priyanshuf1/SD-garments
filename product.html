@@ -14,7 +14,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="shortcut icon" href="/assets/ar-logo.png">
   <link rel="stylesheet" href="/assets/css/storefront.css">
-  <link rel="stylesheet" href="/assets/css/custom.css?v=stock5">
+  <link rel="stylesheet" href="/assets/css/custom.css?v=bag29">
   <style>
     body {
       background-color: #c4c4c4 !important;
@@ -462,6 +462,7 @@
       -webkit-tap-highlight-color: transparent;
       transition: background 0.2s;
     }
+    .pdp-sticky-add-btn:disabled {opacity:.55;cursor:not-allowed}
     .pdp-sticky-add-btn:active {
       background: #222222;
     }
@@ -1136,10 +1137,10 @@
   <div id="mobile-nav-backdrop" onclick="closeMobileNav()" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:99998; backdrop-filter:blur(2px);"></div>
 
 
-  <script src="/assets/js/app.js?v=coord1"></script>
+  <script src="/assets/js/app.js?v=bag29"></script>
   <script src="/assets/js/wishlist.js?v=brand1"></script>
-  <script src="/assets/js/auth.js?v=brand1"></script>
-  <script src="/assets/js/quick-buy.js?v=coord1"></script>
+  <script src="/assets/js/auth.js?v=bag29"></script>
+  <script src="/assets/js/quick-buy.js?v=bag29"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       const params = new URLSearchParams(window.location.search);
@@ -1415,10 +1416,11 @@
         if (addCartBtnEl) { addCartBtnEl.disabled = true; addCartBtnEl.textContent = 'SOLD OUT'; addCartBtnEl.style.opacity = '0.5'; addCartBtnEl.style.cursor = 'not-allowed'; }
         if (buyNowBtnEl) { buyNowBtnEl.disabled = true; buyNowBtnEl.style.opacity = '0.5'; buyNowBtnEl.style.cursor = 'not-allowed'; }
       }
-      addCartBtnEl.onclick = () => {
+      const addSelection = () => {
         if (!anyInStock || !isVariantInStock(selectedVariantObj)) return;
-        AlleyRichApp.addToCart(currentProduct, { ...selectedVariantObj, title: selectedSize, price: selectedVariantPrice }, qty);
+        return AlleyRichApp.addToCart(currentProduct, { ...selectedVariantObj, title: selectedSize, price: selectedVariantPrice }, qty);
       };
+      addCartBtnEl.onclick = addSelection;
 
       // PDP Wishlist Button
       const pdpWishlistBtn = document.getElementById('pdp-wishlist-btn');
@@ -1444,8 +1446,7 @@
       const pdpBuyNowBtn = document.getElementById('pdp-buy-now-btn');
       if (pdpBuyNowBtn) {
         pdpBuyNowBtn.onclick = () => {
-          if (!anyInStock || !isVariantInStock(selectedVariantObj)) return;
-          if (AlleyRichApp.addToCart(currentProduct, { ...selectedVariantObj, title: selectedSize, price: selectedVariantPrice }, qty) === false) return;
+          if (!addSelection()) return;
           window.location.href = '/checkout';
         };
       }
@@ -1482,7 +1483,8 @@
       });
 
       if (stickySize) {
-        stickySize.title = 'Tap to switch size';
+        stickySize.disabled = sizes.filter(isVariantInStock).length < 2;
+        stickySize.title = stickySize.disabled ? 'Selected size' : 'Tap to switch size';
         stickySize.onclick = () => {
           const pills = sizeContainer.querySelectorAll('.size-option-pill:enabled');
           if (pills.length > 1) {
@@ -1494,19 +1496,22 @@
       }
 
       if (stickyAddBtn) {
+        stickyAddBtn.disabled = !anyInStock;
+        stickyAddBtn.textContent = anyInStock ? 'ADD TO BAG' : 'SOLD OUT';
+        let resetLabel;
         stickyAddBtn.onclick = () => {
-          const mainAddBtn = document.getElementById('pdp-add-cart-btn');
-          if (mainAddBtn) {
-            mainAddBtn.click();
-            stickyAddBtn.textContent = 'ADDED!';
-            setTimeout(() => { stickyAddBtn.textContent = 'ADD TO BAG'; }, 1200);
-          }
+          clearTimeout(resetLabel);
+          stickyAddBtn.textContent = 'ADD TO BAG';
+          if (!addSelection()) return;
+          stickyAddBtn.textContent = 'ADDED!';
+          resetLabel = setTimeout(() => { stickyAddBtn.textContent = 'ADD TO BAG'; }, 1200);
         };
       }
 
       // Docking sticky bar when scrolled past main buy button
       const mainAddBtn = document.getElementById('pdp-add-cart-btn');
-      if (mainAddBtn && stickyBar) {
+      if (mainAddBtn && stickyBar && !stickyBar.dataset.initialized) {
+        stickyBar.dataset.initialized = 'true';
         const updateStickyVisibility = () => {
           const rect = mainAddBtn.getBoundingClientRect();
           if (rect.bottom < 0) {
@@ -1603,10 +1608,10 @@
         <div class="pdp-sticky-title" id="pdp-sticky-title">Loading Product...</div>
         <div class="pdp-sticky-meta">
           <span class="pdp-sticky-price" id="pdp-sticky-price">Rs. 0</span>
-          <span class="pdp-sticky-size" id="pdp-sticky-size">Size: M</span>
+          <button type="button" class="pdp-sticky-size" id="pdp-sticky-size">Size: M</button>
         </div>
       </div>
-      <button type="button" class="pdp-sticky-add-btn" id="pdp-sticky-add-btn">
+      <button type="button" class="pdp-sticky-add-btn" id="pdp-sticky-add-btn" disabled>
         ADD TO BAG
       </button>
     </div>

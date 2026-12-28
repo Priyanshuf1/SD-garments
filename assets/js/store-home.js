@@ -140,9 +140,13 @@
   }
   loadReviews().catch(error => console.warn('Review feed unavailable',error));
   async function populate() {
-    const response = await (window.homeCatalogRequest = fetch('/api/products'));
-    if (!response.ok) throw Error('Catalog unavailable');
-    const {products} = await response.clone().json();
+    const products = await (window.storefrontProducts ??= fetch('/api/products').then(async response => {
+      if (!response.ok) throw Error('Catalog unavailable');
+      const data = await response.json();
+      const items = data.products ?? data;
+      if (!Array.isArray(items)) throw Error('Invalid catalog');
+      return items;
+    }));
     for (const section of document.querySelectorAll('[data-shelf]')) {
       const track = section.querySelector('.shelf-track');
       const ranks = new Map(track.dataset.order.split(' ').map((h,i)=>[h,i]));

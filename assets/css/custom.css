@@ -2452,3 +2452,22 @@ product-card {
   transform: translateY(0) !important;
   pointer-events: auto !important;
 }
+
+/* Bag controls share keyboard cues without changing the card layout. */
+:is(.quick-buy-drawer, #global-cart-drawer, #cart-drawer-aside, #cart-drawer) :focus-visible {
+  outline: 2px solid #ac844e;
+  outline-offset: 3px;
+}
+.quick-buy-drawer :is(.qb-qty-btn,.qb-btn-add,.qb-btn-buy-now):disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
+.qb-qty-val, .qb-price-current { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .quick-buy-drawer .qb-size-pill:enabled, .quick-buy-drawer .qb-qty-btn:enabled {
+    transition: background-color .16s, color .16s, transform .16s;
+  }
+  .quick-buy-drawer .qb-size-pill:enabled:active, .quick-buy-drawer .qb-qty-btn:enabled:active {
+    transform: scale(.96);
+  }
+}

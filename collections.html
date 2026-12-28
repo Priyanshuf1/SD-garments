@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
   
   <link rel="stylesheet" href="/assets/css/storefront.css">
-  <link rel="stylesheet" href="/assets/css/custom.css?v=stock5">
+  <link rel="stylesheet" href="/assets/css/custom.css?v=bag29">
 
   <style>
     :root {
@@ -1830,10 +1830,10 @@
   <!-- ============================================================== -->
   <div id="cart-drawer-backdrop" onclick="CollectionEngine.closeCartDrawer()" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:9998; backdrop-filter:blur(3px);"></div>
   
-  <aside id="cart-drawer-aside">
+  <aside id="cart-drawer-aside" inert role="dialog" aria-modal="true" aria-label="Shopping bag">
     <div style="display:flex; align-items:center; justify-content:space-between; padding-bottom:1rem; border-bottom:1px solid #eee;">
       <h3 style="font-family:var(--heading-font-family); font-size:1.15rem; font-weight:800; text-transform:uppercase; margin:0;">Shopping Bag</h3>
-      <button type="button" onclick="CollectionEngine.closeCartDrawer()" style="background:none; border:none; color:#111; font-size:1.25rem; cursor:pointer;">✕</button>
+      <button type="button" aria-label="Close bag" onclick="CollectionEngine.closeCartDrawer()" style="background:none; border:none; color:#111; font-size:1.25rem; cursor:pointer;">✕</button>
     </div>
 
     <!-- Free Delivery Banner -->
@@ -1949,7 +1949,7 @@
 
   <!-- Scripts -->
   <script src="/assets/js/wishlist.js?v=brand1"></script>
-  <script src="/assets/js/auth.js?v=brand1"></script>
+  <script src="/assets/js/auth.js?v=bag29"></script>
 
   <!-- ============================================================== -->
   <!-- 9. COLLECTION LOGIC ENGINE                                     -->
@@ -2154,10 +2154,13 @@
 
       async loadCatalog() {
         try {
-          const response = await fetch('/api/products');
-          if (!response.ok) throw Error('Catalog unavailable');
-          const {products} = await response.json();
-          if (!Array.isArray(products)) throw Error('Invalid catalog');
+          const products = await (window.storefrontProducts ??= fetch('/api/products').then(async response => {
+            if (!response.ok) throw Error('Catalog unavailable');
+            const data = await response.json();
+            const items = data.products ?? data;
+            if (!Array.isArray(items)) throw Error('Invalid catalog');
+            return items;
+          }));
 
           // Load published dynamic collections & seasonal drops
           try {
@@ -2838,7 +2841,12 @@
         const backdrop = document.getElementById('cart-drawer-backdrop');
         const aside = document.getElementById('cart-drawer-aside');
         if (backdrop) backdrop.style.display = 'block';
-        if (aside) aside.style.transform = 'translateX(0)';
+        if (aside) {
+          if (aside.inert) this.bagOpener = document.activeElement;
+          aside.inert = false;
+          aside.style.transform = 'translateX(0)';
+          aside.querySelector('button')?.focus({preventScroll:true});
+        }
         document.body.style.overflow = 'hidden';
       },
 
@@ -2846,7 +2854,12 @@
         const backdrop = document.getElementById('cart-drawer-backdrop');
         const aside = document.getElementById('cart-drawer-aside');
         if (backdrop) backdrop.style.display = 'none';
-        if (aside) aside.style.transform = 'translateX(100%)';
+        if (aside) {
+          aside.inert = true;
+          aside.style.transform = 'translateX(100%)';
+          this.bagOpener?.focus({preventScroll:true});
+          this.bagOpener = null;
+        }
         document.body.style.overflow = '';
       },
 
@@ -2969,7 +2982,7 @@
       CollectionEngine.init();
     }
   </script>
-<script src="/assets/js/quick-buy.js?v=coord1"></script>
+<script src="/assets/js/quick-buy.js?v=bag29"></script>
 <script src="/assets/js/allyrich-loader.js"></script>
 <script src="/assets/js/chat-widget.js?v=fix2"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>

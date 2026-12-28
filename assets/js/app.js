@@ -53,8 +53,15 @@ const AlleyRichApp = {
 
   saveCart() {
     const json = JSON.stringify(this.cart);
-    localStorage.setItem(this.STORAGE_CART, json);
-    localStorage.setItem('alleyrich_cart_v1', json);
+    try {
+      localStorage.setItem(this.STORAGE_CART, json);
+    } catch {
+      this.loadState();
+      this.updateCartUI();
+      this.showToast('Your bag could not be saved. Check browser storage and try again.');
+      return false;
+    }
+    try { localStorage.setItem('alleyrich_cart_v1', json); } catch {}
     this.updateCartUI();
     try {
       if (window.QuickBuyEngine && typeof window.QuickBuyEngine.syncWithServer === 'function') {
@@ -77,6 +84,7 @@ const AlleyRichApp = {
         }
       }
     } catch (_) {}
+    return true;
   },
 
   saveWishlist() {
@@ -88,25 +96,14 @@ const AlleyRichApp = {
 
   async fetchData() {
     try {
-      let loadedProds = false;
-      try {
-        const pRes = await fetch('/api/products');
-        if (pRes.ok) {
-          const pData = await pRes.json();
-          this.products = pData.products || (Array.isArray(pData) ? pData : []);
-          if (this.products.length > 0) loadedProds = true;
-        }
-      } catch (e) {}
-
-      if (!loadedProds) {
-        const pRes2 = await fetch('/data/products.json');
-        if (pRes2.ok) {
-          const pData2 = await pRes2.json();
-          this.products = pData2.products || (Array.isArray(pData2) ? pData2 : []);
-        }
-      }
-      
-      const cRes = await fetch('/data/collections.json');
+      this.products = await (window.storefrontProducts ??= fetch('/api/products').then(async response => {
+        if (!response.ok) throw Error('Catalog unavailable');
+        const data = await response.json();
+        const items = data.products ?? data;
+        if (!Array.isArray(items)) throw Error('Invalid catalog');
+        return items;
+      }));
+      const cRes = await fetch('/api/collections');
       if (cRes.ok) {
         const cData = await cRes.json();
         this.collections = cData.collections || [];
@@ -276,7 +273,7 @@ const AlleyRichApp = {
     }
     if (existingIndex > -1) {
       this.cart[existingIndex].stockLimit = variant.inventory_quantity;
-      this.cart[existingIndex].quantity += quantity;
+      this.cart[existingIndex].quantity = Number(this.cart[existingIndex].quantity) + quantity;
     } else {
       this.cart.push({
         id: product.id,
@@ -291,15 +288,16 @@ const AlleyRichApp = {
       });
     }
 
-    this.saveCart();
+    if (!this.saveCart()) return false;
     this.openCart();
     this.showToast(`Added ${product.title} to cart!`);
+    return true;
   },
 
   updateQuantity(index, delta) {
     if (!this.cart[index]) return;
-    if (delta > 0 && this.cart[index].quantity + delta > Math.min(10, this.cart[index].stockLimit ?? 10)) return this.showToast('Stock limit reached.');
-    this.cart[index].quantity += delta;
+    if (delta > 0 && Number(this.cart[index].quantity) + delta > Math.min(10, this.cart[index].stockLimit ?? 10)) return this.showToast('Stock limit reached.');
+    this.cart[index].quantity = Number(this.cart[index].quantity) + delta;
     if (this.cart[index].quantity <= 0) {
       this.cart.splice(index, 1);
     }
@@ -371,8 +369,8 @@ const AlleyRichApp = {
         }
         const upiBtn = expressWrap.querySelector('.express-btn-upi');
         const codBtn = expressWrap.querySelector('.express-btn-cod');
-        if (upiBtn) { upiBtn.style.opacity = '0.5'; upiBtn.style.cursor = 'not-allowed'; upiBtn.onclick = () => alert('Your cart is empty'); }
-        if (codBtn) { codBtn.style.opacity = '0.5'; codBtn.style.cursor = 'not-allowed'; codBtn.onclick = () => alert('Your cart is empty'); }
+        if (upiBtn) { upiBtn.disabled = true; upiBtn.style.opacity = '0.5'; upiBtn.style.cursor = 'not-allowed'; upiBtn.onclick = () => alert('Your cart is empty'); }
+        if (codBtn) { codBtn.disabled = true; codBtn.style.opacity = '0.5'; codBtn.style.cursor = 'not-allowed'; codBtn.onclick = () => alert('Your cart is empty'); }
       }
       return;
     }
@@ -424,8 +422,8 @@ const AlleyRichApp = {
       }
       const upiBtn = expressWrap.querySelector('.express-btn-upi');
       const codBtn = expressWrap.querySelector('.express-btn-cod');
-      if (upiBtn) { upiBtn.style.opacity = '1'; upiBtn.style.cursor = 'pointer'; upiBtn.onclick = () => { window.location.href = '/checkout?method=upi'; }; }
-      if (codBtn) { codBtn.style.opacity = '1'; codBtn.style.cursor = 'pointer'; codBtn.onclick = () => { window.location.href = '/checkout?method=cod'; }; }
+      if (upiBtn) { upiBtn.disabled = false; upiBtn.style.opacity = '1'; upiBtn.style.cursor = 'pointer'; upiBtn.onclick = () => { window.location.href = '/checkout?method=upi'; }; }
+      if (codBtn) { codBtn.disabled = false; codBtn.style.opacity = '1'; codBtn.style.cursor = 'pointer'; codBtn.onclick = () => { window.location.href = '/checkout?method=cod'; }; }
     }
 
     list.innerHTML = this.cart.map((item, index) => `
@@ -448,13 +446,20 @@ const AlleyRichApp = {
   },
 
   openCart() {
-    document.getElementById('cart-drawer')?.classList.add('active');
+    const drawer = document.getElementById('cart-drawer');
+    if (drawer && !drawer.classList.contains('active')) {
+      this.cartOpener = document.activeElement;
+      drawer.classList.add('active');
+      document.getElementById('cart-close')?.focus({preventScroll:true});
+    }
     document.getElementById('drawer-backdrop')?.classList.add('active');
     document.body.style.overflow = 'hidden';
   },
 
   closeCart() {
     document.getElementById('cart-drawer')?.classList.remove('active');
+    this.cartOpener?.focus({preventScroll:true});
+    this.cartOpener = null;
     document.getElementById('drawer-backdrop')?.classList.remove('active');
     document.body.style.overflow = '';
   },

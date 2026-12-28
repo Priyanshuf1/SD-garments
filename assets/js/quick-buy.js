@@ -22,7 +22,11 @@
       this.hydrateCloudCart();
       this.updateAllBadges();
       this.checkUrlForCart();
-      this.fetchCatalog();
+      // Secondary pages register the page catalog loader after Quick Buy.
+      setTimeout(() => this.fetchCatalog(), 0);
+      window.addEventListener("storage", e => {
+        if (e.key === "alleyrich_cart") this.refreshSelection?.();
+      });
       this.initPdpStickyBar();
     },
 
@@ -128,21 +132,11 @@
     },
 
     async fetchCatalog() {
+      // The page owns the request. A missing product can still load by handle on click.
       try {
-        const res = window.homeCatalogRequest ? (await window.homeCatalogRequest).clone() : await fetch('/api/products');
-        delete window.homeCatalogRequest;
-        if (res.ok) {
-          const data = await res.json();
-          this.products = data.products || (Array.isArray(data) ? data : []);
-        }
-      } catch (e) {
-        try {
-          const res2 = await fetch('/data/products.json');
-          if (res2.ok) {
-            const data2 = await res2.json();
-            this.products = data2.products || [];
-          }
-        } catch (e2) {}
+        if (window.storefrontProducts) this.products = await window.storefrontProducts;
+      } catch {
+        this.products = [];
       }
     },
 
@@ -174,7 +168,28 @@
 
       document.getElementById('quick-buy-close-btn').onclick = () => this.close();
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') this.close();
+        const quick = drawer.classList.contains('active');
+        const globalBag = document.getElementById('global-cart-drawer');
+        const collectionBag = document.getElementById('cart-drawer-aside');
+        const active = quick ? drawer : document.getElementById('global-cart-backdrop')?.style.display === 'block'
+          ? globalBag : document.getElementById('cart-drawer-backdrop')?.style.display === 'block'
+          ? collectionBag : document.querySelector('#cart-drawer.active');
+        if (!active) return;
+        if (e.key === 'Escape') {
+          if (quick) this.close();
+          else if (active === globalBag) this.closeCartDrawer();
+          else if (active === collectionBag) window.CollectionEngine.closeCartDrawer();
+          return;
+        }
+        if (e.key !== 'Tab') return;
+        const controls = [...active.querySelectorAll('a[href],button:enabled,input:enabled,select:enabled,[tabindex="0"]')]
+          .filter(el => el.getClientRects().length && el.tabIndex >= 0);
+        if (!controls.length) return;
+        const first = controls[0], last = controls[controls.length-1];
+        if (!active.contains(document.activeElement) || document.activeElement === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
       });
     },
 
@@ -229,6 +244,7 @@
         return;
       }
       if (product) {
+        this.quickOpener = btn;
         this.open(product);
       }
     },
@@ -250,11 +266,7 @@
       let chosen = firstAvail;
       this.selectedSize = firstAvail.title || firstAvail.option1 || 'Default';
 
-      const price = Number(firstAvail.price || product.price || 1000);
-      const rawCompare = firstAvail.compare_at_price !== undefined ? firstAvail.compare_at_price : (product.compare_at_price !== undefined ? product.compare_at_price : null);
-      const comparePrice = (rawCompare !== null && rawCompare !== '') ? Number(rawCompare) : 0;
-      const hasDiscount = comparePrice > price && comparePrice > 0;
-      const discountPct = hasDiscount ? Math.round(((comparePrice - price) / comparePrice) * 100) : 0;
+      this.selectedVariant = chosen;
       const img = (product.images && product.images[0]) ? (product.images[0].src || product.images[0]) : (product.image || '');
 
       content.innerHTML = `
@@ -263,11 +275,7 @@
           <div class="qb-meta">
             <div class="qb-vendor">${escQb(product.vendor || 'ALLEYRICH')}</div>
             <div class="qb-title" title="${escQb(product.title)}">${escQb(product.title)}</div>
-            <div class="qb-pricing">
-              <span class="qb-price-current" id="qb-price-current">₹ ${price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-              ${hasDiscount ? `<span class="qb-price-compare">₹ ${comparePrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>` : ''}
-              ${hasDiscount ? `<span class="qb-save-badge">-${discountPct}%</span>` : ''}
-            </div>
+            <div class="qb-pricing" aria-live="polite"></div>
           </div>
         </div>
 
@@ -291,9 +299,9 @@
 
         <div class="qb-actions-row">
           <div class="qb-qty-control">
-            <button type="button" class="qb-qty-btn" id="qb-qty-minus">−</button>
+            <button type="button" class="qb-qty-btn" id="qb-qty-minus" aria-label="Decrease quantity">−</button>
             <span class="qb-qty-val" id="qb-qty-val">1</span>
-            <button type="button" class="qb-qty-btn" id="qb-qty-plus">+</button>
+            <button type="button" class="qb-qty-btn" id="qb-qty-plus" aria-label="Increase quantity">+</button>
           </div>
           <button type="button" class="qb-btn-add" id="qb-btn-add" ${!anyAvail ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>
             ${anyAvail ? 'ADD TO BAG' : 'SOLD OUT'}
@@ -305,9 +313,7 @@
         </button>
 
         <div class="qb-perk-hint">
-          <span>🚚 Express Doorstep Delivery</span>
-          <span>•</span>
-          <span>🔒 256-Bit SSL Encrypted</span>
+          <span role="status" id="qb-stock-feedback"></span>
         </div>
       `;
 
@@ -320,29 +326,53 @@
           btn.classList.add('selected');
           this.selectedSize = btn.getAttribute('data-size');
           const vObj = variants[Number(btn.getAttribute('data-idx'))];
-          chosen = vObj;
-          valEl.textContent = this.quantity = 1;
-          if (vObj && vObj.price !== undefined) {
-            const priceEl = document.getElementById('qb-price-current');
-            if (priceEl) priceEl.textContent = `₹ ${Number(vObj.price).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-          }
+          this.selectedVariant = chosen = vObj;
+          this.quantity = 1;
+          refreshSelection();
         };
       });
 
-      // Bind quantity
-      const valEl = document.getElementById('qb-qty-val');
-      document.getElementById('qb-qty-minus').onclick = () => {
-        if (this.quantity > 1) {
-          this.quantity--;
-          valEl.textContent = this.quantity;
-        }
+      const minus = content.querySelector('#qb-qty-minus');
+      const plus = content.querySelector('#qb-qty-plus');
+      const add = content.querySelector('#qb-btn-add');
+      const buy = content.querySelector('#qb-btn-buy-now');
+      const value = content.querySelector('#qb-qty-val');
+      const status = content.querySelector('#qb-stock-feedback');
+      const pricing = content.querySelector('.qb-pricing');
+      const money = new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+      const pricePart = (className, text) => {
+        const el = document.createElement('span');
+        el.className = className;
+        if (className === 'qb-price-current') el.id = className;
+        el.textContent = text;
+        pricing.appendChild(el);
       };
-      document.getElementById('qb-qty-plus').onclick = () => {
-        if (this.quantity < Math.min(10, chosen?.inventory_quantity ?? 0)) {
-          this.quantity++;
-          valEl.textContent = this.quantity;
+      const refreshSelection = () => {
+        sizeButtons.forEach(btn => btn.setAttribute('aria-pressed', String(btn.classList.contains('selected'))));
+        const price = Number(chosen.price ?? product.price);
+        const compare = Number(chosen.compare_at_price === undefined ? product.compare_at_price : chosen.compare_at_price);
+        pricing.replaceChildren();
+        if (Number.isFinite(price)) pricePart('qb-price-current', '₹ ' + money.format(price));
+        if (compare > price && price > 0) {
+          pricePart('qb-price-compare', '₹ ' + money.format(compare));
+          pricePart('qb-save-badge', '-' + Math.round(100 * (1 - price / compare)) + '%');
         }
+        const line = this.getCart().find(item => this.sameLine(item,product,chosen));
+        const inBag = Number(line?.quantity || 0);
+        const limit = isAvail(chosen) ? Math.min(10,Number(chosen.inventory_quantity)) : 0;
+        const remaining = Math.max(0,limit - inBag);
+        this.quantity = Math.max(1,Math.min(this.quantity, remaining));
+        value.textContent = this.quantity;
+        minus.disabled = this.quantity <= 1;
+        plus.disabled = this.quantity >= remaining;
+        add.disabled = buy.disabled = !remaining;
+        status.textContent = !limit ? 'This size is sold out' : !remaining ? 'Maximum quantity already in your bag' :
+          inBag ? inBag + ' in your bag · ' + remaining + ' more available' : 'Express doorstep delivery';
       };
+      this.refreshSelection = refreshSelection;
+      minus.onclick = () => { this.quantity--; refreshSelection(); };
+      plus.onclick = () => { this.quantity++; refreshSelection(); };
+      refreshSelection();
 
       // Bind Add to Cart
       document.getElementById('qb-btn-add').onclick = () => {
@@ -357,6 +387,7 @@
       // Open drawer & backdrop
       document.getElementById('quick-buy-backdrop').classList.add('active');
       document.getElementById('quick-buy-drawer').classList.add('active');
+      document.getElementById('quick-buy-close-btn').focus({preventScroll:true});
       document.body.style.overflow = 'hidden';
     },
 
@@ -365,13 +396,22 @@
       document.getElementById('quick-buy-drawer')?.classList.remove('active');
       document.body.style.overflow = '';
       this.currentProduct = null;
+      this.selectedVariant = null;
+      this.refreshSelection = null;
+      this.quickOpener?.focus({preventScroll:true});
+      this.quickOpener = null;
+    },
+
+    sameLine(item, product, variant) {
+      return variant.id && item.variantId ? String(item.variantId) === String(variant.id) :
+        (String(item.id) === String(product.id) || (product.handle && item.handle === product.handle)) &&
+        item.size === (variant.title || variant.option1 || 'Default');
     },
 
     addToCartAndOpenDrawer() {
       if (!this.currentProduct) return;
       const p = this.currentProduct;
-      const variants = Array.isArray(p.variants) ? p.variants : [];
-      const matchedVariant = variants.find(v => String(v.title || v.option1 || '').trim().toLowerCase() === String(this.selectedSize || '').trim().toLowerCase()) ;
+      const matchedVariant = this.selectedVariant;
       if (!matchedVariant || matchedVariant.available === false || Number(matchedVariant.inventory_quantity ?? 0) <= 0) {
         return;
       }
@@ -379,29 +419,17 @@
       const price = Number(matchedVariant.price || p.price || 1899);
       const img = (p.images && p.images[0]) ? (p.images[0].src || p.images[0]) : (p.image || '');
 
-      let cart = [];
-      try {
-        const raw = localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1');
-        if (raw) cart = JSON.parse(raw);
-        if (!Array.isArray(cart)) cart = [];
-      } catch (e) { cart = []; }
-
-      const existingIndex = cart.findIndex(item => (
-        selectedVariantId && item.variantId
-          ? String(item.variantId) === String(selectedVariantId)
-          : ((String(item.id) === String(p.id) || item.handle === p.handle) && item.size === this.selectedSize)
-      ));
+      const cart = this.getCart();
+      const existingIndex = cart.findIndex(item => this.sameLine(item,p,matchedVariant));
 
       if (Number(cart[existingIndex]?.quantity || 0) + this.quantity > Math.min(10, matchedVariant.inventory_quantity)) {
-        const value = document.getElementById('quick-buy-content');
-        let notice = value.querySelector('[role="alert"]');
-        if (!notice) { notice = document.createElement('p'); notice.role = 'alert'; value.append(notice); }
-        notice.textContent = 'Not enough stock for this selection.';
+        this.refreshSelection?.();
+        document.getElementById('qb-stock-feedback').textContent = 'Not enough stock for this selection.';
         return;
       }
       if (existingIndex > -1) {
         cart[existingIndex].stockLimit = matchedVariant.inventory_quantity;
-        cart[existingIndex].quantity += this.quantity;
+        cart[existingIndex].quantity = Number(cart[existingIndex].quantity) + this.quantity;
       } else {
         cart.push({
           id: p.id || Date.now(),
@@ -416,21 +444,7 @@
         });
       }
 
-      localStorage.setItem('alleyrich_cart', JSON.stringify(cart));
-      localStorage.setItem('alleyrich_cart_v1', JSON.stringify(cart));
-      this.syncWithServer(cart);
-
-      // Trigger app hooks if present
-      if (window.AlleyRichApp) {
-        window.AlleyRichApp.cart = cart;
-        if (typeof window.AlleyRichApp.updateCartUI === 'function') window.AlleyRichApp.updateCartUI();
-      }
-      if (window.CollectionEngine) {
-        window.CollectionEngine.cart = cart;
-        if (typeof window.CollectionEngine.updateCartUi === 'function') window.CollectionEngine.updateCartUi();
-      }
-
-      this.updateAllBadges();
+      if (!this.saveCart(cart)) return false;
       this.close();
       this.openCartDrawer();
       return true;
@@ -477,7 +491,8 @@
     getCart() {
       try {
         const raw = localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1');
-        return raw ? JSON.parse(raw) : [];
+        const items = raw ? JSON.parse(raw) : [];
+        return Array.isArray(items) ? items : [];
       } catch (e) {
         return [];
       }
@@ -487,8 +502,12 @@
       try {
         const json = JSON.stringify(cart);
         localStorage.setItem('alleyrich_cart', json);
-        localStorage.setItem('alleyrich_cart_v1', json);
-      } catch (e) {}
+        try { localStorage.setItem('alleyrich_cart_v1', json); } catch {}
+      } catch {
+        const notice = document.getElementById(this.currentProduct ? 'qb-stock-feedback' : 'global-shipping-msg');
+        if (notice) notice.textContent = 'Bag not saved. Check browser storage and retry.';
+        return false;
+      }
       if (sync) this.syncWithServer(cart);
       this.updateAllBadges();
       this.renderGlobalCart();
@@ -500,6 +519,8 @@
         window.AlleyRichApp.cart = cart;
         window.AlleyRichApp.updateCartUI();
       }
+      this.refreshSelection?.();
+      return true;
     },
 
     updateAllBadges() {
@@ -571,6 +592,8 @@
 
       const drawer = document.createElement('aside');
       drawer.id = 'global-cart-drawer';
+      drawer.inert = true;
+      drawer.setAttribute('aria-modal','true');
       drawer.setAttribute('role', 'dialog');
       drawer.setAttribute('aria-label', 'Shopping Bag');
       drawer.style.cssText = `
@@ -670,7 +693,10 @@
       const backdrop = document.getElementById('global-cart-backdrop');
       const drawer = document.getElementById('global-cart-drawer');
       if (backdrop && drawer) {
+        if (drawer.inert) this.bagOpener = document.activeElement;
+        drawer.inert = false;
         backdrop.style.display = 'block';
+        document.getElementById('global-cart-close').focus({preventScroll:true});
         drawer.style.transform = 'translateX(0)';
         document.body.style.overflow = 'hidden';
       }
@@ -680,6 +706,9 @@
       const backdrop = document.getElementById('global-cart-backdrop');
       const drawer = document.getElementById('global-cart-drawer');
       if (backdrop && drawer) {
+        drawer.inert = true;
+        this.bagOpener?.focus({preventScroll:true});
+        this.bagOpener = null;
         backdrop.style.display = 'none';
         drawer.style.transform = 'translateX(100%)';
         document.body.style.overflow = '';
@@ -698,6 +727,7 @@
       if (!container) return;
 
       const cart = this.getCart();
+      for (const btn of [checkoutBtn,upiBtn,codBtn]) if (btn) btn.disabled = !cart.length;
       if (cart.length === 0) {
         container.innerHTML = `
           <div style="text-align:center; padding:3rem 1rem; color:#888;">
@@ -779,17 +809,8 @@
       const mainBuyBtn = document.getElementById('pdp-add-cart-btn');
       const stickyBar = document.getElementById('pdp-mobile-sticky-bar');
       if (!mainBuyBtn || !stickyBar) return;
-      if (stickyBar.dataset.initialized) return;
+      if (stickyBar.dataset.initialized || !('IntersectionObserver' in window)) return;
       stickyBar.dataset.initialized = 'true';
-
-      const stickyAddBtn = document.getElementById('pdp-sticky-add-btn');
-      if (stickyAddBtn && !stickyAddBtn.onclick) {
-        stickyAddBtn.onclick = () => {
-          mainBuyBtn.click();
-          stickyAddBtn.textContent = 'ADDED!';
-          setTimeout(() => { stickyAddBtn.textContent = 'ADD TO BAG'; }, 1200);
-        };
-      }
 
       if ('IntersectionObserver' in window) {
         const obs = new IntersectionObserver((entries) => {

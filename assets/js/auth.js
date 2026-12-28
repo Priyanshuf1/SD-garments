@@ -836,8 +836,14 @@ window.addEventListener('storage', event => {
   if (event.key === AuthEngine.TOKEN_KEY && !location.pathname.startsWith('/checkout')) location.reload();
   if (event.key === 'alleyrich_cart' && window.QuickBuyEngine) {
     const cart = window.QuickBuyEngine.getCart();
-    if (window.AlleyRichApp) window.AlleyRichApp.cart = cart;
-    if (window.CollectionEngine) window.CollectionEngine.cart = cart;
+    if (window.AlleyRichApp) {
+      window.AlleyRichApp.cart = cart;
+      window.AlleyRichApp.updateCartUI();
+    }
+    if (window.CollectionEngine) {
+      window.CollectionEngine.cart = cart;
+      window.CollectionEngine.updateCartUi();
+    }
     window.QuickBuyEngine.updateAllBadges();
     window.QuickBuyEngine.renderGlobalCart();
   }

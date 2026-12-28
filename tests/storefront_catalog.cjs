@@ -61,6 +61,16 @@ server.listen(0,'127.0.0.1',async()=>{
     }
     assert.equal((await call('/api/products?collection=studio-edit')).products[0].homepage_section,'new_arrivals');
     console.log('PASS admin to storefront shipping, announcements, placement and collection counts');
+    // Reused display names must never redirect a saved order to another product.
+    const duplicate = (await call(base,'POST',{title:single.title,handle:'second-style',price:2000,stock:5},admin,201)).product;
+    const checkItem = (item,status=200) => call('/api/checkout/calculate','POST',{items:[{quantity:1,...item}]},null,status);
+    const original = await checkItem({id:single.id,handle:single.handle,title:single.title,variantId:single.variants[0].id});
+    assert.equal(original.subtotal,900);
+    await checkItem({title:single.title},409);
+    await checkItem({id:single.id,handle:duplicate.handle},409);
+    await checkItem({id:'retired',title:single.title},400);
+    assert.equal((await checkItem({handle:duplicate.handle})).subtotal,2000);
+    console.log('PASS duplicate product names, conflicting references and retired bag lines');
     const {product} = await call(base,'POST',{
       title:'Party jumpsuit',category:'New Born',price:800,
       images:[{src:'/front.jpg'},{src:'/back.jpg'}],

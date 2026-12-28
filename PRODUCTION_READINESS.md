@@ -34,3 +34,10 @@ Use trusted archives only. Run bash scripts/backup_db.sh restore-files /absolute
 - To assign a product to a new custom collection, add the collection URL handle as a comma-separated product tag. The collection page resolves custom URLs after loading collection metadata. Built-in departments keep their existing matching rules.
 - Local integration tests exercised admin edits, a shipping threshold change from 1000 to 900 on a 900 bag, HTML cache refresh, escaped ticker text, duplicate collection rejection, product placement and matching counts. A browser fixture with an unavailable orders endpoint verified independent loading, variant SKU search, collection counts and a zero threshold. No live admin session was used.
 - Staging still needs end-to-end checks for all admin roles, simultaneous edits, external shipping integrations and production cache invalidation. Marketing, external notifications and payment workflows were not exercised.
+
+## Shopping interactions and catalog identity
+
+- Chrome on the local preview reproduced a false Added confirmation for sold-out stock and stale discounts on size changes. The mobile add button now follows the main button's result. Quick Buy recalculates pricing and remaining units on selection.
+- Run node tests/storefront_drawers.cjs with STOREFRONT_URL pointing at the local preview. It uses a fresh Chrome profile, an in-memory style, and the repository's basic-black-baggy-pants route. It checks last-unit behavior, Escape, and shared catalog loading. Product, collection and review routes each went from two full catalog responses to one in the local measurement.
+- The catalog integration test now creates same-name styles and checks that checkout honors product identifiers. A conflicting saved reference asks for reselection.
+- These local results do not establish production database, delivery provider, authentication or physical-device readiness.

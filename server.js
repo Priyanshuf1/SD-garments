@@ -2527,17 +2527,27 @@ async function calculateAuthoritativeCart(cartData, client = null) {
   const aggregatedMap = new Map();
 
   for (const rawItem of rawItems) {
+    if (!rawItem || typeof rawItem !== 'object') throw {statusCode:400,message:'Please check your bag items.'};
     const qty = Number(rawItem.quantity ?? rawItem.qty);
     if (!Number.isInteger(qty) || qty <= 0 || qty > MAX_QTY_PER_ITEM) {
       throw { statusCode: 400, message: `Each item quantity must be between 1 and ${MAX_QTY_PER_ITEM}.` };
     }
 
-    // Match product in catalog
-    const prod = allProducts.find(p =>
-      (rawItem.id && String(p.id) === String(rawItem.id)) ||
-      (rawItem.handle && p.handle === rawItem.handle) ||
-      (rawItem.title && String(p.title).toLowerCase() === String(rawItem.title).toLowerCase())
-    );
+    // A display name is not a stable identifier. Older bags may only have a title.
+    let prod;
+    if (rawItem.id != null && rawItem.id !== '') {
+      prod = allProducts.find(p => String(p.id) === String(rawItem.id));
+      if (prod && rawItem.handle && prod.handle !== rawItem.handle) {
+        throw {statusCode:409, message:'An item has changed. Please add it to your bag again.'};
+      }
+    } else if (rawItem.handle) {
+      prod = allProducts.find(p => p.handle === rawItem.handle);
+    } else if (rawItem.title) {
+      const name = String(rawItem.title).trim().toLowerCase();
+      const matches = allProducts.filter(p => String(p.title).trim().toLowerCase() === name);
+      if (matches.length > 1) throw {statusCode:409, message:'Please reselect this style from the catalog.'};
+      prod = matches[0];
+    }
     if (!prod) {
       throw { statusCode: 400, message: 'One or more cart items are no longer available.' };
     }
