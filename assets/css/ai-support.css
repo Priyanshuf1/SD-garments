@@ -415,9 +415,26 @@ body.ar-ai-chat-open .pdp-mobile-sticky-bar {
   }
 
   #ar-ai-launcher {
-    bottom: 16px;
-    right: 16px;
-    padding: 8px 14px 8px 10px;
+    bottom: 12px;
+    right: 12px;
+    padding: 5px 11px 5px 5px;
+    gap: 6px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  }
+  #ar-ai-launcher .ar-launcher-avatar {
+    width: 24px;
+    height: 24px;
+  }
+  #ar-ai-launcher .ar-launcher-avatar img {
+    width: 17px;
+    height: 17px;
+  }
+  #ar-ai-launcher .ar-launcher-title {
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+  #ar-ai-launcher .ar-launcher-sub {
+    display: none;
   }
 
   body.pdp-sticky-active #ar-ai-launcher,

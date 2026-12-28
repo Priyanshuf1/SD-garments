@@ -327,10 +327,13 @@
       body.pdp-sticky-active .ar-chat-trigger, body:has(.pdp-mobile-sticky-bar.visible) .ar-chat-trigger { bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important; }
       body.ar-ai-chat-open .ar-chat-trigger { display: none !important; }
       .ar-chat-trigger {
-        bottom: 18px;
-        left: 16px;
-        padding: 9px 14px 9px 12px;
-        font-size: 0.7rem;
+        bottom: 12px;
+        left: 12px;
+        padding: 8px 12px 8px 10px;
+        gap: 6px;
+        font-size: 10px;
+        letter-spacing: 0.06em;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
       }
       .ar-chat-modal-backdrop {
         padding: 0;

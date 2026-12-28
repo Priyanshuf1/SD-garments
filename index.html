@@ -104,7 +104,7 @@
 
 
 <link href="/assets/css/storefront.css?v=store27" rel="stylesheet" type="text/css" media="all" />
-<link rel="stylesheet" href="/assets/css/custom.css?v=store3d2">
+<link rel="stylesheet" href="/assets/css/custom.css?v=store3d3">
 <style>
   /* 1:1 Streetwear Product Card Styles & Dual Image Hover */
   .product-card {
@@ -702,53 +702,12 @@
 <section id="sd-garments-showcase" class="store-section">
   <iframe
     id="sd-garments-iframe"
-    src="/sd-garments-3d/index.html?v=store3d2"
+    src="/sd-garments-3d/index.html?v=store3d3"
     title="SD Garments 3D Storefront"
     loading="lazy"
     allow="fullscreen"
   ></iframe>
-  <button type="button" id="sd3d-theme-proxy" class="sd3d-btn sd3d-theme-btn" aria-label="Toggle day and night lighting" hidden>Night</button>
-  <button type="button" id="sd3d-interact-toggle" class="sd3d-btn sd3d-interact-btn" aria-pressed="false" hidden>Tap to Explore 3D</button>
-</section>
-<script>
-(() => {
-  const wrap = document.getElementById('sd-garments-showcase');
-  const frame = document.getElementById('sd-garments-iframe');
-  const toggleBtn = document.getElementById('sd3d-interact-toggle');
-  const themeBtn = document.getElementById('sd3d-theme-proxy');
-  if (!wrap || !frame || !toggleBtn || !themeBtn) return;
-  const touchMq = window.matchMedia('(pointer: coarse), (hover: none)');
-  function syncTouchUi() {
-    const isTouch = touchMq.matches;
-    toggleBtn.hidden = !isTouch;
-    themeBtn.hidden = !isTouch;
-    if (!isTouch) {
-      wrap.classList.remove('is-interactive');
-      toggleBtn.setAttribute('aria-pressed', 'false');
-      toggleBtn.textContent = 'Tap to Explore 3D';
-    }
-  }
-  toggleBtn.addEventListener('click', () => {
-    const active = wrap.classList.toggle('is-interactive');
-    toggleBtn.setAttribute('aria-pressed', String(active));
-    toggleBtn.textContent = active ? 'Done · Scroll Page' : 'Tap to Explore 3D';
-  });
-  themeBtn.addEventListener('click', () => {
-    frame.contentWindow?.postMessage({ type: 'sd3d-toggle-theme' }, window.location.origin);
-  });
-  frame.addEventListener('load', () => {
-    frame.contentWindow?.postMessage({ type: 'sd3d-sync' }, window.location.origin);
-  });
-  window.addEventListener('message', (event) => {
-    if (event.origin !== window.location.origin || event.source !== frame.contentWindow) return;
-    if (event.data?.type === 'sd3d-theme') {
-      themeBtn.textContent = event.data.mode === 'night' ? 'Day' : 'Night';
-    }
-  });
-  touchMq.addEventListener('change', syncTouchUi);
-  syncTouchUi();
-})();
-</script><section id="client-voices" aria-label="Customer reviews">
+</section><section id="client-voices" aria-label="Customer reviews">
   <div class="review-hero-header-wrap">
     <h2 class="review-hero-title"><a href="/reviews">Let Clients Speak For Us</a></h2>
     <div class="review-actions">
@@ -1101,9 +1060,9 @@
 <script src="/assets/js/wishlist.js?v=brand1"></script>
 <script src="/assets/js/auth.js?v=bag29"></script>
 <script src="/assets/js/quick-buy.js?v=bag29"></script>
-<script src="/assets/js/chat-widget.js?v=fix2"></script>
+<script src="/assets/js/chat-widget.js?v=mob3"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>
-  <script src="/assets/js/ai-support.js?v=fix2" defer></script>
+  <script src="/assets/js/ai-support.js?v=mob3" defer></script>
   <script src="/assets/js/alleyrich-motion.js?v=20261129_motion" defer></script>
 <script src="/assets/js/cookie-consent.js" defer></script>
 

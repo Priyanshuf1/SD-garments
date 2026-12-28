@@ -136,12 +136,13 @@ async function runTests() {
     const viewerHtml = fs.readFileSync(path.join(__dirname, 'sd-garments-3d/index.html'), 'utf8');
     const home = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
     const customCssForViewer = fs.readFileSync(path.join(__dirname, 'assets/css/custom.css'), 'utf8');
-    check('Homepage replaces hand model with lazy square-fit SD Garments 3D iframe and touch scroll safety',
+    check('Homepage replaces hand model with clean square-fit SD Garments 3D iframe and native touch scroll',
       home.includes('src="/sd-garments-3d/index.html') &&
       home.includes('loading="lazy"') &&
       !home.includes('border-radius:16px') &&
+      !home.includes('Tap to Explore 3D') &&
       customCssForViewer.includes('border-radius: 0') &&
-      customCssForViewer.includes('pointer-events: none') &&
+      viewerHtml.includes('touch-action: pan-y') &&
       !home.includes('allyrich-3d-hero.js') &&
       !home.includes('hero-hand.webp') &&
       !fs.existsSync(path.join(__dirname, 'assets/js/allyrich-3d-hero.js')) &&

@@ -20,19 +20,22 @@
       font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
       background: #9ab6d6;
     }
-    #stage { display: block; width: 100%; height: 100%; outline: none; }
+    #stage { display: block; width: 100%; height: 100%; outline: none; touch-action: pan-y !important; }
 
     #btn-theme {
-      position: fixed; top: 18px; right: 18px; z-index: 10;
+      position: fixed; top: 16px; right: 16px; z-index: 10;
       appearance: none; cursor: pointer;
-      padding: 10px 18px; border-radius: 999px;
+      padding: 9px 16px; border-radius: 999px;
       border: 1px solid rgba(214, 182, 107, 0.55);
       background: rgba(18, 20, 26, 0.78);
       backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-      color: #f6e4b2; font: 600 13px/1 "Segoe UI", system-ui, sans-serif;
+      color: #f6e4b2; font: 600 12px/1 "Segoe UI", system-ui, sans-serif;
       letter-spacing: 0.04em;
       box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
       transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+    }
+    @media (max-width: 640px) {
+      #btn-theme { top: 10px; right: 10px; padding: 7px 13px; font-size: 11px; }
     }
     #btn-theme:hover { background: #d6b66b; color: #161410; border-color: #d6b66b; }
     #btn-theme:focus-visible { outline: 2px solid #d6b66b; outline-offset: 2px; }
@@ -95,10 +98,11 @@
     controls.dampingFactor = 0.08;
     controls.enableRotate = true;
     controls.enableZoom = true;
-    controls.enablePan = true;
+    controls.enablePan = !window.matchMedia('(pointer: coarse), (hover: none)').matches;
     controls.minDistance = 2.0;
-    controls.maxDistance = 38.0;
+    controls.maxDistance = 44.0;
     controls.maxPolarAngle = Math.PI * 0.495;
+    canvas.style.touchAction = 'pan-y';
 
     const shouldAutoRotate = !prefersReducedMotion;
     controls.autoRotate = shouldAutoRotate;
@@ -174,10 +178,12 @@
 
     function frameInitialView() {
       const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-      const distScale = aspect < 1.0 ? Math.min(2.2, 1.05 / aspect) : 1.0;
-      const t = new THREE.Vector3(0.0, 2.5, 0.0);
-      const p = new THREE.Vector3(13.6, 5.2, 13.6).sub(t).multiplyScalar(distScale).add(t);
-      camera.position.copy(p);
+      const t = new THREE.Vector3(0.0, 2.35, 0.0);
+      const offset = new THREE.Vector3(13.6, 5.2, 13.6).sub(t);
+      const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+      const tanH = tanV * aspect;
+      const dist = Math.max(offset.length(), 4.25 / tanV, (7.55 * 1.1) / tanH);
+      camera.position.copy(offset.normalize().multiplyScalar(dist).add(t));
       controls.target.copy(t);
       controls.update();
     }
@@ -201,17 +207,8 @@
       for (const s of storeLights) s.l.intensity = isNight ? s.night : s.day;
       if (storeAPI) storeAPI.applyMode(mode);
       themeBtn.textContent = isNight ? 'Day' : 'Night';
-      if (window.parent !== window) {
-        window.parent.postMessage({ type: 'sd3d-theme', mode }, window.location.origin);
-      }
       renderer.render(scene, camera);
     }
-
-    const touchEmbedMq = window.matchMedia('(pointer: coarse), (hover: none)');
-    const syncEmbeddedThemeBtn = () => {
-      if (window.parent !== window) themeBtn.hidden = touchEmbedMq.matches;
-    };
-    syncEmbeddedThemeBtn();
 
     [envDayRT, envNightRT, storeAPI] = await Promise.all([
       loadEnv('env_day_sky.png'),
@@ -229,12 +226,6 @@
     themeBtn.addEventListener('click', () => {
       applyEnvironment(currentMode === 'day' ? 'night' : 'day');
     }, { signal });
-    window.addEventListener('message', (event) => {
-      if (event.origin !== window.location.origin || event.source !== window.parent) return;
-      if (event.data?.type === 'sd3d-toggle-theme') applyEnvironment(currentMode === 'day' ? 'night' : 'day');
-      else if (event.data?.type === 'sd3d-sync') window.parent.postMessage({ type: 'sd3d-theme', mode: currentMode }, window.location.origin);
-    }, { signal });
-    touchEmbedMq.addEventListener('change', syncEmbeddedThemeBtn, { signal });
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
