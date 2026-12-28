@@ -4186,8 +4186,9 @@ async function appHandler(req, res) {
   }
 
   // Inject Global Defense-in-Depth HTTP Security Headers
+  const isStore3dViewer = pathname.startsWith('/sd-garments-3d/');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Frame-Options', isStore3dViewer ? 'SAMEORIGIN' : 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(self)');
   if (process.env.NODE_ENV === 'production' || req.headers['x-forwarded-proto'] === 'https') {
@@ -4206,7 +4207,7 @@ async function appHandler(req, res) {
     "worker-src 'self' blob:",
     "child-src 'self' blob:",
     "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://sdk.cashfree.com https://challenges.cloudflare.com",
-    "frame-ancestors 'none'",
+    isStore3dViewer ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self' https://checkout.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com",
     "report-uri /csp-report"
@@ -7883,15 +7884,13 @@ async function appHandler(req, res) {
 
   // Check local files
   let localPath = path.resolve(PUBLIC_DIR, `.${pathname}`);
-  if (pathname === '/assets/spline/scene.bin') {
-    localPath = path.resolve(PUBLIC_DIR, 'assets', 'spline', 'scene.splinecode');
-  }
   const publicRoot = path.resolve(PUBLIC_DIR) + path.sep;
   if (!localPath.startsWith(publicRoot)) {
     return sendJson(res, 403, { success: false, message: 'Forbidden' });
   }
   // Limit filesystem access to storefront assets and supported legacy routes.
   const publicFile = pathname.startsWith('/assets/') || pathname.startsWith('/images/') ||
+    pathname.startsWith('/sd-garments-3d/') ||
     ['/tick.mp3', '/background.png', '/collections.html', '/product.html', '/track.html',
      '/data/collections.json', '/data/customers.json', '/data/subscribers.json',
      '/data/settings.json', '/data/reviews.json', '/data/discounts.json'].includes(pathname);

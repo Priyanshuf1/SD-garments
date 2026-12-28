@@ -246,7 +246,7 @@ button {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5) !important;
 }
 
-#allyrich-spline-canvas {
+#sd-garments-showcase iframe {
   contain: layout paint;
 }
 
@@ -2437,7 +2437,7 @@ product-card {
   contain-intrinsic-size: 0 400px;
 }
 
-#hand-showcase {
+#sd-garments-showcase {
   contain: layout style;
 }
 

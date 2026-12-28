@@ -130,16 +130,40 @@ async function runTests() {
     check('Non-existent 999999 returns serviceable: false', pinResNonServiceable.json && pinResNonServiceable.json.serviceable === false);
 
     // -----------------------------------------------------------------
-    // 2. allyrich-3d-hero.js Performance & 60 FPS Engine
+    // 2. SD Garments 3D Storefront Viewer (sd-garments-3d/index.html)
     // -----------------------------------------------------------------
-    console.log('\n[2] Testing 3D Hero Performance Optimizations (assets/js/allyrich-3d-hero.js):');
-    const heroCode = fs.readFileSync(path.join(__dirname, 'assets/js/allyrich-3d-hero.js'), 'utf8');
-
+    console.log('\n[2] Testing 3D Storefront Viewer (sd-garments-3d/index.html):');
+    const viewerHtml = fs.readFileSync(path.join(__dirname, 'sd-garments-3d/index.html'), 'utf8');
     const home = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-    check('Homepage does not preload the WebGL scene or runtime', !/<link[^>]+(?:runtime\.js|scene\.splinecode)/i.test(home));
-    check('Phone poster has a decodable WebP header', fs.readFileSync(path.join(__dirname, 'assets/hero-hand.webp')).toString('ascii', 8, 12) === 'WEBP');
-    check('3D resources load on demand', heroCode.includes('await import(') && heroCode.includes('IntersectionObserver'));
-    check('Renderer caps resolution and stops at rest', heroCode.includes('Math.min(devicePixelRatio') && heroCode.includes('app.stop()'));
+    check('Homepage replaces hand model with lazy SD Garments 3D iframe',
+      home.includes('src="/sd-garments-3d/index.html"') &&
+      home.includes('loading="lazy"') &&
+      !home.includes('allyrich-3d-hero.js') &&
+      !home.includes('hero-hand.webp') &&
+      !fs.existsSync(path.join(__dirname, 'assets/js/allyrich-3d-hero.js')) &&
+      !fs.existsSync(path.join(__dirname, 'assets/spline/scene.splinecode'))
+    );
+    check('Homepage does not preload WebGL scene or Spline runtime', !/<link[^>]+(?:runtime\.js|scene\.splinecode)/i.test(home));
+    check('3D viewer is self-hosted with no external CDN URLs',
+      viewerHtml.includes('./vendor/three/build/three.module.js') &&
+      viewerHtml.includes('./scene/buildStore.js') &&
+      !/https?:\/\//i.test(viewerHtml)
+    );
+    check('3D viewer caps pixelRatio and honors prefers-reduced-motion',
+      viewerHtml.includes('Math.min(window.devicePixelRatio, 2)') &&
+      viewerHtml.includes('prefers-reduced-motion: reduce')
+    );
+    const viewerRes = await get('/sd-garments-3d/index.html');
+    const rootRes = await get('/');
+    const viewerCsp = viewerRes.headers['content-security-policy-report-only'] || viewerRes.headers['content-security-policy'] || '';
+    const rootCsp = rootRes.headers['content-security-policy-report-only'] || rootRes.headers['content-security-policy'] || '';
+    check('Only /sd-garments-3d/ permits same-origin framing while / remains DENY',
+      viewerRes.status === 200 &&
+      viewerRes.headers['x-frame-options'] === 'SAMEORIGIN' &&
+      viewerCsp.includes("frame-ancestors 'self'") &&
+      rootRes.headers['x-frame-options'] === 'DENY' &&
+      rootCsp.includes("frame-ancestors 'none'")
+    );
 
     // -----------------------------------------------------------------
     // 3. review-fisheye.js Performance & GPU Optimization
@@ -173,7 +197,7 @@ async function runTests() {
       customCss.includes('transform: translateZ(0)')
     );
 
-    check('#allyrich-spline-canvas has contain: layout paint in custom.css or index.html', 
+    check('#sd-garments-showcase iframe has contain: layout paint in custom.css or index.html', 
       customCss.includes('contain: layout paint') || indexHtml.includes('contain: layout paint')
     );
 
@@ -259,8 +283,10 @@ async function runTests() {
     const checkoutHtml = fs.readFileSync(path.join(__dirname, 'checkout.html'), 'utf8');
     const aiSupportCss = fs.readFileSync(path.join(__dirname, 'assets/css/ai-support.css'), 'utf8');
 
-    check('3D Hero ResizeObserver preserves DPR clamping on resize', 
-      heroCode.includes('new ResizeObserver(layout)') && heroCode.includes('app._getPixelRatio')
+    check('3D viewer cleans up resources on pagehide and clamps DPR on resize', 
+      viewerHtml.includes("addEventListener('pagehide'") &&
+      viewerHtml.includes('renderer.dispose()') &&
+      viewerHtml.includes("addEventListener('resize'")
     );
 
     check('PDP mobile sticky bar has z-index: 9999 and coordinates pdp-sticky-active on body', 
