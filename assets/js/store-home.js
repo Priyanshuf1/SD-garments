@@ -78,22 +78,16 @@
     item.append(figure,info);
     return item;
   }
-  async function loadReviews() {
-    const response = await fetch('/api/published-reviews');
-    if (!response.ok) return;
-    const {reviews} = await response.json();
-    const section = document.querySelector('#client-voices');
-    const stage = section.querySelector('#review-canvas-container');
-    if (reviews.length) {
-      const mean = reviews.reduce((sum,r)=>sum+r.rating,0)/reviews.length;
-      section.querySelector('.review-hero-rating-summary').hidden = false;
-      const stars = Math.round(mean);
-      section.querySelector('.review-hero-stars').textContent = '★'.repeat(stars)+'☆'.repeat(5-stars);
-      section.querySelector('.review-hero-score').textContent = mean.toFixed(1)+' / 5 · '+reviews.length+(reviews.length===1?' review':' reviews');
-    }
-    // Limit simultaneous textures on mobile. All approved photos remain on /reviews.
-    const photos = reviews.filter(r=>r.photo).map(r=>r.photo).slice(0,24);
-    if (!photos.length) return;
+  const LOOKBOOK_FALLBACK = [
+    '/assets/videos/hero_mobile.jpg',
+    '/assets/videos/lookbook1_mobile_poster.jpg',
+    '/assets/videos/showcase2_poster.jpg',
+    '/assets/videos/hero_desktop.jpg',
+    '/assets/videos/lookbook1_desktop_poster.jpg',
+    '/assets/footer-ruins.webp',
+    '/assets/spline-phone-screen.jpg'
+  ];
+  function mountGalleryReel(section, stage, photos, altText) {
     stage.parentElement.hidden = false;
     const observer = new IntersectionObserver(async ([entry])=>{
       if (!entry.isIntersecting) return;
@@ -108,12 +102,41 @@
         for (const url of photos) {
           const image = new Image();
           image.src = url;
-          image.alt = 'Customer review photo';
+          image.alt = altText;
           stage.append(image);
         }
       }
     }, {rootMargin:'400px'});
     observer.observe(stage);
+  }
+  async function loadReviews() {
+    const section = document.querySelector('#client-voices');
+    const stage = section.querySelector('#review-canvas-container');
+    const headingLink = section.querySelector('.review-hero-title a');
+    let reviews = [];
+    try {
+      const response = await fetch('/api/published-reviews');
+      if (response.ok) reviews = (await response.json()).reviews || [];
+    } catch (error) { console.warn('Review feed unavailable',error); }
+    if (reviews.length) {
+      const mean = reviews.reduce((sum,r)=>sum+r.rating,0)/reviews.length;
+      section.querySelector('.review-hero-rating-summary').hidden = false;
+      const stars = Math.round(mean);
+      section.querySelector('.review-hero-stars').textContent = '★'.repeat(stars)+'☆'.repeat(5-stars);
+      section.querySelector('.review-hero-score').textContent = mean.toFixed(1)+' / 5 · '+reviews.length+(reviews.length===1?' review':' reviews');
+    }
+    // Limit simultaneous textures on mobile. All approved photos remain on /reviews.
+    const photos = reviews.filter(r=>r.photo).map(r=>r.photo).slice(0,24);
+    if (photos.length) {
+      if (headingLink) headingLink.textContent = 'Let Clients Speak For Us';
+      stage.setAttribute('aria-label', 'Review photos. Swipe or use the arrow keys.');
+      mountGalleryReel(section, stage, photos, 'Customer review photo');
+    } else {
+      // Show ALLEYRICH-owned campaign visuals honestly labeled as a Lookbook until real customer photos are approved.
+      if (headingLink) headingLink.textContent = 'ALLEYRICH Lookbook';
+      stage.setAttribute('aria-label', 'ALLEYRICH lookbook reel. Swipe or use the arrow keys.');
+      mountGalleryReel(section, stage, LOOKBOOK_FALLBACK, 'ALLEYRICH lookbook campaign frame');
+    }
   }
   loadReviews().catch(error => console.warn('Review feed unavailable',error));
   async function populate() {
