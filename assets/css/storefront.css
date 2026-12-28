@@ -85,7 +85,21 @@ body:has(#product-grid) {color:#000}
 .browse-all {line-height:20.22px}
 
 html:has(.store-home), body.store-home,body.store-home #main {background-color:#c4c4c4!important}
-#store-header:not(.past-top) .store-bar {background:transparent!important}
+#store-header:not(.past-top) .store-bar {background:linear-gradient(#080808ed,#111b)!important;border-bottom:1px solid #d7bc8055}
+#store-header #departments {gap:clamp(15px,1.6vw,32px);letter-spacing:.05em}
+#store-header #departments summary:hover,#departments a:hover {color:#e1c695}
+.slideshow__slide {background:center/cover url(/assets/videos/hero_desktop.jpg)}
+@media(max-width:699px){.slideshow__slide {background-image:url(/assets/videos/hero_mobile.jpg)}}
+#client-gallery,#client-voices {text-align:center;padding:32px 0;overflow:hidden}
+#client-gallery h2,#client-voices h2 {font:400 clamp(16px,2vw,25px) Georgia,serif;letter-spacing:.19em}
+#gallery-stage {position:relative;height:clamp(250px,32vw,460px);margin:32px auto;perspective:1100px;touch-action:pan-y}
+#gallery-stage img {height:100%;aspect-ratio:3/4;object-fit:cover;position:absolute;left:50%;top:0;transition:transform .65s ease,opacity .5s}
+.gallery-nav {display:flex;justify-content:center;gap:14px}
+.gallery-nav button {border:1px solid #18181866;border-radius:50%;width:46px;height:46px;background:transparent;color:black;font-size:20px}
+.gallery-nav button:hover {background:black;color:white}
+#client-voices {border-top:1px solid #0002}
+#client-voices p {max-width:560px;margin:16px auto;padding:0 20px;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:reduce){#gallery-stage img{transition:none}}
 #store-header.past-top .store-bar {background:#101110!important}
 html:has(#sidebar-menu[open]) {overflow:hidden}
 #store-footer .site-footer__newsletter-input {
