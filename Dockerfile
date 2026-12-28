@@ -27,7 +27,7 @@ FROM node:20-alpine AS runner
 WORKDIR /usr/src/app
 
 # Install dumb-init for proper Linux PID 1 signal forwarding (SIGTERM / SIGINT)
-RUN apk add --no-cache dumb-init wget
+RUN apk upgrade --no-cache && apk add --no-cache dumb-init wget
 
 # Set production environment variables
 ENV NODE_ENV=production \
