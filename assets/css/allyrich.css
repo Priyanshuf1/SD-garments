@@ -2326,3 +2326,21 @@ body .product-card__title-row .product-card__quick-add-button {
     padding: 7px 10px 7px 8px !important;
   }
 }
+
+@media (max-width: 680px) {
+  .site-header .site-header__inner {padding:10px 8px!important;gap:6px!important;flex-wrap:wrap}
+  .site-header .site-header__inner > div {gap:4px!important}
+  .site-header .site-header__inner .header-actions-group {gap:0!important}
+  .site-header .site-header__inner .allyrich-header-brand-name {font-size:15px!important;letter-spacing:.08em!important}
+  .site-header .site-header__inner .allyrich-header-logo-img {width:32px!important;height:32px!important}
+  .site-header-clean > div {flex-wrap:wrap;row-gap:12px}
+  .site-header-clean .site-nav {order:3;width:100%;overflow-x:auto;white-space:nowrap;gap:16px!important}
+  .policy-table {display:block;max-width:100%;overflow-x:auto}
+  .search-box-card {flex-direction:column}
+  .search-box-card input {min-width:0;width:100%;box-sizing:border-box}
+  .search-box-card #track-btn {justify-content:center}
+}
+@media (max-width: 360px) {
+  .site-header .site-header__inner .allyrich-header-brand-name {font-size:13px!important}
+  .site-header .site-header__inner .action-touch-btn {min-width:34px!important;width:34px!important}
+}

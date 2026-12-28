@@ -625,7 +625,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Barlow:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;1,300&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=fix2">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=store26">
   <script>document.documentElement.classList.add('no-loader');</script>
 </head>
 <body>
@@ -698,7 +698,7 @@
             <div class="nav-mega-col">
               <div class="nav-mega-col-title">SPECIALTY</div>
               <a href="/collections/mens-coord-sets" class="nav-dropdown-link">Co-ord Sets</a>
-              <a href="/collections/clearance-sale" class="nav-dropdown-link" style="color:#ff4d4d; font-weight:800;">SALE ARCHIVE</a>
+              <a href="/collections/clearance" class="nav-dropdown-link" style="color:#ff4d4d; font-weight:800;">SALE ARCHIVE</a>
             </div>
           </div>
         </div>
@@ -1136,10 +1136,10 @@
   <div id="mobile-nav-backdrop" onclick="closeMobileNav()" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:99998; backdrop-filter:blur(2px);"></div>
 
 
-  <script src="/assets/js/app.js?v=brand1"></script>
+  <script src="/assets/js/app.js?v=store26"></script>
   <script src="/assets/js/wishlist.js?v=brand1"></script>
   <script src="/assets/js/auth.js?v=brand1"></script>
-  <script src="/assets/js/quick-buy.js?v=brand1"></script>
+  <script src="/assets/js/quick-buy.js?v=store26"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       const params = new URLSearchParams(window.location.search);
@@ -1232,7 +1232,7 @@
         "@type": "Product",
         "name": currentProduct.title,
         "image": (currentProduct.images && currentProduct.images[0]?.src) || '',
-        "description": currentProduct.description || `${currentProduct.title} crafted in premium heavyweight cotton by ALLEYRICH.`,
+        "description": currentProduct.description || (currentProduct.body_html || '').replace(/<[^>]*>/g, ' ').trim() || undefined,
         "brand": {
           "@type": "Brand",
           "name": "ALLEYRICH"
@@ -1242,7 +1242,7 @@
           "url": `https://alleyrich.com/products/${currentProduct.handle}`,
           "priceCurrency": "INR",
           "price": parseFloat(((currentProduct.variants && currentProduct.variants[0]) || {}).price ?? currentProduct.price ?? 1000),
-          "availability": "https://schema.org/InStock"
+          "availability": (currentProduct.variants || []).some(v => v.available !== false && Number(v.inventory_quantity) > 0) ? "https://schema.org/InStock" : "https://schema.org/OutOfStock"
         }
       });
       document.getElementById('breadcrumb-title').textContent = currentProduct.title;
@@ -1398,7 +1398,7 @@
       function refreshQuantity() {
         const count = Number(selectedVariantObj.inventory_quantity);
         qtyVal.textContent = qty;
-        plus.disabled = !anyInStock || qty >= count;
+        plus.disabled = !anyInStock || qty >= Math.min(10, count);
         minus.disabled = qty <= 1;
         const note = document.getElementById('size-stock-note');
         note.hidden = !single;

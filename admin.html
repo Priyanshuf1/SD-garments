@@ -2506,6 +2506,12 @@
       <div class="form-group">
         <label class="form-label">Tags (comma-separated)</label>
         <input type="text" id="edit-prod-tags" placeholder="Shop, Pants, Baggy, Unisex">
+          <label for="edit-sub-category">Subcategory</label>
+          <input type="text" id="edit-sub-category">
+          <label for="edit-fit">Fit</label>
+          <input type="text" id="edit-fit">
+          <label for="edit-description">Description &amp; specifications (HTML supported)</label>
+          <textarea id="edit-description" rows="5" style="width:100%"></textarea>
       </div>
     </div>
     <div class="modal-footer">
@@ -3734,7 +3740,7 @@ const Admin = {
         (p.product_type && p.product_type.toLowerCase() === category.toLowerCase());
 
       let matchStock = true;
-      const q = (p.variants || []).reduce((sum,v) => sum + Number(v.inventory_quantity || 0), 0);
+      const q = (p.variants || []).reduce((sum,v) => sum + (v.available === false ? 0 : Number(v.inventory_quantity || 0)), 0);
       if (stock === 'in_stock') matchStock = q > 10;
       else if (stock === 'low_stock') matchStock = q > 0 && q <= 10;
       else if (stock === 'out_of_stock') matchStock = q <= 0;
@@ -3777,7 +3783,7 @@ const Admin = {
     tbody.innerHTML = pageItems.map(p => {
       const price = p.variants?.[0]?.price || p.price || '1000';
       const comparePrice = p.variants?.[0]?.compare_at_price || p.compare_at_price || '';
-      const stock = (p.variants || []).reduce((sum,v) => sum + Number(v.inventory_quantity || 0), 0);
+      const stock = (p.variants || []).reduce((sum,v) => sum + (v.available === false ? 0 : Number(v.inventory_quantity || 0)), 0);
       const img = p.images?.[0]?.src || '/assets/photo-pending.svg';
       const hoverImg = p.images?.[1]?.src || p.hoverImage || '';
       const cat = p.category || p.product_type || 'Streetwear';
@@ -4100,6 +4106,7 @@ const Admin = {
     // Clean empty state - ZERO prefilled demo images
     document.getElementById('edit-prod-image').value = '';
     document.getElementById('edit-prod-hover-image').value = '';
+    for (const id of ['edit-sub-category','edit-fit','edit-description']) document.getElementById(id).value = '';
     document.getElementById('edit-prod-tags').value = 'Shop, New Arrivals, Unisex';
     
     this.switchPhotoTab('primary', 'link');
@@ -4131,6 +4138,9 @@ const Admin = {
     document.getElementById('edit-prod-title').value = p.title || '';
     document.getElementById('edit-prod-price').value = p.variants?.[0]?.price ?? p.price ?? '1000';
     document.getElementById('edit-prod-compare').value = p.variants?.[0]?.compare_at_price ?? p.compare_at_price ?? '';
+    document.getElementById('edit-sub-category').value = p.sub_category || '';
+    document.getElementById('edit-fit').value = p.fit || '';
+    document.getElementById('edit-description').value = p.body_html || '';
     const catVal = p.category || p.department || p.sub_category || 'Top Wear';
     const selectEl = document.getElementById('edit-prod-category');
     if (selectEl) {
@@ -4329,6 +4339,7 @@ const Admin = {
       selling_price: price || '1000',
       real_price: compare_at_price,
       category,
+      department: document.getElementById('edit-prod-category').selectedOptions[0]?.parentElement.label,
       product_type: category,
       stock,
       homepage_section,
@@ -4340,6 +4351,10 @@ const Admin = {
 
     const isEdit = Boolean(id);
     const previous = this.products.find(p => String(p.id) === id);
+    for (const [field, input] of Object.entries({sub_category:'edit-sub-category', fit:'edit-fit', body_html:'edit-description'})) {
+      const value = document.getElementById(input).value;
+      if (value !== (previous?.[field] || '')) payload[field] = value;
+    }
     if (previous) {
       // Avoid replacing per-size pricing or newly sold stock on unrelated edits.
       const variant = previous.variants?.[0];
@@ -4353,6 +4368,7 @@ const Admin = {
         delete payload.real_price;
       }
       if (category === (previous.category || previous.department || previous.sub_category || 'Top Wear')) {
+        delete payload.department;
         delete payload.category;
         delete payload.product_type;
       }

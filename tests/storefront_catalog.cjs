@@ -1,0 +1,64 @@
+// Uses an ephemeral local store and never touches customer data.
+const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
+const {randomUUID} = require('node:crypto');
+const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ar-catalog-'));
+const data = path.join(folder,'data');
+fs.mkdirSync(data);
+fs.mkdirSync(path.join(folder,'assets','js'),{recursive:true});
+for (const file of ['lib','server.js','assets/js/catalog-match.js']) fs.cpSync(file,path.join(folder,file),{recursive:true});
+fs.writeFileSync(path.join(data,'products.json'),JSON.stringify({products:[{id:17,title:'Test item',handle:'item',variants:[]}]}));
+fs.writeFileSync(path.join(data,'reviews.json'),'[]');
+for (const key of Object.keys(process.env)) {
+  if (/SUPABASE|REDIS|DATABASE|RDS_|^PG|BREVO|SMTP|RESEND|TWILIO|CASHFREE|RAZORPAY|ADMIN_|SECRET/.test(key)) delete process.env[key];
+}
+const admin = randomUUID();
+Object.assign(process.env,{NODE_PATH:path.resolve('node_modules'),NODE_ENV:'test',ALLOW_JSON_FALLBACK:'true',
+  ADMIN_SECRET_KEY:admin,AUTH_SESSION_SECRET:randomUUID()});
+require('module').Module._initPaths();
+const server = require(path.join(folder,'server.js')).server;
+server.listen(0,'127.0.0.1',async()=>{
+  try {
+    const root = 'http://127.0.0.1:'+server.address().port;
+    async function call(url,method='GET',body,token,expected=200) {
+      const headers = {'Content-Type':'application/json'};
+      if (token) headers.Authorization = 'Bearer '+token;
+      const res = await fetch(root+url,{method,headers,body:body ? JSON.stringify(body) : undefined});
+      assert.equal(res.status,expected,method+' '+url+' got '+res.status+' expected '+expected);
+      if (expected>=400) return;
+      if (res.headers.get('content-type')==='image/jpeg') return Buffer.from(await res.arrayBuffer());
+      return res.json();
+    }
+    const base = '/api/admin/products';
+    const {product} = await call(base,'POST',{
+      title:'Party jumpsuit',category:'New Born',price:800,
+      images:[{src:'/front.jpg'},{src:'/back.jpg'}],
+      variants:[{title:'0-3 months',inventory_quantity:2},{title:'3-6 months',inventory_quantity:0}]
+    },admin,201);
+    assert.equal(product.department,'Kids Wear');
+    const category = '/api/products?collection=baby-jumpsuits';
+    assert.equal((await call(category)).products.length,1);
+    const item = base+'/'+product.id;
+    const change = {id:product.variants[0].id,title:'0-3 months',original:2,inventory_quantity:1};
+    const {product:updated} = await call(item,'PUT',{
+      sizeChanges:[change],body_html:'Details',fit:'Relaxed',sub_category:'Jumpsuits',images:[]
+    },admin);
+    assert.equal(updated.variants[0].inventory_quantity,1);
+    assert.equal(updated.variants[1].inventory_quantity,0);
+    assert.equal(updated.images.length,0);
+    assert.ok(!updated.image && !updated.hoverImage);
+    await call(item,'PUT',{sizeChanges:[change]},admin,409);
+    const saved = (await call(category)).products[0];
+    assert.equal(saved.fit,'Relaxed');
+    assert.equal(saved.sub_category,'Jumpsuits');
+    assert.equal(saved.body_html,'Details');
+    assert.ok(!JSON.stringify(saved).includes('/front.jpg'));
+    console.log('PASS create, department, collection, stock conflict, description and gallery removal');
+  } catch (err) {
+    console.error(err);
+    process.exitCode=1;
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    fs.rmSync(folder,{recursive:true,force:true});
+  }
+});

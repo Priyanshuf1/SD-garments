@@ -3899,6 +3899,7 @@ void main() {
   }
 
   playTick(gainVal = 0.8) {
+    if (window.__reviewGallery?.isMuted) return;
     if (!this.ctx || this.ctx.state !== 'running') return;
 
     const now = this.ctx.currentTime || 0;

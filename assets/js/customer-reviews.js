@@ -8,6 +8,11 @@
     fields.productId.value = new URLSearchParams(location.search).get('productId') || '';
   }).catch(()=>{message.textContent='Could not load products. Please refresh.';});
 
+  if (!window.AuthEngine?.getToken()) {
+    const note = document.createElement('p');
+    note.textContent = 'Sign in to your account before writing a review.';
+    form.prepend(note);
+  }
   form.addEventListener('submit',async event=>{
     event.preventDefault();
     const button = form.querySelector('button');

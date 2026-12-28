@@ -93,7 +93,7 @@
       if (!entry.isIntersecting) return;
       observer.disconnect();
       try {
-        const {mountReel} = await import('/assets/js/review-fisheye.js?v=reviewPhotos6');
+        const {mountReel} = await import('/assets/js/review-fisheye.js?v=store26');
         mountReel(photos);
       } catch (error) {
         console.warn('WebGL reel unavailable',error);
@@ -140,9 +140,9 @@
   }
   loadReviews().catch(error => console.warn('Review feed unavailable',error));
   async function populate() {
-    const response = await fetch('/api/products');
+    const response = await (window.homeCatalogRequest = fetch('/api/products'));
     if (!response.ok) throw Error('Catalog unavailable');
-    const {products} = await response.json();
+    const {products} = await response.clone().json();
     for (const section of document.querySelectorAll('[data-shelf]')) {
       const track = section.querySelector('.shelf-track');
       const ranks = new Map(track.dataset.order.split(' ').map((h,i)=>[h,i]));

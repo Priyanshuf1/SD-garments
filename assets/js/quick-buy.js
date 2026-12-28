@@ -129,7 +129,8 @@
 
     async fetchCatalog() {
       try {
-        const res = await fetch('/api/products');
+        const res = window.homeCatalogRequest ? (await window.homeCatalogRequest).clone() : await fetch('/api/products');
+        delete window.homeCatalogRequest;
         if (res.ok) {
           const data = await res.json();
           this.products = data.products || (Array.isArray(data) ? data : []);
@@ -246,6 +247,7 @@
       const isAvail = (v) => v && v.available !== false && Number(v.inventory_quantity ?? 0) > 0;
       const firstAvail = variants.find(isAvail) || variants[0] || {};
       const anyAvail = variants.some(isAvail);
+      let chosen = firstAvail;
       this.selectedSize = firstAvail.title || firstAvail.option1 || 'Default';
 
       const price = Number(firstAvail.price || product.price || 1000);
@@ -318,6 +320,8 @@
           btn.classList.add('selected');
           this.selectedSize = btn.getAttribute('data-size');
           const vObj = variants[Number(btn.getAttribute('data-idx'))];
+          chosen = vObj;
+          valEl.textContent = this.quantity = 1;
           if (vObj && vObj.price !== undefined) {
             const priceEl = document.getElementById('qb-price-current');
             if (priceEl) priceEl.textContent = `₹ ${Number(vObj.price).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -334,7 +338,7 @@
         }
       };
       document.getElementById('qb-qty-plus').onclick = () => {
-        if (this.quantity < 10) {
+        if (this.quantity < Math.min(10, chosen?.inventory_quantity ?? 0)) {
           this.quantity++;
           valEl.textContent = this.quantity;
         }
@@ -388,7 +392,7 @@
           : ((String(item.id) === String(p.id) || item.handle === p.handle) && item.size === this.selectedSize)
       ));
 
-      if (Number(cart[existingIndex]?.quantity || 0) + this.quantity > Number(matchedVariant.inventory_quantity)) {
+      if (Number(cart[existingIndex]?.quantity || 0) + this.quantity > Math.min(10, matchedVariant.inventory_quantity)) {
         const value = document.getElementById('quick-buy-content');
         let notice = value.querySelector('[role="alert"]');
         if (!notice) { notice = document.createElement('p'); notice.role = 'alert'; value.append(notice); }
@@ -807,7 +811,7 @@
     changeCartQty(idx, delta) {
       const cart = this.getCart();
       if (!cart[idx]) return;
-      if (delta > 0 && Number(cart[idx].quantity) + delta > cart[idx].stockLimit) return;
+      if (delta > 0 && Number(cart[idx].quantity) + delta > Math.min(10, cart[idx].stockLimit ?? 10)) return;
       cart[idx].quantity = (Number(cart[idx].quantity) || 1) + delta;
       if (cart[idx].quantity <= 0) {
         cart.splice(idx, 1);
