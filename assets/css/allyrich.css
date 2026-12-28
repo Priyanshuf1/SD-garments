@@ -2301,3 +2301,28 @@ body .product-card__title-row .product-card__quick-add-button {
     padding-bottom: 84px !important;
   }
 }
+
+/* === Fix2: PDP desktop 7-link header clearance & narrow mobile pill gap === */
+@media (min-width: 1181px) and (max-width: 1520px) {
+  .site-header__nav {
+    gap: clamp(0.45rem, 0.8vw, 1.05rem) !important;
+  }
+  .site-header__nav .nav-link,
+  .site-header__nav a,
+  .site-header .header-nav-link {
+    font-size: 0.72rem !important;
+    letter-spacing: 0.03em !important;
+  }
+}
+@media (max-width: 420px) {
+  #ar-chat-trigger-btn {
+    left: 10px !important;
+    padding: 8px 11px 8px 10px !important;
+    font-size: 0.65rem !important;
+    letter-spacing: 0.07em !important;
+  }
+  #ar-ai-launcher {
+    right: 10px !important;
+    padding: 7px 10px 7px 8px !important;
+  }
+}
