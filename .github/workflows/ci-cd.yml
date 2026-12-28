@@ -232,6 +232,14 @@ jobs:
             sudo docker compose config --quiet
             sudo docker compose build web
             sudo docker compose up -d
-            curl --fail --retry 10 --retry-delay 3 --retry-connrefused --max-time 8 http://localhost:3000/api/health
+            HEALTH_OK=0
+            for i in $(seq 1 30); do
+              if curl --fail --silent --show-error --max-time 5 http://localhost:3000/api/health; then
+                HEALTH_OK=1
+                break
+              fi
+              sleep 2
+            done
+            [ "$HEALTH_OK" -eq 1 ] || { echo "Storefront health check failed after 60s"; sudo docker compose logs --tail=50 web; exit 1; }
             curl --fail http://localhost:3000/pages/track-order.html || curl --fail http://localhost/pages/track-order.html || exit 1
             echo "🚀 Deployment successfully verified on AWS EC2!"

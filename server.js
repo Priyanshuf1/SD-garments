@@ -532,6 +532,7 @@ function serveVideoWithRange(req, res, filePath) {
   const stat = fs.statSync(filePath);
   const fileSize = stat.size;
   const range = req.headers.range;
+  const contentType = MIME_TYPES[path.extname(filePath).toLowerCase()] || 'video/mp4';
 
   if (range) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
@@ -553,13 +554,13 @@ function serveVideoWithRange(req, res, filePath) {
       'Content-Range': `bytes ${start}-${end}/${fileSize}`,
       'Accept-Ranges': 'bytes',
       'Content-Length': chunksize,
-      'Content-Type': 'video/mp4'
+      'Content-Type': contentType
     });
     file.pipe(res);
   } else {
     res.writeHead(200, {
       'Content-Length': fileSize,
-      'Content-Type': 'video/mp4',
+      'Content-Type': contentType,
       'Accept-Ranges': 'bytes'
     });
     fs.createReadStream(filePath).pipe(res);
