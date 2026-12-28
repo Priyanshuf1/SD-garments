@@ -2278,3 +2278,26 @@ body .product-card__title-row .product-card__quick-add-button {
   .site-footer .site-footer__newsletter-input { flex: auto; width: 100%; }
 }
 @media(prefers-reduced-motion: reduce) { .ar-ticker-track { animation: none; } }
+
+/* === Fix: header responsive breakpoints & floating widget clearance === */
+@media (min-width: 1181px) {
+  .mobile-menu-trigger { display: none !important; }
+  .site-header .header-actions-group,
+  .site-header .header-actions { flex-shrink: 0 !important; }
+  .site-header__nav {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding-inline: 0.75rem;
+    gap: clamp(0.65rem, 1.1vw, 1.4rem) !important;
+  }
+}
+@media (max-width: 768px) {
+  body.pdp-sticky-active #ar-chat-trigger-btn,
+  body:has(.pdp-mobile-sticky-bar.visible) #ar-chat-trigger-btn {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+    transition: bottom 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .site-footer__bottom {
+    padding-bottom: 84px !important;
+  }
+}

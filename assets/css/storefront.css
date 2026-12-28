@@ -10,7 +10,7 @@ svg { display:block; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 :focus-visible { outline:2px solid currentColor; outline-offset:3px; }
 body.store-home {color:#000; --edge:20px; --space:32px; --between:24px; --gutter:5px; --row:min(300px,65%); }
-#store-header { height:0; color:white; }
+#store-header { position:fixed; top:0; left:0; right:0; z-index:1000; height:auto; color:white; }
 #store-header .header { display:grid; align-items:center; grid-template-columns:auto 1fr auto; gap:20px; padding:10.4px 8px; }
 .header__logo { grid-column:2; grid-row:1; font-size:28px; }
 .header__primary-nav,.header__secondary-nav { display:flex; align-items:center; }
@@ -135,3 +135,5 @@ html:has(#sidebar-menu[open]) {overflow:hidden}
   #store-header .header__secondary-nav a {min-width:32px!important;min-height:32px!important}
 }
 @media(max-width:330px){#store-header .header {gap:16px}}
+
+@media(max-width:768px){.site-footer__bottom{padding-bottom:84px}}

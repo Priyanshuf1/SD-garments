@@ -77,20 +77,26 @@ async function createReview(req, res, customer = null) {
     date:new Date().toISOString()
   };
   if (customer) review.customerId = customer.id;
-  // A fresh volume starts empty. Avoid overwriting an existing file if parsing failed.
-  const reviews = readJsonFile('reviews.json', fs.existsSync(path.join(DATA_DIR,'reviews.json')) ? null : []);
-  if (!Array.isArray(reviews)) return sendJson(res,503,{success:false,message:'Reviews temporarily unavailable.'});
-  if (photo) review.photoKey = reviewPhotos.save(photo);
-  reviews.unshift(review);
-  if (!writeJsonFile('reviews.json',reviews)) {
-    reviewPhotos.remove(review.photoKey);
-    return sendJson(res,503,{success:false,message:'Could not save the review.'});
-  }
-  return sendJson(res,201,customer ? {success:true,status:review.status} : {success:true,review});
+  const run = async () => {
+    // A fresh volume starts empty. Avoid overwriting an existing file if parsing failed.
+    const reviews = readJsonFile('reviews.json', fs.existsSync(path.join(DATA_DIR,'reviews.json')) ? null : []);
+    if (!Array.isArray(reviews)) return sendJson(res,503,{success:false,message:'Reviews temporarily unavailable.'});
+    if (photo) review.photoKey = reviewPhotos.save(photo);
+    reviews.unshift(review);
+    if (!writeJsonFile('reviews.json',reviews)) {
+      reviewPhotos.remove(review.photoKey);
+      return sendJson(res,503,{success:false,message:'Could not save the review.'});
+    }
+    return sendJson(res,201,customer ? {success:true,status:review.status} : {success:true,review});
+  };
+  const task = reviewMutationQueue.then(run, run);
+  reviewMutationQueue = task.catch(() => {});
+  return await task;
 }
 const otpCache = new Map();
 const cashfreeWebhookEvents = new Map();
 let orderMutationQueue = Promise.resolve();
+let reviewMutationQueue = Promise.resolve();
 const FREE_SHIPPING_THRESHOLD = 1999;
 const DEFAULT_SHIPPING_FEE = Number.isFinite(Number(process.env.SHIPPING_FEE_INR)) ? Math.max(0, Number(process.env.SHIPPING_FEE_INR)) : 99;
 const CASHFREE_API_VERSION = '2023-08-01';
@@ -1962,7 +1968,8 @@ async function handleGetProducts(req, res, parsedUrl) {
   const sort = parsedUrl.searchParams.get('sort');
 
   const adminCatalog = req.url.startsWith('/api/admin/');
-  const isDefaultQuery = !adminCatalog && !query && !collection && !category && !stock && !homepage_section && !sort;
+  const minimalFields = !adminCatalog && parsedUrl.searchParams.get('fields') === 'id,title';
+  const isDefaultQuery = !adminCatalog && !minimalFields && !query && !collection && !category && !stock && !homepage_section && !sort;
   if (isDefaultQuery) {
     const cached = await redis.cacheGet('alleyrich:catalog:products:public2:all');
     if (cached) return sendJson(res, 200, cached);
@@ -2007,7 +2014,7 @@ async function handleGetProducts(req, res, parsedUrl) {
   const responseData = {
     success: true,
     count: filtered.length,
-    products: adminCatalog ? filtered : filtered.map(displayProduct)
+    products: adminCatalog ? filtered : (minimalFields ? filtered.map(({id, title}) => ({id, title})) : filtered.map(displayProduct))
   };
   if (isDefaultQuery) {
     await redis.cacheSet('alleyrich:catalog:products:public2:all', responseData, 300);

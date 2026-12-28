@@ -3,7 +3,7 @@
   "brandTagline": "ARCHITECTURAL SILHOUETTES • HOMEGROWN IN INDIA • WORLDWIDE DELIVERY",
   "currency": "INR",
   "currencySymbol": "₹",
-  "freeShippingThreshold": 999,
+  "freeShippingThreshold": 1999,
   "supportEmail": "care@allyrich.com",
   "supportPhone": "+91 98765 43210",
   "supportWhatsApp": "+91 98765 43210",
@@ -14,7 +14,7 @@
     "ARCHITECTURAL SILHOUETTES CRAFTED FOR THE FEW"
   ],
   "flashSale": {
-    "enabled": true,
+    "enabled": false,
     "title": "EXCLUSIVE DROP SALE ENDS IN",
     "targetDate": "2026-10-31T23:59:59"
   },

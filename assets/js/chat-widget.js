@@ -13,6 +13,7 @@
   // Prevent multiple initializations
   if (window.__allyrichChatWidgetInitialized) return;
   window.__allyrichChatWidgetInitialized = true;
+  if (/^\/checkout(?:\.html)?(?:\/|$)/i.test(window.location.pathname)) return;
 
   const WHATSAPP_MESSAGE = encodeURIComponent('Hi ALLEYRICH Team, I have a query regarding my order / product.');
   const WHATSAPP_URL = `/contact/whatsapp?text=${WHATSAPP_MESSAGE}`;
@@ -30,7 +31,7 @@
       position: fixed;
       bottom: 24px;
       left: 24px;
-      z-index: 99998;
+      z-index: 9998;
       transform: translateZ(0);
       will-change: transform;
       display: inline-flex;
@@ -323,6 +324,8 @@
 
     /* Responsive adjustments */
     @media (max-width: 768px) {
+      body.pdp-sticky-active .ar-chat-trigger, body:has(.pdp-mobile-sticky-bar.visible) .ar-chat-trigger { bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important; }
+      body.ar-ai-chat-open .ar-chat-trigger { display: none !important; }
       .ar-chat-trigger {
         bottom: 18px;
         left: 16px;

@@ -1146,7 +1146,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Barlow:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;1,300&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=brand1">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=fix1">
   <script>document.documentElement.classList.add('no-loader');</script>
 <style>
   /* Zara Minimalist Product Card Layout (Matching #C4C4C4 Background with Black Text) */
@@ -1373,13 +1373,9 @@
   window.addEventListener('error', function(e) {
     if (e.target && e.target.tagName === 'IMG') {
       const src = e.target.getAttribute('src') || '';
-      if (src && !src.startsWith('/images/photo_')) {
+      if (src && !src.includes('/assets/photo-pending.svg')) {
         e.target.onerror = null;
-        const seed = e.target.alt || e.target.src || '1';
-        let hash = 0;
-        for (let i = 0; i < seed.length; i++) hash = ((hash << 5) - hash) + seed.charCodeAt(i);
-        const photoIdx = (Math.abs(hash) % 16) + 1;
-        e.target.src = '/images/photo_' + photoIdx + '.webp';
+        e.target.src = '/assets/photo-pending.svg';
       }
     }
   }, true);
@@ -1848,7 +1844,7 @@
 
     <!-- Free Delivery Banner -->
     <div style="background:#e8f5e9; border:1px solid #c8e6c9; border-radius:3px; padding:0.75rem; margin:1rem 0; font-size:0.75rem; text-align:center;">
-      <span style="color:#2e7d32; font-weight:800;">✓ FREE EXPRESS AIR DELIVERY</span> ON ALL ORDERS IN INDIA
+      <span style="color:#2e7d32; font-weight:800;">FREE EXPRESS SHIPPING</span> ON ORDERS OF ₹1,999+
     </div>
 
     <!-- Cart Items Container -->
@@ -1910,7 +1906,7 @@
             <a href="/pages/contact.html" onclick="if(window.openChatModal){window.openChatModal(); return false;}">Chat with Us</a>
             <a href="/track" target="_blank" rel="noopener">Track Order</a>
             <a href="/pages/shipping-policy.html">Shipping Policy</a>
-            <a href="/pages/refund-policy.html">Returns &amp; Exchanges</a>
+            <a href="/pages/returns.html">Returns &amp; Exchanges</a>
             <a href="/pages/size-guide.html" onclick="if(window.openSizeGuideModal){window.openSizeGuideModal(); return false;}">Size Guide</a>
           </div>
 
@@ -1966,6 +1962,14 @@
   <!-- ============================================================== -->
   <script>
     const CollectionEngine = {
+      esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); },
+      safeUrl(v, fallback = '/assets/photo-pending.svg') {
+        const raw = String(v ?? '').trim();
+        if (!raw) return fallback;
+        if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
+        try { const u = new URL(raw, window.location.origin); if (u.protocol === "https:" || u.protocol === "http:") return raw; } catch (_) {}
+        return fallback;
+      },
       allProducts: [],
       filteredProducts: [],
       activeCategory: 'all',
@@ -2276,17 +2280,6 @@
             }
           } catch (e1) {}
 
-          if (!products || products.length === 0) {
-            try {
-              const res2 = await fetch('/api/admin/products');
-              if (res2.ok) {
-                const data2 = await res2.json();
-                if (data2.success && Array.isArray(data2.products)) {
-                  products = data2.products;
-                }
-              }
-            } catch (e2) {}
-          }
 
           if (!products || products.length === 0) {
             try {
@@ -2893,21 +2886,25 @@
         grid.innerHTML = `
           <div style="grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.5rem; padding: 1.5rem 0;">
             ${colls.map(c => {
-              const img = c.image?.src || '/assets/photo-pending.svg';
+              const img = this.esc(this.safeUrl(c.image?.src));
+              const cTitle = this.esc(c.title);
+              const cDesc = this.esc(c.description || 'Exclusive limited streetwear capsule drop.');
+              const cHandleAttr = this.esc(c.handle);
+              const cHandleUrl = encodeURIComponent(String(c.handle || ''));
               return `
                 <div style="background:#0a0a0a; border:1px solid #222; border-radius:6px; overflow:hidden; display:flex; flex-direction:column; transition:transform 0.2s ease, border-color 0.2s ease;">
                   <div style="position:relative; aspect-ratio:16/9; background:#111; overflow:hidden;">
-                    <img src="${img}" alt="${c.title}" style="width:100%; height:100%; object-fit:cover; display:block;" onerror="this.src='/assets/photo-pending.svg'">
+                    <img src="${img}" alt="${cTitle}" style="width:100%; height:100%; object-fit:cover; display:block;" onerror="this.onerror=null;this.src='/assets/photo-pending.svg'">
                     <span style="position:absolute; top:10px; left:10px; background:rgba(0,0,0,0.75); color:#fff; font-size:11px; font-weight:800; letter-spacing:0.06em; padding:3px 8px; border-radius:2px; text-transform:uppercase;">
-                      ${c.products_count || 0} PRODUCTS
+                      ${Number(c.products_count) || 0} PRODUCTS
                     </span>
                   </div>
                   <div style="padding:1.25rem; flex:1; display:flex; flex-direction:column; justify-content:space-between;">
                     <div>
-                      <h3 style="font-size:1.05rem; font-weight:800; margin:0 0 0.5rem 0; letter-spacing:0.04em; color:#fff;">${c.title}</h3>
-                      <p style="font-size:0.85rem; color:#888; line-height:1.4; margin:0 0 1rem 0;">${c.description || 'Exclusive limited streetwear capsule drop.'}</p>
+                      <h3 style="font-size:1.05rem; font-weight:800; margin:0 0 0.5rem 0; letter-spacing:0.04em; color:#fff;">${cTitle}</h3>
+                      <p style="font-size:0.85rem; color:#888; line-height:1.4; margin:0 0 1rem 0;">${cDesc}</p>
                     </div>
-                    <a href="/collections/${c.handle}" onclick="event.preventDefault(); CollectionEngine.setCategory('${c.handle}', '/collections/${c.handle}');" style="display:inline-block; text-align:center; background:#fff; color:#000; padding:10px 18px; font-weight:800; font-size:0.8rem; letter-spacing:0.08em; text-transform:uppercase; text-decoration:none; border-radius:2px; transition:background 0.2s ease;">
+                    <a href="/collections/${cHandleUrl}" data-col-handle="${cHandleAttr}" onclick="event.preventDefault(); CollectionEngine.setCategory(this.dataset.colHandle, '/collections/' + encodeURIComponent(this.dataset.colHandle));" style="display:inline-block; text-align:center; background:#fff; color:#000; padding:10px 18px; font-weight:800; font-size:0.8rem; letter-spacing:0.08em; text-transform:uppercase; text-decoration:none; border-radius:2px; transition:background 0.2s ease;">
                       EXPLORE DROP →
                     </a>
                   </div>
@@ -2993,24 +2990,30 @@
           const isWishlisted = wishlistedHandles.has(p.handle);
           const isAboveFold = idx < 8;
 
+          const safeTitle = this.esc(p.title || 'Streetwear');
+          const safeHandleAttr = this.esc(p.handle);
+          const safeHandleUrl = encodeURIComponent(String(p.handle || ''));
+          const safeIdAttr = this.esc(p.id);
+          const safePrimaryImg = this.esc(this.safeUrl(primaryImg));
+          const safeSecondaryImg = secondaryImg ? this.esc(this.safeUrl(secondaryImg, '')) : '';
           return `
-            <product-card class="product-card" handle="${p.handle}">
+            <product-card class="product-card" handle="${safeHandleAttr}">
               <div class="product-card__figure">
                 <!-- Wishlist Heart Button -->
-                <button type="button" class="wishlist-btn ${isWishlisted ? 'is-wishlisted' : ''}" data-wishlist-handle="${p.handle}" aria-label="${isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}" aria-pressed="${isWishlisted ? 'true' : 'false'}">
+                <button type="button" class="wishlist-btn ${isWishlisted ? 'is-wishlisted' : ''}" data-wishlist-handle="${safeHandleAttr}" aria-label="${isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}" aria-pressed="${isWishlisted ? 'true' : 'false'}">
                   ${window.WishlistEngine ? window.WishlistEngine.getHeartSvg(isWishlisted) : '♥'}
                 </button>
 
-                <a href="/products/${p.handle}" class="product-card__media" draggable="false" data-instant>
-                  <img src="${primaryImg}" alt="${(p.title || 'Streetwear').replace(/"/g, '&quot;')}" loading="${isAboveFold ? 'eager' : 'lazy'}" ${idx < 4 ? 'fetchpriority="high"' : ''} decoding="async" class="product-card__image product-card__image--primary object-cover aspect-tall" onerror="this.onerror=null;this.src='/images/photo_' + ((Math.abs(Array.from(this.alt||'1').reduce((a,c)=>a+c.charCodeAt(0),0)) % 16) + 1) + '.webp';">
-                  ${secondaryImg ? `<img src="${secondaryImg}" alt="${p.title} Model View" decoding="async" class="product-card__image product-card__image--secondary" onerror="this.style.display='none';">` : ''}
+                <a href="/products/${safeHandleUrl}" class="product-card__media" draggable="false" data-instant>
+                  <img src="${safePrimaryImg}" alt="${safeTitle}" loading="${isAboveFold ? 'eager' : 'lazy'}" ${idx < 4 ? 'fetchpriority="high"' : ''} decoding="async" class="product-card__image product-card__image--primary object-cover aspect-tall" onerror="this.onerror=null;this.src='/assets/photo-pending.svg';">
+                  ${safeSecondaryImg ? `<img src="${safeSecondaryImg}" alt="${safeTitle} Model View" decoding="async" class="product-card__image product-card__image--secondary" onerror="this.style.display='none';">` : ''}
                 </a>
               </div>
 
               <div class="product-card__info empty:hidden">
                 <div class="product-card__title-row">
-                  <a href="/products/${p.handle}" class="product-title" data-instant title="${p.title}">${p.title}</a>
-                  <button type="button" class="product-card__quick-add-button" data-id="${p.id}" data-handle="${p.handle}" onclick="if(!window.QuickBuyEngine){CollectionEngine.addToCart('${p.id}');}" title="Quick Add" aria-label="Quick Add">+</button>
+                  <a href="/products/${safeHandleUrl}" class="product-title" data-instant title="${safeTitle}">${safeTitle}</a>
+                  <button type="button" class="product-card__quick-add-button" data-id="${safeIdAttr}" data-handle="${safeHandleAttr}" onclick="if(!window.QuickBuyEngine){CollectionEngine.addToCart(this.dataset.id);}" title="Quick Add" aria-label="Quick Add">+</button>
                 </div>
 
                 ${hasDiscount ? `
@@ -3344,9 +3347,9 @@
 
           return `
             <div style="display:flex; gap:12px; align-items:center; padding:0.85rem 0; border-bottom:1px solid #eee;">
-              <img src="${img}" alt="${item.title}" style="width:50px; height:62px; object-fit:cover; border-radius:2px; background:#f0f0f0;">
+              <img src="${this.esc(this.safeUrl(img))}" alt="${this.esc(item.title)}" style="width:50px; height:62px; object-fit:cover; border-radius:2px; background:#f0f0f0;">
               <div style="flex:1;">
-                <div style="font-size:0.85rem; font-weight:700; color:#111; line-height:1.2;">${item.title}</div>
+                <div style="font-size:0.85rem; font-weight:700; color:#111; line-height:1.2;">${this.esc(item.title)}</div>
                 <div style="font-size:0.8rem; color:#111; font-weight:800; margin:3px 0;">Rs. ${price.toLocaleString('en-IN')}</div>
                 <div style="display:flex; align-items:center; gap:6px; margin-top:4px;">
                   <button type="button" class="cart-qty-btn" onclick="CollectionEngine.changeQty(${idx}, -1)">-</button>
@@ -3377,9 +3380,9 @@
   </script>
 <script src="/assets/js/quick-buy.js?v=brand1"></script>
 <script src="/assets/js/allyrich-loader.js"></script>
-<script src="/assets/js/chat-widget.js?v=store-support-1"></script>
+<script src="/assets/js/chat-widget.js?v=fix1"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>
-  <script src="/assets/js/ai-support.js?v=store-support-1" defer></script>
+  <script src="/assets/js/ai-support.js?v=fix1" defer></script>
   <script src="/assets/js/alleyrich-motion.js?v=20261129_motion" defer></script>
 <script src="/assets/js/cookie-consent.js" defer></script>
 </body>

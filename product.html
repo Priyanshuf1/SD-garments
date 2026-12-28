@@ -4,12 +4,12 @@
   <script src="/assets/js/brand-storage.js?v=1"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Product Details | ALLYRICH Streetwear</title>
+  <title>Product Details | ALLEYRICH Streetwear</title>
   <meta name="description" id="meta-description" content="Shop luxury streetwear, oversized boxy tees, and heavyweight garments at ALLYRICH. Handcrafted in India with complimentary express shipping.">
   <link rel="canonical" id="canonical-link" href="https://alleyrich.com/collections/shop">
   <meta property="og:type" content="product">
-  <meta property="og:title" id="og-title" content="Product Details | ALLYRICH">
-  <meta property="og:description" id="og-description" content="Explore luxury architectural silhouettes by ALLYRICH.">
+  <meta property="og:title" id="og-title" content="Product Details | ALLEYRICH">
+  <meta property="og:description" id="og-description" content="Explore luxury architectural silhouettes by ALLEYRICH.">
   <meta property="og:image" id="og-image" content="/assets/ar-logo.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="shortcut icon" href="/assets/ar-logo.png">
@@ -41,7 +41,7 @@
       color: #ffffff !important;
     }
     .pdp-container {
-      padding: 2.5rem 0 5rem;
+      padding: 2.5rem 16px 5rem;
       max-width: 1200px;
       margin: 0 auto;
       box-sizing: border-box;
@@ -467,7 +467,9 @@
     }
     @media (max-width: 768px) {
       body.pdp-sticky-active #ar-ai-launcher,
-      body:has(.pdp-mobile-sticky-bar.visible) #ar-ai-launcher {
+      body:has(.pdp-mobile-sticky-bar.visible) #ar-ai-launcher,
+      body.pdp-sticky-active #ar-chat-trigger-btn,
+      body:has(.pdp-mobile-sticky-bar.visible) #ar-chat-trigger-btn {
         bottom: calc(72px + env(safe-area-inset-bottom, 0px)) !important;
         transition: bottom 0.28s cubic-bezier(0.16, 1, 0.3, 1);
       }
@@ -623,7 +625,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Barlow:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;1,300&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=brand1">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=fix1">
   <script>document.documentElement.classList.add('no-loader');</script>
 </head>
 <body>
@@ -659,7 +661,7 @@
       </div>
 
       
-      <nav class="desktop-nav site-header__nav" style="display: flex; align-items: center; gap: clamp(0.6rem, 1.2vw, 1.5rem); white-space: nowrap; flex-shrink: 1; min-width: 0; overflow: visible !important;">
+      <nav class="desktop-nav site-header__nav" style="align-items: center; gap: clamp(0.6rem, 1.2vw, 1.5rem); white-space: nowrap; flex-shrink: 1; min-width: 0; overflow: visible !important;">
         <a href="/collections/new-arrivals" class="nav-link header-nav-link" data-cat="new-arrivals">NEW ARRIVALS</a>
 
         <!-- MEN'S WEAR Mega Dropdown -->
@@ -872,7 +874,7 @@
         <!-- D2C Trust Badges -->
         <nav aria-label="Shopping policies" style="display:flex;flex-wrap:wrap;gap:24px;padding:20px 0;font-size:13px;border-top:1px solid #aaa">
           <a href="/pages/shipping-policy.html"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:6px" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 18H2V5h13v13H9m6-10h4l3 5v5h-1m-4 0h-2"/><circle cx="7" cy="18" r="2"/><circle cx="19" cy="18" r="2"/></svg>Shipping policy</a>
-          <a href="/pages/refund-policy.html"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:6px" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 3 3 9l6 6M3 9h12a6 6 0 0 1 0 12H9"/></svg>Returns &amp; exchanges</a>
+          <a href="/pages/returns.html"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:6px" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 3 3 9l6 6M3 9h12a6 6 0 0 1 0 12H9"/></svg>Returns &amp; exchanges</a>
         </nav>
         <a href="/reviews#review-form" id="write-review" style="display:inline-block;padding:14px 0;text-decoration:underline;text-underline-offset:4px">Write a review</a>
         <!-- Accordions -->
@@ -970,7 +972,7 @@
             <a href="/pages/contact.html" onclick="if(window.openChatModal){window.openChatModal(); return false;}">Chat with Us</a>
             <a href="/track" target="_blank" rel="noopener">Track Order</a>
             <a href="/pages/shipping-policy.html">Shipping Policy</a>
-            <a href="/pages/refund-policy.html">Returns &amp; Exchanges</a>
+            <a href="/pages/returns.html">Returns &amp; Exchanges</a>
             <a href="/pages/size-guide.html" onclick="if(window.openSizeGuideModal){window.openSizeGuideModal(); return false;}">Size Guide</a>
           </div>
 
@@ -1209,13 +1211,13 @@
       }
 
       // Populate UI & Dynamic SEO Metadata
-      document.title = `${currentProduct.title} | ALLYRICH`;
+      document.title = `${currentProduct.title} | ALLEYRICH`;
       const metaDesc = document.getElementById('meta-description');
-      if (metaDesc) metaDesc.content = `Buy ${currentProduct.title} online at ALLYRICH India.`;
+      if (metaDesc) metaDesc.content = `Buy ${currentProduct.title} online at ALLEYRICH India.`;
       const canLink = document.getElementById('canonical-link');
       if (canLink) canLink.href = `https://alleyrich.com/products/${encodeURIComponent(currentProduct.handle || '')}`;
       const ogTitle = document.getElementById('og-title');
-      if (ogTitle) ogTitle.content = `${currentProduct.title} | ALLYRICH`;
+      if (ogTitle) ogTitle.content = `${currentProduct.title} | ALLEYRICH`;
 
       // Inject Schema.org Product JSON-LD for Google Rich Results
       let schemaScript = document.getElementById('product-schema-ld');
@@ -1230,10 +1232,10 @@
         "@type": "Product",
         "name": currentProduct.title,
         "image": (currentProduct.images && currentProduct.images[0]?.src) || '',
-        "description": currentProduct.description || `${currentProduct.title} crafted in premium heavyweight cotton by ALLYRICH.`,
+        "description": currentProduct.description || `${currentProduct.title} crafted in premium heavyweight cotton by ALLEYRICH.`,
         "brand": {
           "@type": "Brand",
-          "name": "ALLYRICH"
+          "name": "ALLEYRICH"
         },
         "offers": {
           "@type": "Offer",
@@ -1556,7 +1558,7 @@
           const res = await fetch(`/api/shipping/pincode-check?pin=${cleanPin}`);
           const data = await res.json().catch(() => ({}));
           if (res.ok && data && data.serviceable === true) {
-            pinResult.style.color = '#2e7d32';
+            pinResult.style.color = '#14532d'; pinResult.style.fontWeight = '700';
             const locationStr = data.city ? ` to ${data.city}${data.state ? ', ' + data.state : ''}` : '';
             const codStr = data.cod !== false ? 'COD Available' : 'Prepaid Only';
             pinResult.textContent = `✅ Delivery in ${data.slaDays || '2-5'} days via Delhivery Express Air | ${codStr}${locationStr ? ' (' + locationStr.trim() + ')' : ''}`;
@@ -1611,9 +1613,9 @@
   </div>
 
 <script src="/assets/js/allyrich-loader.js"></script>
-<script src="/assets/js/chat-widget.js?v=store-support-1"></script>
+<script src="/assets/js/chat-widget.js?v=fix1"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>
-  <script src="/assets/js/ai-support.js?v=store-support-1" defer></script>
+  <script src="/assets/js/ai-support.js?v=fix1" defer></script>
   <script src="/assets/js/alleyrich-motion.js?v=20261129_motion" defer></script>
 <script src="/assets/js/cookie-consent.js" defer></script>
 

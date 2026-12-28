@@ -3,7 +3,7 @@
   const message = form.querySelector('[role=status]');
   const fields = form.elements;
   const list = document.getElementById('published-reviews');
-  fetch('/api/products').then(r=>r.json()).then(({products})=>{
+  fetch('/api/products?fields=id,title').then(r=>{if(!r.ok)throw Error('Catalog error');return r.json();}).then(({products})=>{
     for (const product of products) fields.productId.add(new Option(product.title, product.id));
     fields.productId.value = new URLSearchParams(location.search).get('productId') || '';
   }).catch(()=>{message.textContent='Could not load products. Please refresh.';});

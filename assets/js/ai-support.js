@@ -9,6 +9,7 @@
   // Prevent multiple initializations
   if (window.__AR_AI_CONCIERGE_INITIALIZED__) return;
   window.__AR_AI_CONCIERGE_INITIALIZED__ = true;
+  if (/^\/checkout(?:\.html)?(?:\/|$)/i.test(window.location.pathname)) return;
 
   const BrandConfig = {
     name: 'ALLEYRICH',
