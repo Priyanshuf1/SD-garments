@@ -213,12 +213,12 @@ button {
   transform: translateZ(0);
 }
 
-#shopify-section-sections--23671272669422__header,
-.shopify-section--header,
-x-header.header,
+#store-header,
+.store-section--header,
+.store-bar.header,
 .header,
 .header.is-solid,
-x-header.is-solid {
+.store-bar.is-solid {
   position: sticky;
   top: 0;
   z-index: 100;
@@ -234,12 +234,12 @@ x-header.is-solid {
   transition: background 0.25s ease, background-color 0.25s ease, border-bottom 0.25s ease, box-shadow 0.25s ease !important;
 }
 
-#shopify-section-sections--23671272669422__header:hover,
-.shopify-section--header:hover,
-x-header.header:hover,
+#store-header:hover,
+.store-section--header:hover,
+.store-bar.header:hover,
 .header:hover,
 .header.is-solid:hover,
-x-header.is-solid:hover {
+.store-bar.is-solid:hover {
   background: #000000 !important;
   background-color: #000000 !important;
   border-bottom: 1px solid #1a1a1a !important;
@@ -2431,18 +2431,16 @@ product-card {
   contain-intrinsic-size: 0 450px;
 }
 
-#shopify-section-sections--footer,
-#shopify-section-footer {
+#store-footer {
   contain: layout style paint;
   content-visibility: auto;
   contain-intrinsic-size: 0 400px;
 }
 
-#shopify-section-allyrich-3d-hero {
+#hand-showcase {
   contain: layout style;
 }
 
-#shopify-section-client-reviews,
 #review-canvas-container {
   contain: layout style paint;
 }

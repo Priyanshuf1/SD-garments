@@ -163,7 +163,7 @@ SD-garments/
 │       └── ci-cd.yml                # 3-Stage GitHub Actions CI/CD Pipeline
 ├── assets/
 │   ├── css/
-│   │   ├── theme.css                # Base luxury streetwear styles
+│   │   ├── storefront.css           # Storefront layout and responsive rules
 │   │   ├── custom.css               # Navigation, drawer & banner typography
 │   │   ├── review-fisheye.css       # 3D review carousel layout & containment
 │   │   └── ai-support.css           # Floating GPU-accelerated support widget

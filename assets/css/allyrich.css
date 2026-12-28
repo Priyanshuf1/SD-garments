@@ -768,7 +768,7 @@
   .header__primary-nav button[aria-controls="sidebar-menu"] {
     display: flex !important;
   }
-  #shopify-section-sections--23671272669422__header {
+  #store-header {
     --header-grid: "primary-nav logo secondary-nav" / auto 1fr auto !important;
   }
 }
@@ -883,7 +883,7 @@
 /* ==========================================================================
    AllyRich 3D Interactive Hero Section
    ========================================================================== */
-#shopify-section-allyrich-3d-hero { margin-block: 24px; }
+#hand-showcase { margin-block: 24px; }
 .allyrich-hero-page {
   position: relative; overflow: hidden; width: 100%;
   height: clamp(320px, 80vh, 850px); height: clamp(320px, 80svh, 850px);
@@ -2060,7 +2060,7 @@ product-card:active,
 
 /* --- 5. Slow In, Slow Out & Snappy Timing: Sections, Hover Links, Images & Modals --- */
 [reveal-on-scroll]:not(product-card):not(.product-card),
-.shopify-section {
+.store-section {
   transition: opacity 0.28s var(--ar-ease-in-out), transform 0.3s var(--ar-ease-in-out-flow);
 }
 
@@ -2221,7 +2221,7 @@ body .product-card__title-row .product-card__quick-add-button {
   .modal-overlay .modal-content, .ar-size-modal-backdrop .ar-size-modal,
   #global-cart-drawer, #cart-drawer-aside, #filter-drawer-aside, #mobile-nav-drawer,
   #allyrich-cookie-banner,
-  [reveal-on-scroll]:not(product-card):not(.product-card), .shopify-section, .slideshow__slide,
+  [reveal-on-scroll]:not(product-card):not(.product-card), .store-section, .slideshow__slide,
   .zoom-image, .mega-menu__promo img, .collection-card img, .promo-img img, .pdp-main-img,
   .header__primary-nav a, .header-nav-link, .mobile-nav-item, .mobile-accordion-header, .accordion-header,
   .nav-item-dropdown > .header-nav-link svg, .header__menu-disclosure > summary svg, .mobile-accordion-arrow,

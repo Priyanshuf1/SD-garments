@@ -1,0 +1,110 @@
+(() => {
+  const drawer = document.querySelector('#sidebar-menu');
+  const trigger = document.querySelector('[aria-controls="sidebar-menu"]');
+  const menu = document.querySelector('#departments');
+  const links = menu.cloneNode(true);
+  links.removeAttribute('id');
+  drawer.querySelector('nav').append(links);
+  trigger.onclick = () => { drawer.showModal(); trigger.setAttribute('aria-expanded','true'); };
+  drawer.onclose = () => trigger.setAttribute('aria-expanded','false');
+  drawer.querySelector('button').onclick = () => drawer.close();
+  drawer.onclick = event => { if (event.target === drawer) drawer.close(); };
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') menu.querySelectorAll('details').forEach(n => n.open = false);
+  });
+  document.addEventListener('click', event => {
+    menu.querySelectorAll('details').forEach(n => { if (!n.contains(event.target)) n.open = false; });
+  });
+  const money = new Intl.NumberFormat('en-IN', {minimumFractionDigits:2,maximumFractionDigits:2});
+  function element(tag, cls, text) {
+    const el = document.createElement(tag);
+    el.className = cls;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+  function renderProduct(product) {
+    const {handle,title,images=[]} = product;
+    const item = element('article','product-card');
+    item.setAttribute('handle',handle);
+    const href = '/products/' + encodeURIComponent(handle);
+    const figure = element('div','product-card__figure');
+    const holder = element('a','product-card__media');
+    holder.href = href;
+    const fallback = '/assets/photo-pending.svg';
+    const front = images[0]?.src || product.image || fallback;
+    const back = images[1]?.src || product.hoverImage;
+    for (const src of new Set([front,back].filter(Boolean))) {
+      const primary = src === front;
+      const image = element('img','product-card__image product-card__image--'+(primary?'primary':'secondary'));
+      image.alt = primary ? title : '';
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      image.onerror = () => { image.onerror=null; if(primary) image.src=fallback; else image.remove(); };
+      image.src = src;
+      holder.append(image);
+    }
+    figure.append(holder);
+    const info = element('div','product-card__info');
+    const row = element('div','product-card__title-row');
+    const name = element('a','product-title',title);
+    name.href = href;
+    name.title = title;
+    const add = element('button','product-card__quick-add-button','+');
+    add.type = 'button';
+    add.dataset.handle = handle;
+    add.setAttribute('aria-label','Quick add '+title);
+    row.append(name,add);
+    info.append(row);
+    const variant = product.variants?.[0];
+    const price = Number(variant?.price ?? product.price);
+    const original = Number(variant?.compare_at_price || product.compare_at_price);
+    const discount = original > price;
+    if (discount) {
+      const was = element('div','product-card__compare-price');
+      was.append(element('span','price-compare money','₹ '+money.format(original)));
+      info.append(was);
+    }
+    const current = element('div',discount?'product-card__discount-tag':'product-card__regular-price');
+    if (discount) current.append(element('span','zara-pct','-'+Math.round(100*(1-price/original))+'%'));
+    current.append(element('span',discount?'zara-price price money':'price money','₹ '+money.format(price)));
+    info.append(current);
+    item.append(figure,info);
+    return item;
+  }
+  async function populate() {
+    const response = await fetch('/api/products');
+    if (!response.ok) throw Error('Catalog unavailable');
+    const {products} = await response.json();
+    for (const section of document.querySelectorAll('[data-shelf]')) {
+      const track = section.querySelector('.shelf-track');
+      const ranks = new Map(track.dataset.order.split(' ').map((h,i)=>[h,i]));
+      const selected = products.filter(p => p.homepage_section === section.dataset.shelf && p.handle);
+      selected.reverse().sort((a,b)=>(ranks.get(a.handle) ?? -1)-(ranks.get(b.handle) ?? -1));
+      track.replaceChildren(...selected.map(renderProduct));
+      section.hidden = !selected.length;
+      const [left,right] = section.querySelectorAll('[data-step]');
+      function update() {
+        left.disabled = track.scrollLeft <= 1;
+        right.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 1;
+      }
+      for (const control of [left,right]) control.onclick = () => {
+        const stride = track.children[1]?.offsetLeft - track.firstElementChild?.offsetLeft;
+        track.scrollBy({left: Number(control.dataset.step)*(stride || track.clientWidth),behavior:'smooth'});
+      };
+      track.addEventListener('scroll',update,{passive:true});
+      new ResizeObserver(update).observe(track);
+      update();
+    }
+    window.WishlistEngine?.renderButtons();
+    window.WishlistEngine?.decorateCards();
+    window.dispatchEvent(new Event('resize'));
+  }
+  populate().catch(error => {
+    console.warn(error);
+    for (const track of document.querySelectorAll('.shelf-track:empty')) {
+      const link = element('a','browse-all','Browse collection');
+      link.href = '/collections/shop';
+      track.replaceWith(link);
+    }
+  });
+})();
