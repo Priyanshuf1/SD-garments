@@ -7,9 +7,6 @@
   const drawer = document.querySelector('#sidebar-menu');
   const trigger = document.querySelector('[aria-controls="sidebar-menu"]');
   const menu = document.querySelector('#departments');
-  const links = menu.cloneNode(true);
-  links.removeAttribute('id');
-  drawer.querySelector('nav').append(links);
   trigger.onclick = () => { drawer.showModal(); trigger.setAttribute('aria-expanded','true'); };
   window.matchMedia('(min-width:1181px)').addEventListener('change', e => {
     if (e.matches && drawer.open) drawer.close();

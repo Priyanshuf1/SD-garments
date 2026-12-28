@@ -25,6 +25,7 @@ body.store-home {color:#000; --edge:20px; --space:32px; --between:24px; --gutter
 #sidebar-menu { margin:0; background:#101010; color:#fff; width:min(90vw,410px); min-height:100dvh; padding:24px; }
 #sidebar-menu::backdrop {background:#0008}
 #sidebar-menu button { display:block; margin-left:auto; font-size:32px; }
+#sidebar-menu .mobile-group {display:block;padding:10px 0 4px;color:#ff8585;font-size:.75rem;text-transform:uppercase}
 #sidebar-menu li {list-style:none; padding:16px 0; border-bottom:1px solid #444}
 #sidebar-menu .department { padding:10px 0 0 12px; color:#ddd; }
 .header__logo {justify-self:start}
