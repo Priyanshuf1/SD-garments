@@ -41,6 +41,9 @@ COPY --from=dependencies /usr/src/app/node_modules ./node_modules
 COPY . .
 
 # Set correct ownership for built-in unprivileged 'node' user
+# Remove bundled package managers unused at runtime (eliminates global npm/node-tar CVEs)
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn*
+
 RUN chown -R node:node /usr/src/app
 
 # Switch from root to non-root user (Security Best Practice)
