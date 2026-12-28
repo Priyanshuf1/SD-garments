@@ -85,7 +85,24 @@ body:has(#product-grid) {color:#000}
 .browse-all {line-height:20.22px}
 
 html:has(.store-home), body.store-home,body.store-home #main {background-color:#c4c4c4!important}
-#store-header .store-bar {background:transparent!important}
+#store-header:not(.past-top) .store-bar {background:transparent!important}
+#store-header.past-top .store-bar {background:#101110!important}
+html:has(#sidebar-menu[open]) {overflow:hidden}
+#store-footer .site-footer__newsletter-input {
+  background:transparent; border:0; border-bottom:1px solid #88847a;
+  padding-inline:0; border-radius:0; font:400 14px/1.5 Nunito,sans-serif;
+}
+#store-footer input::placeholder {color:#c2bfb8;opacity:1;font-size:11px}
+#store-footer .site-footer__newsletter-btn {margin-top:10px;background:#eeeae1;color:#151515;letter-spacing:.16em}
+#store-footer .site-footer__newsletter-btn:hover {background:white}
+#store-footer .site-footer__newsletter-disclaimer {font:400 12px/1.6 Nunito,sans-serif;color:#bbb}
+#store-footer .site-footer__heading {font:500 11px/1.6 Nunito,sans-serif;color:#d4bc96}
+#store-footer .site-footer__heading::after {display:none}
+@media(max-width:900px){
+  #store-footer .site-footer__columns {border-top:1px solid #ffffff26;padding-top:28px}
+  #store-footer .site-footer__newsletter-input {font-size:16px}
+}
+@media(min-width:901px){#store-footer .site-footer__content {padding-bottom:86px}}
 @media(max-width:699px){.news-band {padding-top:11.375px}}
 @media(min-width:700px) and (max-width:768px){
   #store-header .header {gap:40px}

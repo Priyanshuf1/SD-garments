@@ -1,4 +1,9 @@
 (() => {
+  const header = document.querySelector('#store-header');
+  const syncHeader = () => header.classList.toggle('past-top', window.scrollY > 12);
+  window.addEventListener('scroll', syncHeader, { passive: true });
+  window.addEventListener('pageshow', syncHeader);
+  syncHeader();
   const drawer = document.querySelector('#sidebar-menu');
   const trigger = document.querySelector('[aria-controls="sidebar-menu"]');
   const menu = document.querySelector('#departments');
@@ -6,6 +11,9 @@
   links.removeAttribute('id');
   drawer.querySelector('nav').append(links);
   trigger.onclick = () => { drawer.showModal(); trigger.setAttribute('aria-expanded','true'); };
+  window.matchMedia('(min-width:1181px)').addEventListener('change', e => {
+    if (e.matches && drawer.open) drawer.close();
+  });
   drawer.onclose = () => trigger.setAttribute('aria-expanded','false');
   drawer.querySelector('button').onclick = () => drawer.close();
   drawer.onclick = event => { if (event.target === drawer) drawer.close(); };
@@ -23,7 +31,9 @@
     return el;
   }
   function renderProduct(product) {
-    const {handle,title,images=[]} = product;
+    const {handle,title} = product;
+    const images = Array.isArray(product.images) ? product.images : [];
+    const imageUrl = image => typeof image === 'string' ? image : image?.src;
     const item = element('article','product-card');
     item.setAttribute('handle',handle);
     const href = '/products/' + encodeURIComponent(handle);
@@ -31,8 +41,8 @@
     const holder = element('a','product-card__media');
     holder.href = href;
     const fallback = '/assets/photo-pending.svg';
-    const front = images[0]?.src || product.image || fallback;
-    const back = images[1]?.src || product.hoverImage;
+    const front = imageUrl(images[0]) || imageUrl(product.image) || fallback;
+    const back = imageUrl(images[1]) || imageUrl(product.hoverImage);
     for (const src of new Set([front,back].filter(Boolean))) {
       const primary = src === front;
       const image = element('img','product-card__image product-card__image--'+(primary?'primary':'secondary'));
