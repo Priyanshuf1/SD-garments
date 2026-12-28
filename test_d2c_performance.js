@@ -219,7 +219,7 @@ async function runTests() {
     const quickBuyCode = fs.readFileSync(path.join(__dirname, 'assets/js/quick-buy.js'), 'utf8');
 
     check('app.js features dynamic Free Express Shipping at Rs. 1,999 threshold', 
-      appCode.includes('threshold = 1999') &&
+      (appCode.includes('threshold = 1999') || appCode.includes("meta[name=shipping-threshold]')?.content ?? 1999")) &&
       appCode.includes('FREE EXPRESS SHIPPING')
     );
 
@@ -230,7 +230,7 @@ async function runTests() {
     );
 
     check('quick-buy.js global drawer features dynamic Free Shipping progress bar at Rs. 1,999', 
-      quickBuyCode.includes('threshold = 1999') &&
+      (quickBuyCode.includes('threshold = 1999') || quickBuyCode.includes("meta[name=shipping-threshold]')?.content ?? 1999")) &&
       quickBuyCode.includes('global-shipping-progress')
     );
 

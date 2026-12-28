@@ -953,7 +953,7 @@ async function getAllProducts() {
       if (db && db.isConfigured && (Date.now() - lastAwsDbErrorTime > AWS_DB_ERROR_COOLDOWN_MS)) {
         try {
           const awsProducts = await db.products.getAll();
-          if (Array.isArray(awsProducts)) {
+          if (Array.isArray(awsProducts) && awsProducts.length > 0) {
             const filtered = filterOutGiftCards(awsProducts);
             memoryProducts = filtered;
             memoryProductsLastFetch = Date.now();
@@ -972,7 +972,7 @@ async function getAllProducts() {
 
       try {
         const supaProducts = await supabase.from('products').select('*,product_variants(*),product_images(*)').execute();
-        if (Array.isArray(supaProducts)) {
+        if (Array.isArray(supaProducts) && supaProducts.length > 0) {
           const formatted = supaProducts.map(formatSupabaseProductToLocal);
           const filtered = filterOutGiftCards(formatted);
           memoryProducts = filtered;

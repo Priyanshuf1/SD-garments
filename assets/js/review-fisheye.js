@@ -3853,7 +3853,10 @@ void main() {
   }
 
   setupUnlock() {
-    const tryUnlock = () => {
+    const tryUnlock = (e) => {
+      if (!this.ctx || this.ctx.state !== 'running') {
+        if (e?.target?.closest?.('.reel-sound-btn')) this._unlockedByBtnAt = performance.now();
+      }
       this.init();
       if (this.ctx && this.ctx.state === 'running') {
         ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'click', 'keydown'].forEach(evt => {
@@ -3950,7 +3953,7 @@ class yc {
     this.lastDetent = 0;
     this.autoScrollSpeed = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 0.48;
     this.isMuted = false;
-
+    this.setupSoundButton();
     this.isHovered = false;
     this.lastInteractionTime = 0;
     this.lastFrameTime = performance.now();
@@ -3986,6 +3989,37 @@ class yc {
       this.isInViewport = true;
       this.rafId = requestAnimationFrame(this.animate);
     }
+  }
+
+  setupSoundButton() {
+    if (!this.container || this.container.querySelector('.reel-sound-btn')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'reel-sound-btn';
+    const sync = () => {
+      const running = this.audio?.ctx?.state === 'running';
+      if (this.isMuted) { btn.textContent = '🔇 Sound Off'; btn.classList.remove('is-on'); btn.setAttribute('aria-pressed', 'false'); }
+      else if (running) { btn.textContent = '🔊 Sound On'; btn.classList.add('is-on'); btn.setAttribute('aria-pressed', 'true'); }
+      else { btn.textContent = '🔊 Tap for Sound'; btn.classList.remove('is-on'); btn.setAttribute('aria-pressed', 'false'); }
+    };
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const justUnlocked = (performance.now() - (this.audio?._unlockedByBtnAt || 0)) < 800;
+      if (justUnlocked || !this.audio?.ctx || this.audio.ctx.state !== 'running') {
+        if (this.audio) this.audio._unlockedByBtnAt = 0;
+        this.isMuted = false;
+        this.audio.init();
+        setTimeout(() => { this.audio.playTick(0.95); sync(); }, 80);
+      } else {
+        this.isMuted = !this.isMuted;
+        if (!this.isMuted) this.audio.playTick(0.95);
+        sync();
+      }
+    });
+    window.addEventListener('pointerdown', () => setTimeout(sync, 120), { passive: true });
+    window.addEventListener('keydown', () => setTimeout(sync, 120), { passive: true });
+    sync();
+    this.container.appendChild(btn);
   }
 
   setupObserver() {
@@ -4576,7 +4610,7 @@ class yc {
     const currentCard = Math.round(this.pos);
     if (currentCard !== this.lastIntPos) {
       this.lastIntPos = currentCard;
-      if (!canAutoScroll && !this.isMuted && this.isInViewport && !document.hidden) {
+      if (!this.isMuted && this.isInViewport && !document.hidden) {
         this.audio.playTick(this.isDragging ? 0.88 : 0.72);
       }
     }
