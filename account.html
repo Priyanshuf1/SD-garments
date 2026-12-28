@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
+  <script src="/assets/js/brand-storage.js?v=1"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>My Account | ALLEYRICH Official Store</title>
@@ -10,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700;800&family=Nunito:wght@400;600;700;800&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/css/theme.css">
   <link rel="stylesheet" href="/assets/css/custom.css?v=20261129_motion">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=20261129_motion">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=brand1">
   <style>
     body {
       background: #f7f7f7;
@@ -294,8 +295,8 @@
 
   </main>
 
-  <script src="/assets/js/wishlist.js?v=20261129_motion"></script>
-  <script src="/assets/js/auth.js?v=account7"></script>
+  <script src="/assets/js/wishlist.js?v=brand1"></script>
+  <script src="/assets/js/auth.js?v=brand1"></script>
   <script>
     let currentUser = null;
 
@@ -323,12 +324,12 @@
           title: 'Streetwear Apparel',
           quantity: 1,
           price: o.total || 1899,
-          image: '/images/photo_1.webp'
+          image: '/assets/photo-pending.svg'
         }];
 
         const itemsHtml = itemsList.map(i => `
           <div style="display:flex; align-items:center; gap:12px; margin-top:8px;">
-            <img src="${escapeAccountHtml(i.image || '/images/photo_1.webp')}" alt="${escapeAccountHtml(i.title || 'Ordered product item')}" style="width:40px; height:50px; object-fit:cover; border-radius:2px; background:#f0f0f0;">
+            <img src="${escapeAccountHtml(i.image || '/assets/photo-pending.svg')}" alt="${escapeAccountHtml(i.title || 'Ordered product item')}" style="width:40px; height:50px; object-fit:cover; border-radius:2px; background:#f0f0f0;">
             <div style="flex:1; font-size:0.85rem;">
               <strong>${escapeAccountHtml(i.title)}</strong>
               <span style="color:#666;">(Qty: ${Number(i.quantity || 1)})</span>
@@ -452,13 +453,13 @@
       try {
         currentUser = window.AuthEngine?.getUser?.();
         if (!currentUser) {
-          const raw = localStorage.getItem('genrage_user');
+          const raw = localStorage.getItem('alleyrich_user');
           if (raw) {
             try { currentUser = JSON.parse(raw); } catch (e) {}
           }
         }
 
-        const token = window.AuthEngine?.getToken?.() || localStorage.getItem('genrage_token');
+        const token = window.AuthEngine?.getToken?.() || localStorage.getItem('alleyrich_token');
         if (token || currentUser?.email || currentUser?.id) {
           try {
             const userQuery = currentUser?.id ? `?userId=${encodeURIComponent(currentUser.id)}&email=${encodeURIComponent(currentUser.email || '')}` : (currentUser?.email ? `?email=${encodeURIComponent(currentUser.email)}` : '');
@@ -469,7 +470,7 @@
             const data = await res.json();
             if (data.success && data.user) {
               currentUser = { ...(currentUser || {}), ...data.user };
-              localStorage.setItem('genrage_user', JSON.stringify(currentUser));
+              localStorage.setItem('alleyrich_user', JSON.stringify(currentUser));
             } else if (res.status === 401) {
               window.AuthEngine?.clearSession();
               currentUser = null;
@@ -538,7 +539,7 @@
 
         let orders = [];
         try {
-           const token = window.AuthEngine?.getToken?.() || localStorage.getItem('genrage_token');
+           const token = window.AuthEngine?.getToken?.() || localStorage.getItem('alleyrich_token');
            const res = await fetch(`/api/orders?${queryParams.toString()}`, {
              credentials: 'same-origin',
              headers: token ? { 'Authorization': `Bearer ${token}` } : {}
@@ -590,7 +591,7 @@
             changed = true;
           }
           if (changed) {
-            localStorage.setItem('genrage_user', JSON.stringify(currentUser));
+            localStorage.setItem('alleyrich_user', JSON.stringify(currentUser));
             updateProfileUI();
           }
         }
@@ -627,7 +628,7 @@
           const prod = prods.find(p => (p.handle || '').toLowerCase() === cleanH) || (typeof item === 'object' ? item : { title: rawHandle, handle: rawHandle });
           const safeHandleAttr = encodeURIComponent(rawHandle || '');
           const safeTitle = escapeAccountHtml(prod.title || rawHandle || 'Item');
-          const img = escapeAccountHtml(prod.images?.[0]?.src || prod.image || '/images/photo_1.webp');
+          const img = escapeAccountHtml(prod.images?.[0]?.src || prod.image || '/assets/photo-pending.svg');
           const price = prod.variants?.[0]?.price || prod.price || '1899';
 
           return `
@@ -709,7 +710,7 @@
         if (window.AuthEngine?.updateProfile) {
           result = await window.AuthEngine.updateProfile(profileData);
         } else {
-          const token = localStorage.getItem('genrage_token');
+          const token = localStorage.getItem('alleyrich_token');
           const res = await fetch('/api/auth/profile', {
             method: 'PUT',
             credentials: 'same-origin',
@@ -724,7 +725,7 @@
 
         if (result && (result.success || result.user)) {
           currentUser = result.user || { ...(currentUser || {}), ...profileData };
-          localStorage.setItem('genrage_user', JSON.stringify(currentUser));
+          localStorage.setItem('alleyrich_user', JSON.stringify(currentUser));
 
           const nameEl = document.getElementById('user-display-name');
           if (nameEl) nameEl.textContent = currentUser.name || currentUser.full_name || 'Storefront Member';
@@ -796,7 +797,7 @@
             credentials: 'same-origin',
             headers: {
               'Content-Type': 'application/json',
-              ...(localStorage.getItem('genrage_token') ? { 'Authorization': `Bearer ${localStorage.getItem('genrage_token')}` } : {})
+              ...(localStorage.getItem('alleyrich_token') ? { 'Authorization': `Bearer ${localStorage.getItem('alleyrich_token')}` } : {})
             },
             body: JSON.stringify({ currentPassword: currentPwd, newPassword: newPwd })
           });

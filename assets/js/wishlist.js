@@ -1,10 +1,10 @@
 /**
- * GENRAGE - Global Wishlist Engine
+ * ALLEYRICH - Global Wishlist Engine
  * Handles client-side wishlist via localStorage and syncs with backend customer profile
  */
 
 const WishlistEngine = {
-  STORAGE_KEY: 'genrage_wishlist',
+  STORAGE_KEY: 'alleyrich_wishlist',
   _syncTimer: null,
   _observer: null,
 
@@ -15,8 +15,8 @@ const WishlistEngine = {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-      // Fallback: check genrage_user in localStorage if genrage_wishlist is empty
-      const userRaw = localStorage.getItem('genrage_user');
+      // Fallback: check alleyrich_user in localStorage if alleyrich_wishlist is empty
+      const userRaw = localStorage.getItem('alleyrich_user');
       if (userRaw) {
         const u = JSON.parse(userRaw);
         if (Array.isArray(u.wishlist) && u.wishlist.length > 0) {
@@ -93,12 +93,12 @@ const WishlistEngine = {
       localStorage.setItem(this.STORAGE_KEY, JSON.stringify(list));
       localStorage.setItem('wishlist', JSON.stringify(list));
 
-      // Synchronously update genrage_user.wishlist so other components never read stale state
-      const userRaw = localStorage.getItem('genrage_user');
+      // Synchronously update alleyrich_user.wishlist so other components never read stale state
+      const userRaw = localStorage.getItem('alleyrich_user');
       if (userRaw) {
         const u = JSON.parse(userRaw);
         u.wishlist = list.map(item => typeof item === 'string' ? item : item.handle).filter(Boolean);
-        localStorage.setItem('genrage_user', JSON.stringify(u));
+        localStorage.setItem('alleyrich_user', JSON.stringify(u));
       }
     } catch (e) {}
 
@@ -248,7 +248,7 @@ const WishlistEngine = {
 
   async syncWithServer() {
     try {
-      const userRaw = localStorage.getItem('genrage_user');
+      const userRaw = localStorage.getItem('alleyrich_user');
       if (!userRaw) return;
       const user = JSON.parse(userRaw);
       if (!user || (!user.id && !user.email)) return;
@@ -257,9 +257,9 @@ const WishlistEngine = {
       const cleanHandles = Array.from(new Set(wishlist.map(i => typeof i === 'string' ? i : i.handle).filter(Boolean)));
       const identifier = user.id || user.email;
 
-      // Ensure local genrage_user has the updated wishlist array
+      // Ensure local alleyrich_user has the updated wishlist array
       user.wishlist = cleanHandles;
-      try { localStorage.setItem('genrage_user', JSON.stringify(user)); } catch (e) {}
+      try { localStorage.setItem('alleyrich_user', JSON.stringify(user)); } catch (e) {}
 
       // Keepalive ensures request completes even if user navigates away or closes tab!
       fetch('/api/wishlist/sync', {
@@ -268,7 +268,7 @@ const WishlistEngine = {
         // The server binds the write to this signed session, not to userId/email.
         headers: {
           'Content-Type': 'application/json',
-          ...(localStorage.getItem('genrage_token') ? { 'Authorization': `Bearer ${localStorage.getItem('genrage_token')}` } : {})
+          ...(localStorage.getItem('alleyrich_token') ? { 'Authorization': `Bearer ${localStorage.getItem('alleyrich_token')}` } : {})
         },
         body: JSON.stringify({ userId: identifier, email: user.email, wishlist: cleanHandles }),
         keepalive: true
@@ -405,13 +405,13 @@ const WishlistEngine = {
     
     // Auto cloud-fetch for logged in user to hydrate multi-device wishlist
     try {
-      const userRaw = localStorage.getItem('genrage_user');
+      const userRaw = localStorage.getItem('alleyrich_user');
       if (userRaw) {
         const user = JSON.parse(userRaw);
         if (user && (user.id || user.email)) {
           fetch(`/api/wishlist?userId=${encodeURIComponent(user.id || '')}&email=${encodeURIComponent(user.email || '')}`, {
             credentials: 'same-origin',
-            headers: localStorage.getItem('genrage_token') ? { 'Authorization': `Bearer ${localStorage.getItem('genrage_token')}` } : {}
+            headers: localStorage.getItem('alleyrich_token') ? { 'Authorization': `Bearer ${localStorage.getItem('alleyrich_token')}` } : {}
           })
             .then(r => r.json())
             .then(data => {

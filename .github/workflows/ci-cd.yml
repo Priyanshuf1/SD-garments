@@ -28,6 +28,9 @@ jobs:
       - name: Install Project Dependencies
         run: npm ci
 
+      - name: Check storefront branding and browser storage migration
+        run: npm run audit:branding
+
       - name: Initialize empty local data stores for tests
         run: |
           for file in orders customers subscribers; do

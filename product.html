@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
+  <script src="/assets/js/brand-storage.js?v=1"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Product Details | ALLYRICH Streetwear</title>
@@ -622,7 +623,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Barlow:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;1,300&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=20261129_motion">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=brand1">
   <script>document.documentElement.classList.add('no-loader');</script>
 </head>
 <body>
@@ -766,7 +767,7 @@
             <path d="M3.017 20.747C3.783 16.5 7.922 14.25 12 14.25s8.217 2.25 8.984 6.497" stroke-miterlimit="10"/>
           </svg>
         </a>
-        <button class="action-btn search-trigger" onclick="if(window.GenrageApp){GenrageApp.openSearch();}else{window.location.href='/search';} return false;" aria-label="Search" style="display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:8px; touch-action:manipulation; -webkit-tap-highlight-color:transparent;">
+        <button class="action-btn search-trigger" onclick="if(window.AlleyRichApp){AlleyRichApp.openSearch();}else{window.location.href='/search';} return false;" aria-label="Search" style="display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:8px; touch-action:manipulation; -webkit-tap-highlight-color:transparent;">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
@@ -779,7 +780,7 @@
             <span class="badge-count wishlist-count-badge" id="wishlist-count" style="display: none; position:absolute; top:-4px; right:-5px; background:#e50914; color:#fff; font-size:0.58rem; font-weight:800; border-radius:999px; min-width:15px; height:15px; padding:0 3px; align-items:center; justify-content:center; line-height:15px; text-align:center; box-sizing:border-box; border:1.5px solid #000000;">0</span>
           </span>
         </button>
-        <button class="action-btn cart-trigger" data-open-cart="true" onclick="if(window.QuickBuyEngine){QuickBuyEngine.openCartDrawer();}else if(window.GenrageApp){GenrageApp.openCart();}else{window.location.href='/cart';} return false;" aria-label="Cart" style="display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:8px; touch-action:manipulation; -webkit-tap-highlight-color:transparent;">
+        <button class="action-btn cart-trigger" data-open-cart="true" onclick="if(window.QuickBuyEngine){QuickBuyEngine.openCartDrawer();}else if(window.AlleyRichApp){AlleyRichApp.openCart();}else{window.location.href='/cart';} return false;" aria-label="Cart" style="display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:8px; touch-action:manipulation; -webkit-tap-highlight-color:transparent;">
           <span class="nav-icon-wrapper" style="position:relative; display:inline-flex; align-items:center; justify-content:center; line-height:0;">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
@@ -1029,7 +1030,7 @@
     <div class="cart-items-list" id="cart-items-list"></div>
     <div class="cart-footer">
       <div class="cart-subtotal"><span>SUBTOTAL</span><span id="cart-subtotal-price">Rs. 0</span></div>
-      <button class="checkout-btn" onclick="if (!GenrageApp.cart || GenrageApp.cart.length === 0) { alert('Your cart is empty. Please add items before checking out.'); } else { window.location.href='/checkout'; }">CHECKOUT</button>
+      <button class="checkout-btn" onclick="if (!AlleyRichApp.cart || AlleyRichApp.cart.length === 0) { alert('Your cart is empty. Please add items before checking out.'); } else { window.location.href='/checkout'; }">CHECKOUT</button>
     </div>
   </aside>
 
@@ -1132,10 +1133,10 @@
   <div id="mobile-nav-backdrop" onclick="closeMobileNav()" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:99998; backdrop-filter:blur(2px);"></div>
 
 
-  <script src="/assets/js/app.js?v=stock4"></script>
-  <script src="/assets/js/wishlist.js?v=20261129_motion"></script>
-  <script src="/assets/js/auth.js?v=account7"></script>
-  <script src="/assets/js/quick-buy.js?v=account7"></script>
+  <script src="/assets/js/app.js?v=brand1"></script>
+  <script src="/assets/js/wishlist.js?v=brand1"></script>
+  <script src="/assets/js/auth.js?v=brand1"></script>
+  <script src="/assets/js/quick-buy.js?v=brand1"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       const params = new URLSearchParams(window.location.search);
@@ -1174,20 +1175,20 @@
       // 2. Fallback to cached catalog or wait briefly for catalog
       if (!currentProduct) {
         let attempts = 0;
-        while ((!GenrageApp.products || GenrageApp.products.length === 0) && attempts < 25) {
+        while ((!AlleyRichApp.products || AlleyRichApp.products.length === 0) && attempts < 25) {
           await new Promise(r => setTimeout(r, 100));
           attempts++;
         }
 
         if (handle) {
-          currentProduct = GenrageApp.products?.find(p => p.handle === handle || String(p.id) === handle);
+          currentProduct = AlleyRichApp.products?.find(p => p.handle === handle || String(p.id) === handle);
         } else if (id) {
-          currentProduct = GenrageApp.products?.find(p => p.id === parseInt(id) || String(p.id) === String(id));
+          currentProduct = AlleyRichApp.products?.find(p => p.id === parseInt(id) || String(p.id) === String(id));
         }
 
         // Fallback only if no specific product was requested in URL
-        if (!currentProduct && !handle && !id && GenrageApp.products?.length > 0) {
-          currentProduct = GenrageApp.products[0];
+        if (!currentProduct && !handle && !id && AlleyRichApp.products?.length > 0) {
+          currentProduct = AlleyRichApp.products[0];
         }
       }
 
@@ -1307,13 +1308,13 @@
       const escPdp = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       const safePdpUrl = v => {
         const raw = String(v ?? '').trim();
-        if (!raw) return '/images/photo_1.webp';
+        if (!raw) return '/assets/photo-pending.svg';
         if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
         try {
           const parsed = new URL(raw, window.location.origin);
           if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return raw;
         } catch (_) {}
-        return '/images/photo_1.webp';
+        return '/assets/photo-pending.svg';
       };
 
       if (images.length > 0) {
@@ -1412,7 +1413,7 @@
       }
       addCartBtnEl.onclick = () => {
         if (!anyInStock || !isVariantInStock(selectedVariantObj)) return;
-        GenrageApp.addToCart(currentProduct, { ...selectedVariantObj, title: selectedSize, price: selectedVariantPrice }, qty);
+        AlleyRichApp.addToCart(currentProduct, { ...selectedVariantObj, title: selectedSize, price: selectedVariantPrice }, qty);
       };
 
       // PDP Wishlist Button
@@ -1440,7 +1441,7 @@
       if (pdpBuyNowBtn) {
         pdpBuyNowBtn.onclick = () => {
           if (!anyInStock || !isVariantInStock(selectedVariantObj)) return;
-          if (GenrageApp.addToCart(currentProduct, { ...selectedVariantObj, title: selectedSize, price: selectedVariantPrice }, qty) === false) return;
+          if (AlleyRichApp.addToCart(currentProduct, { ...selectedVariantObj, title: selectedSize, price: selectedVariantPrice }, qty) === false) return;
           window.location.href = '/checkout';
         };
       }
@@ -1448,9 +1449,9 @@
       // Related products (Safely guarded)
       const relatedGrid = document.getElementById('related-grid');
       if (relatedGrid) {
-        const related = GenrageApp.products.filter(p => p.id !== currentProduct.id).slice(0, 4);
-        relatedGrid.innerHTML = related.map(p => GenrageApp.createProductCardHtml(p)).join('');
-        GenrageApp.bindCardEvents();
+        const related = AlleyRichApp.products.filter(p => p.id !== currentProduct.id).slice(0, 4);
+        relatedGrid.innerHTML = related.map(p => AlleyRichApp.createProductCardHtml(p)).join('');
+        AlleyRichApp.bindCardEvents();
       }
 
       // Mobile Sticky Bottom Bar Setup & Synchronization
@@ -1557,7 +1558,7 @@
             const locationStr = data.city ? ` to ${data.city}${data.state ? ', ' + data.state : ''}` : '';
             const codStr = data.cod !== false ? 'COD Available' : 'Prepaid Only';
             pinResult.textContent = `✅ Delivery in ${data.slaDays || '2-5'} days via Delhivery Express Air | ${codStr}${locationStr ? ' (' + locationStr.trim() + ')' : ''}`;
-            localStorage.setItem('genrage_user_pincode', cleanPin);
+            localStorage.setItem('alleyrich_user_pincode', cleanPin);
           } else {
             pinResult.style.color = '#c5312d';
             pinResult.textContent = '❌ ' + (data.message || `Pincode ${cleanPin} is not currently serviceable by Delhivery`);
@@ -1569,7 +1570,7 @@
       }
 
       if (pinInput && pinBtn) {
-        const savedPin = localStorage.getItem('genrage_user_pincode');
+        const savedPin = localStorage.getItem('alleyrich_user_pincode');
         if (savedPin && savedPin.length === 6) {
           pinInput.value = savedPin;
           checkDelhiveryPincode(savedPin);

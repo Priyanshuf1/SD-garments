@@ -157,7 +157,7 @@ async function testHeadlessMobileUi() {
 
     // Sub-test A: PDP Mobile Layout
     console.log('Testing PDP mobile layout at 390px viewport width...');
-    await send('Page.navigate', { url: 'http://localhost:3000/products/basic-black-genrage-baggy-pants' });
+    await send('Page.navigate', { url: 'http://localhost:3000/products/basic-black-baggy-pants' });
     await new Promise(r => setTimeout(r, 4500));
 
     const pdpMetrics = await send('Runtime.evaluate', {
@@ -223,7 +223,7 @@ async function testHeadlessMobileUi() {
           if (addBtn) addBtn.click();
           await new Promise(r => setTimeout(r, 300));
 
-          const cartRaw = localStorage.getItem('genrage_cart');
+          const cartRaw = localStorage.getItem('alleyrich_cart');
           const cart = cartRaw ? JSON.parse(cartRaw) : [];
 
           return {

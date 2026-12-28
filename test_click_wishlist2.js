@@ -89,7 +89,7 @@ async function testClick(url, pageName) {
           
           btn.click();
           
-          const afterList = localStorage.getItem('genrage_wishlist');
+          const afterList = localStorage.getItem('alleyrich_wishlist');
           const isPressed = btn.getAttribute('aria-pressed');
           const afterClass = btn.className;
           const badge = document.querySelector('.wishlist-count-badge')?.textContent;
@@ -118,7 +118,7 @@ async function testClick(url, pageName) {
           const btn = document.querySelector('.wishlist-btn');
           btn.click();
           return {
-            afterList: localStorage.getItem('genrage_wishlist'),
+            afterList: localStorage.getItem('alleyrich_wishlist'),
             isPressed: btn.getAttribute('aria-pressed'),
             badge: document.querySelector('.wishlist-count-badge')?.textContent
           };

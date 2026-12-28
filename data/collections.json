@@ -109,7 +109,7 @@
       "category": "Bottom Wear",
       "sub_category": "Cargo / Jogger Pants",
       "image": {
-        "src": "/images/photo_5.webp"
+        "src": "/assets/photo-pending.svg"
       },
       "products_count": 1
     },
@@ -148,7 +148,7 @@
       "category": "Bottom Wear",
       "sub_category": "Lowers",
       "image": {
-        "src": "/images/photo_5.webp"
+        "src": "/assets/photo-pending.svg"
       },
       "products_count": 11
     },
@@ -186,7 +186,7 @@
       "category": "Top Wear",
       "sub_category": "T-Shirts",
       "image": {
-        "src": "/images/photo_1.webp"
+        "src": "/assets/photo-pending.svg"
       },
       "products_count": 84
     },

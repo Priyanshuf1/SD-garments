@@ -1,7 +1,7 @@
 process.on('uncaughtException', (err) => { console.error('[UNCAUGHT EXCEPTION GUARD]', err.message); });
 process.on('unhandledRejection', (reason) => { console.error('[UNHANDLED REJECTION GUARD]', reason); });
 /**
- * GENRAGE - 1:1 Ditto Server with Full Video Streaming, Proxy, and Admin Control Hub API
+ * ALLEYRICH - Video Streaming and Admin Control Hub API
  */
 
 const http = require('http');
@@ -170,7 +170,7 @@ function getBearerToken(req) {
   const cookies = security.parseCookies ? security.parseCookies(req) : {};
   if (cookies['__Host-alleyrich_session']) return cookies['__Host-alleyrich_session'];
   if (cookies['alleyrich_session']) return cookies['alleyrich_session'];
-  if (cookies['genrage_session']) return cookies['genrage_session'];
+  if (cookies['genrage_session']) return cookies['genrage_session']; // Legacy session until expiry
 
   return '';
 }
@@ -535,56 +535,6 @@ function serveVideoWithRange(req, res, filePath) {
   }
 }
 
-function proxyRequest(req, res, targetUrl) {
-  if (!['GET', 'HEAD'].includes(req.method)) {
-    return sendJson(res, 405, { success: false, message: 'Method not allowed' }, { Allow: 'GET, HEAD' });
-  }
-  const parsed = new URL(targetUrl);
-  const options = {
-    hostname: parsed.hostname,
-    port: 443,
-    path: parsed.pathname + parsed.search,
-    method: req.method,
-    headers: {
-      'user-agent': req.headers['user-agent'] || 'ALLEYRICH-asset-proxy',
-      accept: req.headers.accept || '*/*',
-      host: parsed.hostname,
-      referer: 'https://genrage.com/'
-    }
-  };
-
-  const proxy = https.request({ ...options, timeout: 8000 }, (remoteRes) => {
-    if (remoteRes.statusCode >= 400 && /\.(png|jpe?g|webp|gif|svg)$/i.test(parsed.pathname)) {
-      const fallbackPath = path.join(PUBLIC_DIR, 'images', 'photo_1.webp');
-      if (fs.existsSync(fallbackPath)) {
-        res.writeHead(200, {
-          'Content-Type': 'image/webp',
-          'Cache-Control': 'public, max-age=86400',
-          'Access-Control-Allow-Origin': '*'
-        });
-        return fs.createReadStream(fallbackPath).pipe(res);
-      }
-    }
-    res.writeHead(remoteRes.statusCode, {
-      'Content-Type': remoteRes.headers['content-type'] || 'application/octet-stream',
-      'Cache-Control': remoteRes.headers['cache-control'] || 'public, max-age=300'
-    });
-    remoteRes.pipe(res);
-  });
-
-  proxy.on('timeout', () => proxy.destroy(new Error('Asset proxy timed out')));
-
-  proxy.on('error', (err) => {
-    console.error('Proxy error:', err.message);
-    if (!res.headersSent) {
-      res.writeHead(502, { 'Content-Type': 'text/plain' });
-    }
-    res.end('Proxy Error');
-  });
-
-  req.pipe(proxy);
-}
-
 async function downloadFile(sourceUrl, destPath, redirectCount = 0) {
   if (redirectCount > 3 || !security.isSafeRemoteUrl(sourceUrl)) {
     throw new Error('Remote download URL is not allowed');
@@ -783,7 +733,10 @@ function sendJson(res, statusCode, data, extraHeaders = {}, req = null) {
     try { res.end(typeof data === 'string' ? data : JSON.stringify(data)); } catch (e) {}
     return;
   }
-  const jsonStr = typeof data === 'string' ? data : JSON.stringify(data);
+  let jsonStr = typeof data === 'string' ? data : JSON.stringify(data);
+  if (!res.req?.url?.startsWith('/api/admin/') && jsonStr?.includes('/images/photo_')) {
+    jsonStr = jsonStr.replace(/"\/images\/photo_\d+\.webp"/gi, '"/assets/photo-pending.svg"');
+  }
   const acceptEncoding = req ? String(req.headers['accept-encoding'] || '') : '';
 
   const queuedHeaders = (res && typeof res.getHeaders === 'function') ? res.getHeaders() : {};
@@ -886,7 +839,7 @@ function formatSupabaseProductToLocal(s) {
         src: img.src,
         position: img.position || idx + 1
       }))
-    : [{ id: 1, src: '/images/photo_1.webp', position: 1 }];
+    : [{ id: 1, src: '/assets/photo-pending.svg', position: 1 }];
 
   return {
     id: s.id,
@@ -1465,7 +1418,7 @@ async function sendOrderConfirmationEmail(order) {
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="width: 54px; vertical-align: top; padding-right: 12px;">
-              <img src="${escapeHtml(safeHttpUrl(item.image, '/images/photo_1.webp'))}" width="48" height="60" style="object-fit: cover; border-radius: 4px; display: block; background: #222;" alt="${escapeHtml(item.title || 'Streetwear')}">
+              <img src="${escapeHtml(safeHttpUrl(item.image, '/assets/photo-pending.svg'))}" width="48" height="60" style="object-fit: cover; border-radius: 4px; display: block; background: #222;" alt="${escapeHtml(item.title || 'Streetwear')}">
             </td>
             <td style="vertical-align: top;">
               <div style="font-weight: 700; color: #ffffff; font-size: 14px;">${escapeHtml(item.title || item.name || 'ALLEYRICH Streetwear Item')}</div>
@@ -1887,9 +1840,18 @@ Provide an elegant, helpful, and concise response in markdown.`;
   return sendJson(res, 200, { success: true, reply });
 }
 
+function displayProduct(product) {
+  if (!Array.isArray(product.images)) return product;
+  const images = product.images.filter(img => !/^\/images\/photo_\d+\.webp$/i.test(img?.src || img));
+  if (images.length === product.images.length) return product;
+  const display = images.length ? images : [{src:'/assets/photo-pending.svg',position:1}];
+  const src = image => image?.src || image;
+  return {...product, images:display, image:src(display[0]), hoverImage:src(display[1] || display[0])};
+}
+
 async function handleGetSingleProduct(req, res, idOrHandle) {
   const queryStr = decodeURIComponent(idOrHandle).trim().toLowerCase();
-  const cacheKey = `alleyrich:catalog:products:handle:${queryStr}`;
+  const cacheKey = `alleyrich:catalog:products:public2:handle:${queryStr}`;
   const cached = await redis.cacheGet(cacheKey);
   if (cached) return sendJson(res, 200, cached);
 
@@ -1903,7 +1865,7 @@ async function handleGetSingleProduct(req, res, idOrHandle) {
     return sendJson(res, 404, { success: false, message: `Product '${idOrHandle}' not found` });
   }
 
-  const responseData = { success: true, product };
+  const responseData = { success: true, product:displayProduct(product) };
   await redis.cacheSet(cacheKey, responseData, 300);
   return sendJson(res, 200, responseData);
 }
@@ -1967,9 +1929,10 @@ async function handleGetProducts(req, res, parsedUrl) {
   const homepage_section = parsedUrl.searchParams.get('homepage_section');
   const sort = parsedUrl.searchParams.get('sort');
 
-  const isDefaultQuery = !query && !collection && !category && !stock && !homepage_section && !sort;
+  const adminCatalog = req.url.startsWith('/api/admin/');
+  const isDefaultQuery = !adminCatalog && !query && !collection && !category && !stock && !homepage_section && !sort;
   if (isDefaultQuery) {
-    const cached = await redis.cacheGet('alleyrich:catalog:products:all');
+    const cached = await redis.cacheGet('alleyrich:catalog:products:public2:all');
     if (cached) return sendJson(res, 200, cached);
   }
 
@@ -2012,10 +1975,10 @@ async function handleGetProducts(req, res, parsedUrl) {
   const responseData = {
     success: true,
     count: filtered.length,
-    products: filtered
+    products: adminCatalog ? filtered : filtered.map(displayProduct)
   };
   if (isDefaultQuery) {
-    await redis.cacheSet('alleyrich:catalog:products:all', responseData, 300);
+    await redis.cacheSet('alleyrich:catalog:products:public2:all', responseData, 300);
   }
 
   return sendJson(res, 200, responseData);
@@ -2074,7 +2037,7 @@ async function handleCreateProduct(payload, res) {
       prodDepartment = "Men's Wear";
     }
   }
-  const primaryImage = payload.image || (payload.images && payload.images[0]?.src) || '/images/photo_1.webp';
+  const primaryImage = payload.image || (payload.images && payload.images[0]?.src) || '/assets/photo-pending.svg';
   const hoverImage = payload.hoverImage || (payload.images && payload.images[1]?.src) || null;
 
   let productImages = [];
@@ -4294,6 +4257,16 @@ async function appHandler(req, res) {
   // -------------------------------------------------------------
   const normalizedPath = path.normalize(pathname).replace(/\\/g, '/');
   
+  // Retire imported portfolio media, including links from older saved bags.
+  if (/^\/images\/photo_\d+\.webp$/i.test(normalizedPath)) {
+    res.writeHead(302, {Location:'/assets/photo-pending.svg','Cache-Control':'no-store'});
+    return res.end();
+  }
+  if (/^\/(images\/projects\.json|tick\.mp3|assets\/js\/review-fisheye\.js)$/i.test(normalizedPath)) {
+    res.writeHead(404);
+    return res.end();
+  }
+
   // 1. Block dotfiles (.env, .git, .system_generated, etc.) and directory traversal
   if (pathname.includes('\\') || pathname.includes(':') || pathname.includes('\0') || pathname.split('/').some(part => part.startsWith('.'))) {
     return sendJson(res, 403, { success: false, message: 'Forbidden: Access to hidden system files is prohibited.' });
@@ -4430,7 +4403,7 @@ async function appHandler(req, res) {
   // -------------------------------------------------------------
   if (pathname === '/data/products.json') {
     const products = await getAllProducts();
-    return sendJson(res, 200, { products }, {}, req);
+    return sendJson(res, 200, { products:products.map(displayProduct) }, {}, req);
   }
 
   if (pathname === '/data/orders.json') {
@@ -4951,7 +4924,7 @@ async function appHandler(req, res) {
           description: payload.description || '',
           published_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
-          image: payload.image ? { src: payload.image } : { src: '/images/photo_1.webp' },
+          image: payload.image ? { src: payload.image } : { src: '/assets/photo-pending.svg' },
           products_count: Number(payload.products_count) || 0
         };
         collections.unshift(newCollection);
@@ -7936,7 +7909,7 @@ async function appHandler(req, res) {
   }
   // Limit filesystem access to storefront assets and supported legacy routes.
   const publicFile = pathname.startsWith('/assets/') || pathname.startsWith('/images/') ||
-    ['/background.png', '/tick.mp3', '/collections.html', '/product.html', '/track.html',
+    ['/background.png', '/collections.html', '/product.html', '/track.html',
      '/data/collections.json', '/data/customers.json', '/data/subscribers.json',
      '/data/settings.json', '/data/reviews.json', '/data/discounts.json'].includes(pathname);
   if (publicFile && fs.existsSync(localPath) && fs.statSync(localPath).isFile()) {
@@ -7958,12 +7931,6 @@ async function appHandler(req, res) {
       'Access-Control-Allow-Origin': '*'
     });
     return fs.createReadStream(localPath).pipe(res);
-  }
-
-  // Proxy CDN or remote asset requests directly to genrage.com
-  if (pathname.startsWith('/cdn/') || pathname.startsWith('/checkouts/')) {
-    const remoteUrl = `https://genrage.com${pathname}${parsedUrl.search}`;
-    return proxyRequest(req, res, remoteUrl);
   }
 
   // Shopify Storefront JSON endpoints

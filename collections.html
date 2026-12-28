@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en" dir="ltr" class="no-js">
 <head>
+  <script src="/assets/js/brand-storage.js?v=1"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
   <title>Streetwear Collections | ALLEYRICH Official Store India</title>
@@ -1145,7 +1146,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Barlow:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;1,300&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=20261129_motion">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=brand1">
   <script>document.documentElement.classList.add('no-loader');</script>
 <style>
   /* Zara Minimalist Product Card Layout (Matching #C4C4C4 Background with Black Text) */
@@ -1957,8 +1958,8 @@
 </footer>
 
   <!-- Scripts -->
-  <script src="/assets/js/wishlist.js?v=20261129_motion"></script>
-  <script src="/assets/js/auth.js?v=account7"></script>
+  <script src="/assets/js/wishlist.js?v=brand1"></script>
+  <script src="/assets/js/auth.js?v=brand1"></script>
 
   <!-- ============================================================== -->
   <!-- 9. COLLECTION LOGIC ENGINE                                     -->
@@ -2522,7 +2523,7 @@
         }
         // Basics
         if (handle === 'basics-alleyrich' || handle === 'basics') {
-          return product.homepage_section === 'genrage_basics' || pTags.includes('basic') || pTags.includes('basics');
+          return product.homepage_section === 'alleyrich_basics' || pTags.includes('basic') || pTags.includes('basics');
         }
         // Clearance
         if (handle === 'clearance' || handle === 'clearance-sale') {
@@ -2892,11 +2893,11 @@
         grid.innerHTML = `
           <div style="grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.5rem; padding: 1.5rem 0;">
             ${colls.map(c => {
-              const img = c.image?.src || '/images/photo_1.webp';
+              const img = c.image?.src || '/assets/photo-pending.svg';
               return `
                 <div style="background:#0a0a0a; border:1px solid #222; border-radius:6px; overflow:hidden; display:flex; flex-direction:column; transition:transform 0.2s ease, border-color 0.2s ease;">
                   <div style="position:relative; aspect-ratio:16/9; background:#111; overflow:hidden;">
-                    <img src="${img}" alt="${c.title}" style="width:100%; height:100%; object-fit:cover; display:block;" onerror="this.src='/images/photo_1.webp'">
+                    <img src="${img}" alt="${c.title}" style="width:100%; height:100%; object-fit:cover; display:block;" onerror="this.src='/assets/photo-pending.svg'">
                     <span style="position:absolute; top:10px; left:10px; background:rgba(0,0,0,0.75); color:#fff; font-size:11px; font-weight:800; letter-spacing:0.06em; padding:3px 8px; border-radius:2px; text-transform:uppercase;">
                       ${c.products_count || 0} PRODUCTS
                     </span>
@@ -2978,7 +2979,7 @@
         this.renderPagination(totalPages, totalProducts);
 
         grid.innerHTML = pageProducts.map((p, idx) => {
-          const primaryImg = p.images?.[0]?.src || p.image || '/images/photo_1.webp';
+          const primaryImg = p.images?.[0]?.src || p.image || '/assets/photo-pending.svg';
           const secondaryImg = p.images?.[1]?.src || p.hoverImage || '';
           const rawPrice = Number(p.variants?.[0]?.price || p.price || 1000);
           const rawCompare = p.variants?.[0]?.compare_at_price ? Number(p.variants[0].compare_at_price) : (p.compare_at_price ? Number(p.compare_at_price) : 0);
@@ -3258,14 +3259,14 @@
       saveCartToStorage() {
         try {
           const serialized = JSON.stringify(this.cart);
-          localStorage.setItem('genrage_cart', serialized);
-          localStorage.setItem('genrage_cart_v1', serialized);
+          localStorage.setItem('alleyrich_cart', serialized);
+          localStorage.setItem('alleyrich_cart_v1', serialized);
           if (window.QuickBuyEngine && typeof window.QuickBuyEngine.syncWithServer === 'function') {
             window.QuickBuyEngine.syncWithServer(this.cart);
           } else {
-            const userRaw = localStorage.getItem('genrage_user');
+            const userRaw = localStorage.getItem('alleyrich_user');
             const user = userRaw ? JSON.parse(userRaw) : null;
-            const token = localStorage.getItem('genrage_token');
+            const token = localStorage.getItem('alleyrich_token');
             if (token || (user && (user.id || user.email))) {
               fetch('/api/cart/sync', {
                 method: 'POST',
@@ -3284,7 +3285,7 @@
 
       loadCartFromStorage() {
         try {
-          const raw = localStorage.getItem('genrage_cart') || localStorage.getItem('genrage_cart_v1');
+          const raw = localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1');
           if (raw) this.cart = JSON.parse(raw);
         } catch (e) {}
         this.updateCartUi();
@@ -3339,7 +3340,7 @@
           const price = Number(item.price || 1899);
           const qty = Number(item.quantity || 1);
           total += price * qty;
-          const img = item.image || '/images/photo_1.webp';
+          const img = item.image || '/assets/photo-pending.svg';
 
           return `
             <div style="display:flex; gap:12px; align-items:center; padding:0.85rem 0; border-bottom:1px solid #eee;">
@@ -3374,7 +3375,7 @@
       CollectionEngine.init();
     }
   </script>
-<script src="/assets/js/quick-buy.js?v=account7"></script>
+<script src="/assets/js/quick-buy.js?v=brand1"></script>
 <script src="/assets/js/allyrich-loader.js"></script>
 <script src="/assets/js/chat-widget.js?v=store-support-1"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>

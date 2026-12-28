@@ -1,5 +1,5 @@
 /**
- * Comprehensive Automated Verification Suite for Genrage Categories, Photo Uploads & Admin Panels
+ * Comprehensive Automated Verification Suite for AlleyRich Categories, Photo Uploads & Admin Panels
  */
 const http = require('http');
 const fs = require('fs');
@@ -25,7 +25,7 @@ function request(options, data = null) {
 }
 
 async function runTests() {
-  console.log('🧪 Starting Genrage Feature & Category Verification Tests...\n');
+  console.log('🧪 Starting AlleyRich Feature & Category Verification Tests...\n');
   let passed = 0;
   let failed = 0;
 

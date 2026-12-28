@@ -25,10 +25,10 @@ test('wishlist.js contains _lastToggleMap duplicate prevention guard', () => {
   assert(content.includes('this._lastToggleMap[cleanHandle]'), 'Missing duplicate check on handle');
 });
 
-test('wishlist.js synchronizes genrage_user in localStorage on toggle', () => {
+test('wishlist.js synchronizes alleyrich_user in localStorage on toggle', () => {
   const content = fs.readFileSync(path.join(__dirname, 'assets/js/wishlist.js'), 'utf8');
-  assert(content.includes("localStorage.getItem('genrage_user')"), 'Missing genrage_user reading in toggle');
-  assert(content.includes("localStorage.setItem('genrage_user'"), 'Missing genrage_user update in toggle');
+  assert(content.includes("localStorage.getItem('alleyrich_user')"), 'Missing alleyrich_user reading in toggle');
+  assert(content.includes("localStorage.setItem('alleyrich_user'"), 'Missing alleyrich_user update in toggle');
 });
 
 test('wishlist.js syncWithServer uses keepalive: true', () => {
@@ -54,13 +54,13 @@ test('auth.js _saveUserSession merges cloud wishlist without destroying local it
   const content = fs.readFileSync(path.join(__dirname, 'assets/js/auth.js'), 'utf8');
   assert(content.includes('Safely merge cloud wishlist with local wishlist'), 'Missing safe merge comment');
   assert(content.includes('mergedHandles.has(cleanH)'), 'Missing deduplicated mergedHandles logic');
-  assert(!content.includes("localStorage.setItem('genrage_wishlist', JSON.stringify(list));\n        localStorage.setItem('wishlist', JSON.stringify(list));\n      } catch (e) {}"), 'Blind overwrite still present');
+  assert(!content.includes("localStorage.setItem('alleyrich_wishlist', JSON.stringify(list));\n        localStorage.setItem('wishlist', JSON.stringify(list));\n      } catch (e) {}"), 'Blind overwrite still present');
 });
 
 // 3. Simulated Wishlist Merge Logic Test
 test('Simulated AuthEngine merge preserves local items when cloud wishlist is empty []', () => {
   const localList = [
-    { handle: 'basic-black-genrage-baggy-pants', title: 'Basic Black Baggy Pants', price: '1699' }
+    { handle: 'basic-black-baggy-pants', title: 'Basic Black Baggy Pants', price: '1699' }
   ];
   const userFromCloud = {
     id: 'CUST-1001',
@@ -91,7 +91,7 @@ test('Simulated AuthEngine merge preserves local items when cloud wishlist is em
   });
 
   assert.strictEqual(mergedList.length, 1, 'Local item must be preserved');
-  assert.strictEqual(mergedList[0].handle, 'basic-black-genrage-baggy-pants', 'Handle must match');
+  assert.strictEqual(mergedList[0].handle, 'basic-black-baggy-pants', 'Handle must match');
 });
 
 // 4. Audit collections.html

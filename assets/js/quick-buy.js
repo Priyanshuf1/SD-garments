@@ -1,5 +1,5 @@
 /**
- * ALLEYRICH / GENRAGE - Unified Quick-Buy Bottom Sheet & Drawer Engine
+ * ALLEYRICH / ALLEYRICH - Unified Quick-Buy Bottom Sheet & Drawer Engine
  * Powers 1-click mobile quick-buy, desktop quick-view drawer, cart synchronization,
  * and Inner Circle newsletter integration.
  */
@@ -104,23 +104,23 @@
 
     async hydrateCloudCart() {
       try {
-        const userRaw = localStorage.getItem('genrage_user');
+        const userRaw = localStorage.getItem('alleyrich_user');
         if (!userRaw) return;
         const user = JSON.parse(userRaw);
         if (!user || (!user.id && !user.email)) return;
         const identifier = user.id || user.email;
 
         if (localStorage.getItem('bag_pending') === String(identifier)) return this.syncWithServer(this.getCart());
-        const snapshot = localStorage.getItem('genrage_cart');
-        const token = localStorage.getItem('genrage_token');
+        const snapshot = localStorage.getItem('alleyrich_cart');
+        const token = localStorage.getItem('alleyrich_token');
         const res = await fetch(`/api/cart?userId=${encodeURIComponent(identifier)}&email=${encodeURIComponent(user.email || '')}`, {
           credentials: 'same-origin',
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
         if (res.ok) {
           const data = await res.json();
-          if (data?.success && Array.isArray(data.cart) && token === localStorage.getItem('genrage_token') &&
-              userRaw === localStorage.getItem('genrage_user') && snapshot === localStorage.getItem('genrage_cart')) {
+          if (data?.success && Array.isArray(data.cart) && token === localStorage.getItem('alleyrich_token') &&
+              userRaw === localStorage.getItem('alleyrich_user') && snapshot === localStorage.getItem('alleyrich_cart')) {
             this.saveCart(data.cart, false);
           }
         }
@@ -257,7 +257,7 @@
 
       content.innerHTML = `
         <div class="qb-product-header">
-          <img src="${escQb(img || '/images/photo_1.webp')}" alt="${escQb(product.title)}" class="qb-thumb">
+          <img src="${escQb(img || '/assets/photo-pending.svg')}" alt="${escQb(product.title)}" class="qb-thumb">
           <div class="qb-meta">
             <div class="qb-vendor">${escQb(product.vendor || 'ALLEYRICH')}</div>
             <div class="qb-title" title="${escQb(product.title)}">${escQb(product.title)}</div>
@@ -377,7 +377,7 @@
 
       let cart = [];
       try {
-        const raw = localStorage.getItem('genrage_cart') || localStorage.getItem('genrage_cart_v1');
+        const raw = localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1');
         if (raw) cart = JSON.parse(raw);
         if (!Array.isArray(cart)) cart = [];
       } catch (e) { cart = []; }
@@ -412,14 +412,14 @@
         });
       }
 
-      localStorage.setItem('genrage_cart', JSON.stringify(cart));
-      localStorage.setItem('genrage_cart_v1', JSON.stringify(cart));
+      localStorage.setItem('alleyrich_cart', JSON.stringify(cart));
+      localStorage.setItem('alleyrich_cart_v1', JSON.stringify(cart));
       this.syncWithServer(cart);
 
       // Trigger app hooks if present
-      if (window.GenrageApp) {
-        window.GenrageApp.cart = cart;
-        if (typeof window.GenrageApp.updateCartUI === 'function') window.GenrageApp.updateCartUI();
+      if (window.AlleyRichApp) {
+        window.AlleyRichApp.cart = cart;
+        if (typeof window.AlleyRichApp.updateCartUI === 'function') window.AlleyRichApp.updateCartUI();
       }
       if (window.CollectionEngine) {
         window.CollectionEngine.cart = cart;
@@ -434,20 +434,20 @@
 
     syncWithServer(cart) {
       try {
-        const token = localStorage.getItem('genrage_token');
-        const userRaw = localStorage.getItem('genrage_user');
+        const token = localStorage.getItem('alleyrich_token');
+        const userRaw = localStorage.getItem('alleyrich_user');
         const user = userRaw ? JSON.parse(userRaw) : null;
         if (!token && (!user || (!user.id && !user.email))) return;
         const identifier = user?.id || user?.email || '';
         const finalCart = cart || this.getCart();
         if (user) {
           user.cart = finalCart;
-          try { localStorage.setItem('genrage_user', JSON.stringify(user)); } catch (_) {}
+          try { localStorage.setItem('alleyrich_user', JSON.stringify(user)); } catch (_) {}
         }
         const body = JSON.stringify({cart: finalCart});
         localStorage.setItem('bag_pending', String(identifier));
         this.bagWrite = (this.bagWrite || Promise.resolve()).then(async () => {
-          if (token !== localStorage.getItem('genrage_token') || !localStorage.getItem('genrage_user')) return;
+          if (token !== localStorage.getItem('alleyrich_token') || !localStorage.getItem('alleyrich_user')) return;
           const result = await fetch('/api/cart/sync', {
           method: 'POST',
           credentials: 'same-origin',
@@ -461,7 +461,7 @@
           if (!result.ok) throw Error('Bag not saved');
           if (localStorage.getItem('bag_pending') === String(identifier) && body === JSON.stringify({cart:this.getCart()}))
             localStorage.removeItem('bag_pending');
-        }).catch(() => window.GenrageApp?.showToast?.('Bag saved on this device. Sync will retry on your next visit.'));
+        }).catch(() => window.AlleyRichApp?.showToast?.('Bag saved on this device. Sync will retry on your next visit.'));
       } catch (e) {}
     },
 
@@ -472,7 +472,7 @@
 
     getCart() {
       try {
-        const raw = localStorage.getItem('genrage_cart') || localStorage.getItem('genrage_cart_v1');
+        const raw = localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1');
         return raw ? JSON.parse(raw) : [];
       } catch (e) {
         return [];
@@ -482,8 +482,8 @@
     saveCart(cart, sync = true) {
       try {
         const json = JSON.stringify(cart);
-        localStorage.setItem('genrage_cart', json);
-        localStorage.setItem('genrage_cart_v1', json);
+        localStorage.setItem('alleyrich_cart', json);
+        localStorage.setItem('alleyrich_cart_v1', json);
       } catch (e) {}
       if (sync) this.syncWithServer(cart);
       this.updateAllBadges();
@@ -492,9 +492,9 @@
         window.CollectionEngine.cart = cart;
         window.CollectionEngine.updateCartUi();
       }
-      if (window.GenrageApp && typeof window.GenrageApp.updateCartUI === 'function') {
-        window.GenrageApp.cart = cart;
-        window.GenrageApp.updateCartUI();
+      if (window.AlleyRichApp && typeof window.AlleyRichApp.updateCartUI === 'function') {
+        window.AlleyRichApp.cart = cart;
+        window.AlleyRichApp.updateCartUI();
       }
     },
 
@@ -656,8 +656,8 @@
         window.CollectionEngine.openCartDrawer();
         return;
       }
-      if (window.GenrageApp && typeof window.GenrageApp.openCart === 'function') {
-        window.GenrageApp.openCart();
+      if (window.AlleyRichApp && typeof window.AlleyRichApp.openCart === 'function') {
+        window.AlleyRichApp.openCart();
         return;
       }
 
@@ -724,19 +724,19 @@
       const escCart = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       const safeCartImg = v => {
         const raw = String(v ?? '').trim();
-        if (!raw) return '/images/photo_1.webp';
+        if (!raw) return '/assets/photo-pending.svg';
         if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
         try {
           const parsed = new URL(raw, window.location.origin);
           if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return raw;
         } catch (_) {}
-        return '/images/photo_1.webp';
+        return '/assets/photo-pending.svg';
       };
       container.innerHTML = cart.map((item, idx) => {
         const price = Number(item.price || 1899);
         const qty = Number(item.quantity || 1);
         subtotal += price * qty;
-        const img = escCart(safeCartImg(item.image || '/images/photo_1.webp'));
+        const img = escCart(safeCartImg(item.image || '/assets/photo-pending.svg'));
 
         return `
           <div style="display:flex; gap:12px; margin-bottom:1rem; padding-bottom:1rem; border-bottom:1px solid #f0f0f0; align-items:center;">

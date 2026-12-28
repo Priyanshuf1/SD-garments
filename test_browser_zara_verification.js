@@ -354,10 +354,10 @@ async function runBrowserTests() {
     await takeScreenshot('collections_pants.png');
 
     // ==============================================================
-    // TEST 5: COLLECTIONS BASICS (/collections/basics-genrage)
+    // TEST 5: COLLECTIONS BASICS (/collections/basics-alleyrich)
     // ==============================================================
-    console.log('\n--- 5. Testing /collections/basics-genrage ---');
-    await send('Page.navigate', { url: 'http://localhost:3000/collections/basics-genrage' });
+    console.log('\n--- 5. Testing /collections/basics-alleyrich ---');
+    await send('Page.navigate', { url: 'http://localhost:3000/collections/basics-alleyrich' });
     await new Promise(r => setTimeout(r, 4000));
 
     const basicsData = await evaluate(`
@@ -384,7 +384,7 @@ async function runBrowserTests() {
 
     console.log('Basics Collection Data:', basicsData);
     check(basicsData.cardCount > 0, `Basics collection populated (found: ${basicsData.cardCount})`);
-    check(basicsData.hasRaw === true, 'RAW ESSENTIALS MINIMAL BALLOON PANT found in /collections/basics-genrage');
+    check(basicsData.hasRaw === true, 'RAW ESSENTIALS MINIMAL BALLOON PANT found in /collections/basics-alleyrich');
     check(basicsData.rawInfo?.pct === '-50%', `RAW ESSENTIALS displays -50% (found: ${basicsData.rawInfo?.pct})`);
 
     await takeScreenshot('collections_basics.png');

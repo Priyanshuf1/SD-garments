@@ -99,9 +99,6 @@ async function start() {
     // The bundled runtime consults this hook when it creates or resizes its drawing buffer.
     app._getPixelRatio = () => Math.min(devicePixelRatio || 1, constrained ? 1.25 : 2);
     await app.load('/assets/spline/scene.splinecode');
-    const pipeline = app._renderer?.pipeline;
-    if (pipeline?.setWatermark) pipeline.setWatermark(null);
-    if (pipeline?.logoOverlayPass) pipeline.logoOverlayPass.enabled = false;
     const mesh = app.findObjectByName('Place your image here 2');
     const layer = mesh?.material?.layers?.find(item => item.type === 'texture');
     if (!layer) throw Error('Phone screen missing');

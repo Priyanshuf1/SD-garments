@@ -1,5 +1,5 @@
 /**
- * GENRAGE - Global Storefront Authentication Engine
+ * ALLEYRICH - Global Storefront Authentication Engine
  * Connected directly to Supabase Auth & PostgreSQL Profiles with Local JSON Fallback.
  * Features:
  * 1. Email + Password Sign In / Register (100% Free)
@@ -9,8 +9,8 @@
  */
 
 const AuthEngine = {
-  USER_KEY: 'genrage_user',
-  TOKEN_KEY: 'genrage_token',
+  USER_KEY: 'alleyrich_user',
+  TOKEN_KEY: 'alleyrich_token',
 
   escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -34,8 +34,9 @@ const AuthEngine = {
   },
 
   clearSession() {
-    for (const key of [this.USER_KEY,this.TOKEN_KEY,'genrage_refresh_token','bag_pending','genrage_cart','genrage_cart_v1','wishlist','genrage_wishlist','genrage_wishlist_v1']) localStorage.removeItem(key);
-    if (window.GenrageApp) { window.GenrageApp.cart = []; window.GenrageApp.wishlist = []; }
+    window.clearLegacyStoreSession?.();
+    for (const key of [this.USER_KEY,this.TOKEN_KEY,'alleyrich_refresh_token','bag_pending','alleyrich_cart','alleyrich_cart_v1','wishlist','alleyrich_wishlist','alleyrich_wishlist_v1']) localStorage.removeItem(key);
+    if (window.AlleyRichApp) { window.AlleyRichApp.cart = []; window.AlleyRichApp.wishlist = []; }
     if (window.CollectionEngine) window.CollectionEngine.cart = [];
     window.QuickBuyEngine?.updateAllBadges?.();
     window.QuickBuyEngine?.renderGlobalCart?.();
@@ -51,7 +52,7 @@ const AuthEngine = {
     // Safely merge cloud wishlist with local wishlist (NEVER overwrite local wishlist with empty array)
     try {
       let localList = [];
-      const raw = localStorage.getItem('genrage_wishlist') || localStorage.getItem('wishlist');
+      const raw = localStorage.getItem('alleyrich_wishlist') || localStorage.getItem('wishlist');
       if (raw) {
         try {
           const parsed = JSON.parse(raw);
@@ -84,7 +85,7 @@ const AuthEngine = {
       });
 
       user.wishlist = Array.from(mergedHandles);
-      localStorage.setItem('genrage_wishlist', JSON.stringify(mergedList));
+      localStorage.setItem('alleyrich_wishlist', JSON.stringify(mergedList));
       localStorage.setItem('wishlist', JSON.stringify(mergedList));
       localStorage.setItem(this.USER_KEY, JSON.stringify(user));
     } catch (e) {}
@@ -92,7 +93,7 @@ const AuthEngine = {
     // Immediately persist user cart from cloud into localStorage across devices
     let localCart = [];
     try {
-      const raw = localStorage.getItem('genrage_cart') || localStorage.getItem('genrage_cart_v1');
+      const raw = localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1');
       if (raw) localCart = JSON.parse(raw);
     } catch (e) {}
 
@@ -118,8 +119,8 @@ const AuthEngine = {
 
     if (Array.isArray(user.cart) && user.cart.length > 0) {
       try {
-        localStorage.setItem('genrage_cart', JSON.stringify(user.cart));
-        localStorage.setItem('genrage_cart_v1', JSON.stringify(user.cart));
+        localStorage.setItem('alleyrich_cart', JSON.stringify(user.cart));
+        localStorage.setItem('alleyrich_cart_v1', JSON.stringify(user.cart));
         if (!window.QuickBuyEngine && token) {
           fetch('/api/cart/sync', {method:'POST',keepalive:true,credentials:'same-origin',
             headers:{'Content-Type':'application/json',Authorization:'Bearer ' + token},
@@ -346,10 +347,10 @@ const AuthEngine = {
   },
 
   openAuthModal(defaultTab = 'login') {
-    let modal = document.getElementById('genrage-auth-modal');
+    let modal = document.getElementById('alleyrich-auth-modal');
     if (!modal) {
       this.injectModalDom();
-      modal = document.getElementById('genrage-auth-modal');
+      modal = document.getElementById('alleyrich-auth-modal');
     }
     this.switchTab(defaultTab);
     modal.style.display = 'flex';
@@ -357,7 +358,7 @@ const AuthEngine = {
   },
 
   closeAuthModal() {
-    const modal = document.getElementById('genrage-auth-modal');
+    const modal = document.getElementById('alleyrich-auth-modal');
     if (modal) {
       modal.style.display = 'none';
       document.body.style.overflow = '';
@@ -394,7 +395,7 @@ const AuthEngine = {
 
   injectModalDom() {
     const modal = document.createElement('div');
-    modal.id = 'genrage-auth-modal';
+    modal.id = 'alleyrich-auth-modal';
     modal.style.cssText = `
       position:fixed; inset:0; z-index:99999;
       background:rgba(0,0,0,0.65); backdrop-filter:blur(6px);
@@ -780,7 +781,7 @@ const AuthEngine = {
 
         localStorage.setItem(this.USER_KEY, JSON.stringify(user));
         localStorage.setItem(this.TOKEN_KEY, accessToken);
-        if (refreshToken) localStorage.setItem('genrage_refresh_token', refreshToken);
+        if (refreshToken) localStorage.setItem('alleyrich_refresh_token', refreshToken);
 
         this.updateHeader();
         if (window.WishlistEngine) {
@@ -833,9 +834,9 @@ const AuthEngine = {
 
 window.addEventListener('storage', event => {
   if (event.key === AuthEngine.TOKEN_KEY && !location.pathname.startsWith('/checkout')) location.reload();
-  if (event.key === 'genrage_cart' && window.QuickBuyEngine) {
+  if (event.key === 'alleyrich_cart' && window.QuickBuyEngine) {
     const cart = window.QuickBuyEngine.getCart();
-    if (window.GenrageApp) window.GenrageApp.cart = cart;
+    if (window.AlleyRichApp) window.AlleyRichApp.cart = cart;
     if (window.CollectionEngine) window.CollectionEngine.cart = cart;
     window.QuickBuyEngine.updateAllBadges();
     window.QuickBuyEngine.renderGlobalCart();

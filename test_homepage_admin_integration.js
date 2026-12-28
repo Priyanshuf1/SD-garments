@@ -37,7 +37,7 @@ async function run() {
   }
 
   // 1. Check Homepage Section Filtering on /api/admin/products
-  const resBasics = await request({ hostname: 'localhost', port: 3000, path: '/api/admin/products?homepage_section=genrage_basics', method: 'GET' });
+  const resBasics = await request({ hostname: 'localhost', port: 3000, path: '/api/admin/products?homepage_section=alleyrich_basics', method: 'GET' });
   assert(resBasics.status === 200 && resBasics.data.products.length === 13, `Basics homepage section query returns 13 products (found: ${resBasics.data?.products?.length})`);
 
   const resDropped = await request({ hostname: 'localhost', port: 3000, path: '/api/admin/products?homepage_section=just_dropped', method: 'GET' });
@@ -77,13 +77,13 @@ async function run() {
   const verifyDrop = await request({ hostname: 'localhost', port: 3000, path: '/api/admin/products?homepage_section=just_dropped', method: 'GET' });
   assert(verifyDrop.data.products.some(p => p.id === createdProd.id), 'Newly created product appears in just_dropped query');
 
-  // 3. Update Product homepage_section to genrage_basics
+  // 3. Update Product homepage_section to alleyrich_basics
   const updateRes = await request(
     { hostname: 'localhost', port: 3000, path: `/api/admin/products/${createdProd.id}`, method: 'PUT', headers: { 'Content-Type': 'application/json' } },
-    { homepage_section: 'genrage_basics' }
+    { homepage_section: 'alleyrich_basics' }
   );
   assert(updateRes.status === 200 && updateRes.data?.success, 'PUT /api/admin/products/:id updates homepage_section');
-  assert(updateRes.data?.product?.homepage_section === 'genrage_basics', 'Updated product has homepage_section="genrage_basics"');
+  assert(updateRes.data?.product?.homepage_section === 'alleyrich_basics', 'Updated product has homepage_section="alleyrich_basics"');
 
   // 4. Update Product homepage_section to none
   const updateNone = await request(
@@ -115,7 +115,7 @@ async function run() {
   assert(colHtml.includes('opacity: 1 !important'), 'collections.html enforces opacity: 1 !important for product-card');
   assert(!colHtml.includes('<product-card class="product-card" handle="${p.handle}" reveal-on-scroll="true">'), 'collections.html template does not set reveal-on-scroll="true"');
   assert(colHtml.includes('.product-card__image--secondary'), 'collections.html has dual-image secondary hover class styles');
-  assert(colHtml.includes('data-cat="basics"'), 'collections.html has GENRAGE Basics category chip');
+  assert(colHtml.includes('data-cat="basics"'), 'collections.html has ALLEYRICH Basics category chip');
   assert(colHtml.includes('data-cat="clearance"'), 'collections.html has Clearance Sale category chip');
 
   console.log(`\n========================================`);

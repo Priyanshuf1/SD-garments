@@ -1,17 +1,17 @@
 /**
- * GENRAGE - Official Frontend Application Engine
+ * ALLEYRICH - Official Frontend Application Engine
  * Handles State, Cart Drawer, Wishlist, Search, Modals, Product Catalog
  */
 
-const GenrageApp = {
+const AlleyRichApp = {
   products: [],
   collections: [],
   cart: [],
   wishlist: [],
   
   // Storage Keys
-  STORAGE_CART: 'genrage_cart',
-  STORAGE_WISHLIST: 'genrage_wishlist',
+  STORAGE_CART: 'alleyrich_cart',
+  STORAGE_WISHLIST: 'alleyrich_wishlist',
 
   escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -41,9 +41,9 @@ const GenrageApp = {
 
   loadState() {
     try {
-      const rawCart = localStorage.getItem(this.STORAGE_CART) || localStorage.getItem('genrage_cart_v1');
+      const rawCart = localStorage.getItem(this.STORAGE_CART) || localStorage.getItem('alleyrich_cart_v1');
       this.cart = rawCart ? JSON.parse(rawCart) : [];
-      const rawWish = localStorage.getItem(this.STORAGE_WISHLIST) || localStorage.getItem('genrage_wishlist_v1');
+      const rawWish = localStorage.getItem(this.STORAGE_WISHLIST) || localStorage.getItem('alleyrich_wishlist_v1');
       this.wishlist = rawWish ? JSON.parse(rawWish) : [];
     } catch (e) {
       this.cart = [];
@@ -54,14 +54,14 @@ const GenrageApp = {
   saveCart() {
     const json = JSON.stringify(this.cart);
     localStorage.setItem(this.STORAGE_CART, json);
-    localStorage.setItem('genrage_cart_v1', json);
+    localStorage.setItem('alleyrich_cart_v1', json);
     this.updateCartUI();
     try {
       if (window.QuickBuyEngine && typeof window.QuickBuyEngine.syncWithServer === 'function') {
         window.QuickBuyEngine.syncWithServer(this.cart);
       } else {
-        const token = localStorage.getItem('genrage_token');
-        const userRaw = localStorage.getItem('genrage_user');
+        const token = localStorage.getItem('alleyrich_token');
+        const userRaw = localStorage.getItem('alleyrich_user');
         const user = userRaw ? JSON.parse(userRaw) : null;
         if (token || (user && (user.id || user.email))) {
           fetch('/api/cart/sync', {
@@ -82,7 +82,7 @@ const GenrageApp = {
   saveWishlist() {
     const json = JSON.stringify(this.wishlist);
     localStorage.setItem(this.STORAGE_WISHLIST, json);
-    localStorage.setItem('genrage_wishlist_v1', json);
+    localStorage.setItem('alleyrich_wishlist_v1', json);
     this.updateWishlistUI();
   },
 
@@ -430,15 +430,15 @@ const GenrageApp = {
 
     list.innerHTML = this.cart.map((item, index) => `
       <div class="cart-item">
-        <img class="cart-item-img" src="${this.escapeHtml(this.safeUrl(item.image, '/images/photo_1.webp'))}" alt="${this.escapeHtml(item.title)}">
+        <img class="cart-item-img" src="${this.escapeHtml(this.safeUrl(item.image, '/assets/photo-pending.svg'))}" alt="${this.escapeHtml(item.title)}">
         <div class="cart-item-details">
           <div class="cart-item-title">${this.escapeHtml(item.title)}</div>
           <div class="cart-item-variant">Size: <strong>${this.escapeHtml(item.size)}</strong></div>
           <div class="cart-item-bottom">
             <div class="qty-control">
-              <button class="qty-btn" onclick="GenrageApp.updateQuantity(${index}, -1)">−</button>
+              <button class="qty-btn" onclick="AlleyRichApp.updateQuantity(${index}, -1)">−</button>
               <span class="qty-val">${Number(item.quantity) || 1}</span>
-              <button class="qty-btn" onclick="GenrageApp.updateQuantity(${index}, 1)">+</button>
+              <button class="qty-btn" onclick="AlleyRichApp.updateQuantity(${index}, 1)">+</button>
             </div>
             <div class="cart-item-price">Rs. ${((Number(item.price) || 0) * (Number(item.quantity) || 1)).toLocaleString('en-IN')}</div>
           </div>
@@ -477,7 +477,7 @@ const GenrageApp = {
     const comparePrice = variant.compare_at_price ? parseFloat(variant.compare_at_price) : 0;
     const images = product.images && product.images.length > 0 ? product.images : [{ src: '' }];
 
-    const mainQvImg = this.escapeHtml(this.safeUrl(images[0].src, '/images/photo_1.webp'));
+    const mainQvImg = this.escapeHtml(this.safeUrl(images[0].src, '/assets/photo-pending.svg'));
     const safeVendor = this.escapeHtml(product.vendor || 'ALLEYRICH');
     const safeQvTitle = this.escapeHtml(product.title);
     const safeDescText = this.escapeHtml(product.body_html ? String(product.body_html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180) + '...' : '');
@@ -489,7 +489,7 @@ const GenrageApp = {
           <img id="qv-main-img" src="${mainQvImg}" style="width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 4px; margin-bottom: 1rem;">
           <div style="display: flex; gap: 0.5rem; overflow-x: auto;">
             ${images.slice(0, 5).map(img => {
-              const sImg = this.escapeHtml(this.safeUrl(img.src, '/images/photo_1.webp'));
+              const sImg = this.escapeHtml(this.safeUrl(img.src, '/assets/photo-pending.svg'));
               return `<img class="qv-thumb-img" src="${sImg}" data-src="${sImg}" style="width: 60px; height: 75px; object-fit: cover; border-radius: 2px; cursor: pointer; border: 1px solid #333;">`;
             }).join('')}
           </div>
@@ -513,7 +513,7 @@ const GenrageApp = {
             <label style="display: block; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; margin-bottom: 0.5rem;">SELECT SIZE</label>
             <div style="display: flex; gap: 0.5rem;" id="qv-size-selector">
               ${(product.variants || []).map((v, i) => `
-                <button data-index="${i}" ${v.available === false || (v.inventory_quantity ?? 0) <= 0 ? 'disabled' : ''} class="size-pill ${i === initial ? 'selected' : ''}" style="border: 1px solid #444; background: ${i === initial ? '#fff' : '#1a1a1a'}; color: ${i === initial ? '#000' : '#fff'}; padding: 0.4rem 0.9rem; font-weight: 700; border-radius: 2px; font-size: 0.8rem;" onclick="GenrageApp.selectSize(this)">
+                <button data-index="${i}" ${v.available === false || (v.inventory_quantity ?? 0) <= 0 ? 'disabled' : ''} class="size-pill ${i === initial ? 'selected' : ''}" style="border: 1px solid #444; background: ${i === initial ? '#fff' : '#1a1a1a'}; color: ${i === initial ? '#000' : '#fff'}; padding: 0.4rem 0.9rem; font-weight: 700; border-radius: 2px; font-size: 0.8rem;" onclick="AlleyRichApp.selectSize(this)">
                   ${this.escapeHtml(v.title)}
                 </button>
               `).join('')}
@@ -592,7 +592,7 @@ const GenrageApp = {
       }
 
       resultsContainer.innerHTML = matches.map(p => {
-        const img = this.escapeHtml(this.safeUrl(p.images && p.images[0] ? p.images[0].src : '', '/images/photo_1.webp'));
+        const img = this.escapeHtml(this.safeUrl(p.images && p.images[0] ? p.images[0].src : '', '/assets/photo-pending.svg'));
         const price = p.variants && p.variants[0] ? p.variants[0].price : '1,499';
         const safeTitle = this.escapeHtml(p.title);
         const safeHandleParam = encodeURIComponent(p.handle || '');
@@ -773,9 +773,9 @@ const GenrageApp = {
 };
 
 // Auto start when DOM is ready
-document.addEventListener('DOMContentLoaded', () => GenrageApp.init());
+document.addEventListener('DOMContentLoaded', () => AlleyRichApp.init());
 
 if (typeof window !== 'undefined') {
-  window.GenrageApp = GenrageApp;
-  window.AlleyrichApp = GenrageApp;
+  window.AlleyRichApp = AlleyRichApp;
+  window.AlleyrichApp = AlleyRichApp;
 }

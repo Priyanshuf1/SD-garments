@@ -64,7 +64,7 @@ async function testClick(url, pageName) {
       expression: `
         (() => {
           const btn = document.querySelector('.wishlist-btn');
-          const initialList = localStorage.getItem('genrage_wishlist');
+          const initialList = localStorage.getItem('alleyrich_wishlist');
           return {
             btnFound: !!btn,
             btnHandle: btn ? btn.getAttribute('data-wishlist-handle') : null,
@@ -85,7 +85,7 @@ async function testClick(url, pageName) {
           
           btn.click();
           
-          const afterList = localStorage.getItem('genrage_wishlist');
+          const afterList = localStorage.getItem('alleyrich_wishlist');
           const isPressed = btn.getAttribute('aria-pressed');
           const hasClass = btn.classList.contains('is-wishlisted');
           const badge = document.querySelector('.wishlist-count-badge')?.textContent;

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
+  <script src="/assets/js/brand-storage.js?v=1"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ALLEYRICH // Official Brand Command & Management Portal</title>
@@ -3771,7 +3772,7 @@ const Admin = {
       const price = p.variants?.[0]?.price || p.price || '1000';
       const comparePrice = p.variants?.[0]?.compare_at_price || p.compare_at_price || '';
       const stock = (p.variants || []).reduce((sum,v) => sum + Number(v.inventory_quantity || 0), 0);
-      const img = p.images?.[0]?.src || '/images/photo_1.webp';
+      const img = p.images?.[0]?.src || '/assets/photo-pending.svg';
       const hoverImg = p.images?.[1]?.src || p.hoverImage || '';
       const cat = p.category || p.product_type || 'Streetwear';
       const hSection = p.homepage_section || 'none';
@@ -3785,7 +3786,7 @@ const Admin = {
         sectionBadge = '<span class="badge badge-warning" style="font-size:11.5px;font-weight:800;letter-spacing:0.02em;">⭐ ALLEYRICH BASICS</span>';
       }
 
-      const safeImg = this.esc(this.safeUrl(img, '/images/photo_1.webp'));
+      const safeImg = this.esc(this.safeUrl(img, '/assets/photo-pending.svg'));
       const safeHoverImg = hoverImg ? this.esc(this.safeUrl(hoverImg, '')) : '';
       const safeTitle = this.esc(p.title);
       const safeHandle = this.esc(p.handle);
@@ -3798,7 +3799,7 @@ const Admin = {
           <td>
             <div class="prod-cell" style="display:flex;align-items:center;gap:0.75rem;">
               <div class="prod-thumb-box" style="position:relative;width:44px;height:44px;border-radius:var(--radius-sm);overflow:hidden;background:#111;flex-shrink:0;border:1px solid var(--border-color);cursor:pointer;" title="${safeHoverImg ? 'Hover to preview model fit' : 'Primary flatlay image'}">
-                <img src="${safeImg}" data-hover-src="${safeHoverImg}" class="prod-thumb" alt="${safeTitle}" loading="lazy" style="width:100%;height:100%;object-fit:cover;transition:opacity 0.2s ease;" onerror="this.onerror=null;this.src='/images/photo_1.webp';" onmouseover="if(this.dataset.hoverSrc){this.dataset.orig=this.src;this.src=this.dataset.hoverSrc;}" onmouseout="if(this.dataset.orig){this.src=this.dataset.orig;}">
+                <img src="${safeImg}" data-hover-src="${safeHoverImg}" class="prod-thumb" alt="${safeTitle}" loading="lazy" style="width:100%;height:100%;object-fit:cover;transition:opacity 0.2s ease;" onerror="this.onerror=null;this.src='/assets/photo-pending.svg';" onmouseover="if(this.dataset.hoverSrc){this.dataset.orig=this.src;this.src=this.dataset.hoverSrc;}" onmouseout="if(this.dataset.orig){this.src=this.dataset.orig;}">
                 ${safeHoverImg ? `<span class="badge badge-warning" style="position:absolute;bottom:1px;right:1px;font-size:11.5px;padding:0 3px;border-radius:2px;line-height:1.2;font-weight:700;" title="Dual Photo Active (Flatlay + Model)">2P</span>` : ''}
               </div>
               <div class="prod-info">
@@ -4181,7 +4182,7 @@ const Admin = {
 
     list.innerHTML = this.editingProductImages.map((src, idx) => `
       <div style="position:relative;background:#000;border:1px solid var(--border-color);border-radius:var(--radius-sm);overflow:hidden;text-align:center;">
-        <img src="${this.esc(this.safeUrl(src, '/images/photo_1.webp'))}" alt="View #${idx + 3}" style="width:100%;height:100px;object-fit:cover;display:block;" onerror="this.src='/images/photo_1.webp'">
+        <img src="${this.esc(this.safeUrl(src, '/assets/photo-pending.svg'))}" alt="View #${idx + 3}" style="width:100%;height:100px;object-fit:cover;display:block;" onerror="this.src='/assets/photo-pending.svg'">
         <span class="badge" style="position:absolute;top:4px;left:4px;font-size:11.5px;background:rgba(0,0,0,0.75);color:#fff;padding:2px 5px;">View #${idx + 3}</span>
         <button type="button" data-idx="${idx}" onclick="Admin.removeGalleryImage(Number(this.dataset.idx))" style="position:absolute;top:4px;right:4px;background:rgba(229,9,20,0.9);color:#fff;border:none;border-radius:3px;cursor:pointer;font-size:13px;padding:2px 6px;line-height:1;" title="Remove this view">✕</button>
       </div>
@@ -4483,7 +4484,7 @@ const Admin = {
     }
 
     grid.innerHTML = this.filteredCollections.map(c => {
-      const img = this.esc(this.safeUrl(c.image?.src || '/images/photo_1.webp', '/images/photo_1.webp'));
+      const img = this.esc(this.safeUrl(c.image?.src || '/assets/photo-pending.svg', '/assets/photo-pending.svg'));
       const title = this.esc(c.title);
       const handleText = this.esc(c.handle);
       const handleUrl = encodeURIComponent(c.handle || '');
@@ -4664,15 +4665,15 @@ const Admin = {
         size: 'L',
         quantity: 1,
         price: o.total,
-        image: '/images/photo_1.webp'
+        image: '/assets/photo-pending.svg'
       }];
 
       const itemsHtml = itemsList.map(it => `
         <div style="display:flex;align-items:center;gap:8px;padding:3px 0;">
-          <img src="${this.esc(it.image || '/images/photo_1.webp')}"
+          <img src="${this.esc(it.image || '/assets/photo-pending.svg')}"
                alt="${this.esc(it.title)}"
                style="width:38px;height:38px;object-fit:cover;border-radius:4px;border:1px solid var(--border-color);flex-shrink:0;background:rgba(255,255,255,0.03);"
-               onerror="this.src='/images/photo_1.webp'">
+               onerror="this.src='/assets/photo-pending.svg'">
           <div style="font-size:13px;line-height:1.25;overflow:hidden;">
             <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;" title="${this.esc(it.title)}">${this.esc(it.title)}</div>
             <div style="color:var(--text-muted);font-size:13px;margin-top:2px;">
@@ -4766,7 +4767,7 @@ const Admin = {
       size: 'L',
       quantity: 1,
       price: order.total,
-      image: '/images/photo_1.webp'
+      image: '/assets/photo-pending.svg'
     }];
 
     container.innerHTML = `
@@ -4844,10 +4845,10 @@ const Admin = {
           ${items.map(item => `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0.75rem 0.9rem;background:rgba(255,255,255,0.02);border:1px solid var(--border-color);border-radius:var(--radius-sm);">
               <div style="display:flex;align-items:center;gap:0.9rem;">
-                <img src="${this.esc(this.safeUrl(item.image || '/images/photo_1.webp', '/images/photo_1.webp'))}"
+                <img src="${this.esc(this.safeUrl(item.image || '/assets/photo-pending.svg', '/assets/photo-pending.svg'))}"
                      alt="${this.esc(item.title)}"
                      style="width:54px;height:54px;object-fit:cover;border-radius:6px;border:1px solid var(--border-color);flex-shrink:0;background:#000;"
-                     onerror="this.src='/images/photo_1.webp'">
+                     onerror="this.src='/assets/photo-pending.svg'">
                 <div>
                   <div style="font-weight:700;font-size:0.88rem;letter-spacing:0.02em;">${this.esc(item.title)}</div>
                   <div style="display:flex;align-items:center;gap:0.5rem;margin-top:4px;font-size:13px;">
@@ -5022,7 +5023,7 @@ const Admin = {
     }
 
     const matchedProduct = this.products.find(p => p.title.toLowerCase() === title.toLowerCase());
-    const image = matchedProduct?.images?.[0]?.src || '/images/photo_1.webp';
+    const image = matchedProduct?.images?.[0]?.src || '/assets/photo-pending.svg';
 
     const payload = {
       customer: { name, phone, email, city, address, pincode },

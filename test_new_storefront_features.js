@@ -137,16 +137,16 @@ async function runTests() {
 
     // Test static pages served
     const chkPageRes = await request({ hostname: 'localhost', port: testPort, path: '/checkout.html', method: 'GET' });
-    assert(chkPageRes.status === 200 && (chkPageRes.raw.includes('Checkout | ALLEYRICH') || chkPageRes.raw.includes('Checkout | GENRAGE')), 'Checkout page served at /checkout.html');
+    assert(chkPageRes.status === 200 && (chkPageRes.raw.includes('Checkout | ALLEYRICH') || chkPageRes.raw.includes('Checkout | ALLEYRICH')), 'Checkout page served at /checkout.html');
 
     const accPageRes = await request({ hostname: 'localhost', port: testPort, path: '/account.html', method: 'GET' });
-    assert(accPageRes.status === 200 && (accPageRes.raw.includes('My Account | ALLEYRICH') || accPageRes.raw.includes('My Account | GENRAGE')), 'Account page served at /account.html');
+    assert(accPageRes.status === 200 && (accPageRes.raw.includes('My Account | ALLEYRICH') || accPageRes.raw.includes('My Account | ALLEYRICH')), 'Account page served at /account.html');
 
     const loginPageRes = await request({ hostname: 'localhost', port: testPort, path: '/login.html', method: 'GET' });
-    assert(loginPageRes.status === 200 && (loginPageRes.raw.includes('ALLEYRICH CLUB') || loginPageRes.raw.includes('GENRAGE CLUB')), 'Login page served at /login.html');
+    assert(loginPageRes.status === 200 && (loginPageRes.raw.includes('ALLEYRICH CLUB') || loginPageRes.raw.includes('ALLEYRICH CLUB')), 'Login page served at /login.html');
 
     // Deep Customer Auth & Checkout APIs Verification
-    const testEmail = `reviewer_${Date.now()}@testgenrage.com`;
+    const testEmail = `reviewer_${Date.now()}@testalleyrich.com`;
 
     // 1. Signup API
     const signupRes = await request(
@@ -246,7 +246,7 @@ async function runTests() {
       '/collections/baggy-pants',
       '/collections/baggy-jeans',
       '/collections/shorts-for-men',
-      '/collections/basics-genrage',
+      '/collections/basics-alleyrich',
       '/collections/accessories',
       '/collections/clearance-sale'
     ];

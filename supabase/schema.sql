@@ -1,5 +1,5 @@
 -- ==============================================================================
--- GENRAGE STREETWEAR D2C PLATFORM - SUPABASE POSTGRESQL PRODUCTION SCHEMA
+-- ALLEYRICH STREETWEAR D2C PLATFORM - SUPABASE POSTGRESQL PRODUCTION SCHEMA
 -- Full Implementation based on Backend_Database_Integration_Blueprint.md
 -- ==============================================================================
 
@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS public.products (
     handle VARCHAR(255) UNIQUE NOT NULL,
     title VARCHAR(255) NOT NULL,
     description TEXT,
-    vendor VARCHAR(100) DEFAULT 'GENRAGE',
+    vendor VARCHAR(100) DEFAULT 'ALLEYRICH',
     category VARCHAR(100) NOT NULL,
     product_type VARCHAR(100) NOT NULL,
     homepage_section VARCHAR(50) DEFAULT 'none', -- 'just_dropped', 'new_arrivals', 'basics', 'none'

@@ -31,6 +31,14 @@
   ],
   "routes": [
     {
+      "src": "/images/photo_[0-9]+\\.webp",
+      "dest": "/assets/photo-pending.svg"
+    },
+    {
+      "src": "/(images/projects\\.json|tick\\.mp3|assets/js/review-fisheye\\.js)",
+      "status": 404
+    },
+    {
       "src": "/assets/(.*)",
       "dest": "/assets/$1"
     },

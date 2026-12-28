@@ -1,6 +1,6 @@
 # ALLEYRICH Comprehensive Adversarial QA Audit Report
 **Milestone**: M1 — Adversarial External QA Audit  
-**System Under Test**: ALLEYRICH (genrage) Production Core Engine  
+**System Under Test**: ALLEYRICH Production Core Engine
 **Audit Execution Date**: 2026-11-13  
 **Auditor Profile**: Independent Adversarial QA Audit Engine  
 **Target Environment**: Isolated Integration Sandbox (Local Node.js Engine on Port 3888)  

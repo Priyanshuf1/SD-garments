@@ -1,5 +1,5 @@
 /**
- * GENRAGE Storefront Catalog Migration Script (High-Speed Batched Version)
+ * ALLEYRICH Storefront Catalog Migration Script (High-Speed Batched Version)
  * Migrates all 245 products from data/products.json into Supabase PostgreSQL
  * Populates: public.products, public.product_variants, and public.product_images
  */
@@ -78,7 +78,7 @@ async function runMigration() {
       handle: p.handle,
       title: p.title,
       description: p.body_html || p.description || '',
-      vendor: p.vendor || 'GENRAGE',
+      vendor: p.vendor || 'ALLEYRICH',
       category: p.category || 'Apparel',
       product_type: p.product_type || 'Streetwear',
       homepage_section: p.homepage_section || 'none',

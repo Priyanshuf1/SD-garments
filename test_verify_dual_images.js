@@ -72,8 +72,8 @@ async function run() {
 
   // 4. Test Product CRUD with Dual Images
   console.log('\n--- 4. API: Product Creation & Dual Images ---');
-  const primaryImg = 'https://genrage.com/cdn/shop/files/sample_primary.jpg';
-  const hoverImg = 'https://genrage.com/cdn/shop/files/sample_model_hover.jpg';
+  const primaryImg = '/images/photo_1.webp';
+  const hoverImg = '/images/photo_2.webp';
 
   const createRes = await request({
     hostname: 'localhost',
@@ -104,7 +104,7 @@ async function run() {
 
   // 5. Test Product Update
   console.log('\n--- 5. API: Product Update with Dual Images ---');
-  const updatedHover = 'https://genrage.com/cdn/shop/files/sample_model_hover_v2.jpg';
+  const updatedHover = '/images/photo_3.webp';
   const updateRes = await request({
     hostname: 'localhost',
     port: PORT,

@@ -4,6 +4,7 @@
   "description": "ALLEYRICH — High-End Luxury D2C Streetwear Platform & Cloud Infrastructure (Node.js, Docker, AWS EC2, Delhivery API, Cashfree, WebGL 3D)",
   "main": "server.js",
   "scripts": {
+    "audit:branding": "node scripts/audit-branding.cjs && node tests/brand-storage.cjs",
     "start": "node server.js",
     "dev": "node server.js",
     "test": "node test_legal_policies.js && node test_security_abuse_controls.js && node test_marketing_broadcast.js && node test_master_bot_audit.js"

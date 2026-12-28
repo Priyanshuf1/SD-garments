@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
+  <script src="/assets/js/brand-storage.js?v=1"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Order Confirmed | ALLEYRICH Official Store</title>
@@ -10,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700;800&family=Nunito:wght@400;600;700;800&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/css/theme.css">
   <link rel="stylesheet" href="/assets/css/custom.css?v=20261129_motion">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=20261129_motion">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=brand1">
   <style>
     body {
       background: #f7f7f7;
@@ -120,15 +121,15 @@
           const data = await res.json().catch(() => ({}));
           if (res.ok && data.success) {
             sessionStorage.removeItem('cf_verify_' + orderId);
-            localStorage.removeItem('genrage_cart');
-            localStorage.removeItem('genrage_cart_v1');
-            const userRaw = localStorage.getItem('genrage_user');
+            localStorage.removeItem('alleyrich_cart');
+            localStorage.removeItem('alleyrich_cart_v1');
+            const userRaw = localStorage.getItem('alleyrich_user');
             const user = userRaw ? JSON.parse(userRaw) : null;
             if (user) {
               user.cart = [];
-              localStorage.setItem('genrage_user', JSON.stringify(user));
+              localStorage.setItem('alleyrich_user', JSON.stringify(user));
             }
-            const token = localStorage.getItem('genrage_token');
+            const token = localStorage.getItem('alleyrich_token');
             if (token || user?.email || user?.id) {
               fetch('/api/cart/sync', {
                 method: 'POST',

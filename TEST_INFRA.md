@@ -1,4 +1,4 @@
-# E2E Test Infra: ALLEYRICH (genrage)
+# E2E Test Infra: ALLEYRICH
 
 ## Test Philosophy
 - Opaque-box, requirement-driven. No dependency on internal implementation details.

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
+  <script src="/assets/js/brand-storage.js?v=1"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Checkout | ALLEYRICH Official Store</title>
@@ -10,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700;800&family=Nunito:wght@400;600;700;800&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/css/theme.css">
   <link rel="stylesheet" href="/assets/css/custom.css?v=20261129_motion">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=20261129_motion">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=brand1">
   <script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
   <style>
     :root {
@@ -359,7 +360,7 @@
     </div>
   </div>
 
-  <script src="/assets/js/auth.js?v=account7"></script>
+  <script src="/assets/js/auth.js?v=brand1"></script>
   <script>
     let checkoutItems = [];
     let discountApplied = false;
@@ -382,7 +383,7 @@
 
     function loadCart() {
       try {
-        const raw = localStorage.getItem('genrage_cart') || localStorage.getItem('genrage_cart_v1');
+        const raw = localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1');
         cartSnapshot = raw;
         if (raw) checkoutItems = JSON.parse(raw);
         if (!Array.isArray(checkoutItems)) checkoutItems = [];
@@ -394,7 +395,7 @@
       let user = window.AuthEngine?.getUser ? window.AuthEngine.getUser() : null;
       if (!user) {
         try {
-          const raw = localStorage.getItem('genrage_user');
+          const raw = localStorage.getItem('alleyrich_user');
           if (raw) user = JSON.parse(raw);
         } catch (e) {}
       }
@@ -520,7 +521,7 @@
         const price = Number(item.price || item.variants?.[0]?.price || 1899);
         const qty = Number(item.quantity || 1);
         subtotal += price * qty;
-        const img = escChk(item.image || item.images?.[0]?.src || '/images/photo_1.webp');
+        const img = escChk(item.image || item.images?.[0]?.src || '/assets/photo-pending.svg');
 
         return `
           <div class="order-item">
@@ -596,15 +597,15 @@
     async function clearCartAfterOrder() {
       try {
         localStorage.removeItem('bag_pending');
-        localStorage.removeItem('genrage_cart');
-        localStorage.removeItem('genrage_cart_v1');
-        const userRaw = localStorage.getItem('genrage_user');
+        localStorage.removeItem('alleyrich_cart');
+        localStorage.removeItem('alleyrich_cart_v1');
+        const userRaw = localStorage.getItem('alleyrich_user');
         const user = userRaw ? JSON.parse(userRaw) : null;
         if (user) {
           user.cart = [];
-          localStorage.setItem('genrage_user', JSON.stringify(user));
+          localStorage.setItem('alleyrich_user', JSON.stringify(user));
         }
-        const token = window.AuthEngine?.getToken?.() || localStorage.getItem('genrage_token');
+        const token = window.AuthEngine?.getToken?.() || localStorage.getItem('alleyrich_token');
         if (token || user?.email || user?.id) {
           await fetch('/api/cart/sync', {
             method: 'POST',
@@ -642,7 +643,7 @@
       if (submitting || !quote) return;
       if (!state || !/^\d{6}$/.test(pincode) || !/^(?:91)?[6-9]\d{9}$/.test(phone.replace(/\D/g,'')) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
         return alert('Check your email, Indian mobile number, state and six-digit pincode.');
-      if (cartSnapshot !== (localStorage.getItem('genrage_cart') || localStorage.getItem('genrage_cart_v1'))) return location.reload();
+      if (cartSnapshot !== (localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1'))) return location.reload();
       const previous = quote;
       submitting = true;
       if (!await refreshQuote()) { submitting = false; return; }
@@ -677,7 +678,7 @@
       submitBtn.textContent = 'PROCESSING ORDER...';
 
       try {
-        const authToken = window.AuthEngine?.getToken?.() || localStorage.getItem('genrage_token');
+        const authToken = window.AuthEngine?.getToken?.() || localStorage.getItem('alleyrich_token');
         const res = await fetch('/api/checkout/create-order', {
           method: 'POST',
           credentials: 'same-origin',
@@ -789,7 +790,7 @@
 
     document.addEventListener('DOMContentLoaded', loadCart);
     window.addEventListener('storage', event => {
-      if (event.key === 'genrage_cart' || event.key === 'genrage_token') location.reload();
+      if (event.key === 'alleyrich_cart' || event.key === 'alleyrich_token') location.reload();
     });
   </script>
   <script src="/assets/js/chat-widget.js?v=store-support-1"></script>

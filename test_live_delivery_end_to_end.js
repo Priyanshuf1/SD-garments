@@ -52,7 +52,7 @@ async function testDeliverySystem() {
         size: 'L',
         price: 1899,
         quantity: 1,
-        image: '/assets/uploads/genrage_1792772231587_Screenshot_2026-10-11_003704_w.webp'
+        image: '/assets/uploads/alleyrich_1792772231587_Screenshot_2026-10-11_003704_w.webp'
       }
     ],
     total: 1899,

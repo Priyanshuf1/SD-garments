@@ -36,7 +36,7 @@ if (!fs.existsSync(ordersFile)) {
           size: "32",
           price: 1899,
           quantity: 1,
-          image: "https://genrage.com/cdn/shop/files/front_79f62e01-7f3f-468e-903c-959328f4d873.png?v=1758346828&width=400"
+          image: ""
         }
       ],
       subtotal: 3498,
@@ -69,7 +69,7 @@ if (!fs.existsSync(ordersFile)) {
           size: "XL",
           price: 1299,
           quantity: 2,
-          image: "https://cdn.shopify.com/s/files/1/0633/9339/9022/files/sinutation-unisex-grey-boxy-oversized-tshirt-genrage-1_140x140.png?v=1788528958"
+          image: "https://cdn.shopify.com/s/files/1/0633/9339/9022/files/sinutation-unisex-grey-boxy-oversized-tshirt-alleyrich-1_140x140.png?v=1788528958"
         }
       ],
       subtotal: 2598,
@@ -135,7 +135,7 @@ if (!fs.existsSync(ordersFile)) {
           size: "30",
           price: 1999,
           quantity: 1,
-          image: "https://cdn.shopify.com/s/files/1/0633/9339/9022/files/dawn-unisex-straight-fit-baggy-pants-genrage-1_140x140.png?v=1788529016"
+          image: "https://cdn.shopify.com/s/files/1/0633/9339/9022/files/dawn-unisex-straight-fit-baggy-pants-alleyrich-1_140x140.png?v=1788529016"
         }
       ],
       subtotal: 1999,
@@ -266,15 +266,15 @@ if (!fs.existsSync(discountsFile)) {
 const settingsFile = path.join(dataDir, 'settings.json');
 if (!fs.existsSync(settingsFile)) {
   const settings = {
-    storeName: "GENRAGE",
+    storeName: "ALLEYRICH",
     brandTagline: "STREETWEAR INDIA // DEFINE YOUR IDENTITY",
     currency: "INR",
     currencySymbol: "₹",
     freeShippingThreshold: 999,
-    supportEmail: "support@genrage.com",
+    supportEmail: "care@allyrich.com",
     supportPhone: "+91 98765 43210",
     supportWhatsApp: "+91 98765 43210",
-    instagramHandle: "@genrageclothing",
+    instagramHandle: "@allyrich_",
     announcements: [
       "FREE DOORSTEP DELIVERY IN INDIA 🇮🇳",
       "EXTRA 10% OFF ON PREPAID ORDERS | CODE: RAGE10",
@@ -286,7 +286,7 @@ if (!fs.existsSync(settingsFile)) {
       targetDate: "2026-10-31T23:59:59"
     },
     seo: {
-      metaTitle: "GENRAGE | Streetwear Clothing Brand India",
+      metaTitle: "ALLEYRICH | Streetwear Clothing Brand India",
       metaDescription: "Shop high quality oversized tshirts, straight fit baggy pants, hoodies, and jackets proudly crafted in India."
     }
   };

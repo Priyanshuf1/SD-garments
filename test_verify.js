@@ -20,7 +20,7 @@ function request(options, data) {
 }
 
 async function runTests() {
-  console.log('=== STARTING GENRAGE DEEP AUTOMATION TESTS ===\n');
+  console.log('=== STARTING ALLEYRICH DEEP AUTOMATION TESTS ===\n');
 
   // Test 1: Video tags check on homepage
   const home = await request({ hostname: 'localhost', port: 3000, path: '/', method: 'GET' });

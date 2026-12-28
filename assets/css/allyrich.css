@@ -1682,7 +1682,7 @@
 }
 
 .ar-chat-panel.is-open,
-#genrage-auth-modal > div {
+#alleyrich-auth-modal > div {
   transform-origin: center center;
   animation: arPoseModalEnter 0.23s var(--ar-ease-in-out-flow) both;
 }
@@ -1754,7 +1754,7 @@ body .quick-buy-drawer.ar-pose-qb-closing .quick-buy-content {
 .ar-size-modal-backdrop.is-open .ar-size-modal__header,
 #ar-ai-modal .ar-chat-header,
 #ar-ai-modal .ar-chips-container,
-#genrage-auth-modal > div > *:not(button):nth-child(1) {
+#alleyrich-auth-modal > div > *:not(button):nth-child(1) {
   animation: arFollowUpSettle 0.19s var(--ar-ease-in-out-flow) 0.03s backwards;
 }
 
@@ -1764,7 +1764,7 @@ body .quick-buy-drawer.ar-pose-qb-closing .quick-buy-content {
 #ar-ai-modal .ar-chat-input-bar,
 #search-modal.active .search-results-list,
 #size-guide-modal.active .size-guide-card > *:not(button),
-#genrage-auth-modal > div > *:not(button):nth-child(n+2) {
+#alleyrich-auth-modal > div > *:not(button):nth-child(n+2) {
   animation: arFollowUpSettle 0.2s var(--ar-ease-in-out-flow) 0.05s backwards;
 }
 
@@ -2158,7 +2158,7 @@ body .product-card__title-row .product-card__quick-add-button {
   #size-guide-modal.active .modal-content,
   #ar-ai-modal,
   .ar-chat-panel.is-open,
-  #genrage-auth-modal > div,
+  #alleyrich-auth-modal > div,
   .pdp-gallery,
   .pdp-details,
   .newsletter-feedback-msg,
@@ -2193,7 +2193,7 @@ body .product-card__title-row .product-card__quick-add-button {
   #ar-ai-modal .ar-chips-container,
   #ar-ai-modal .ar-chat-messages,
   #ar-ai-modal .ar-chat-input-bar,
-  #genrage-auth-modal > div > *,
+  #alleyrich-auth-modal > div > *,
   #product-grid.ar-pose-content-flow .product-card .product-card__info,
   .pdp-details > .product-rating,
   .pdp-details .pdp-pricing > span,

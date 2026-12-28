@@ -46,9 +46,9 @@ setTimeout(async () => {
             const hitEl = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
             
             // Try clicking it with real click event
-            const beforeList = localStorage.getItem('genrage_wishlist');
+            const beforeList = localStorage.getItem('alleyrich_wishlist');
             btn.click();
-            const afterList = localStorage.getItem('genrage_wishlist');
+            const afterList = localStorage.getItem('alleyrich_wishlist');
             
             return {
               rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height },
