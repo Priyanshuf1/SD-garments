@@ -3998,9 +3998,12 @@ class yc {
       else if (running) { btn.textContent = '🔊 Sound On'; btn.classList.add('is-on'); btn.setAttribute('aria-pressed', 'true'); }
       else { btn.textContent = '🔊 Tap for Sound'; btn.classList.remove('is-on'); btn.setAttribute('aria-pressed', 'false'); }
     };
+    let unlockedOnThisTap = false;
+    btn.addEventListener('pointerdown', () => { unlockedOnThisTap = !this.audio?.ctx || this.audio.ctx.state !== 'running'; }, { capture: true, passive: true });
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (!this.audio?.ctx || this.audio.ctx.state !== 'running') {
+      if (unlockedOnThisTap || !this.audio?.ctx || this.audio.ctx.state !== 'running') {
+        unlockedOnThisTap = false;
         this.isMuted = false;
         this.audio.init();
         setTimeout(() => { this.audio.playTick(0.95); sync(); }, 80);
