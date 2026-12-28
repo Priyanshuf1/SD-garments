@@ -3853,7 +3853,10 @@ void main() {
   }
 
   setupUnlock() {
-    const tryUnlock = () => {
+    const tryUnlock = (e) => {
+      if (!this.ctx || this.ctx.state !== 'running') {
+        if (e?.target?.closest?.('.reel-sound-btn')) this._unlockedByBtnAt = performance.now();
+      }
       this.init();
       if (this.ctx && this.ctx.state === 'running') {
         ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'click', 'keydown'].forEach(evt => {
@@ -3998,12 +4001,11 @@ class yc {
       else if (running) { btn.textContent = '🔊 Sound On'; btn.classList.add('is-on'); btn.setAttribute('aria-pressed', 'true'); }
       else { btn.textContent = '🔊 Tap for Sound'; btn.classList.remove('is-on'); btn.setAttribute('aria-pressed', 'false'); }
     };
-    let unlockedOnThisTap = false;
-    btn.addEventListener('pointerdown', () => { unlockedOnThisTap = !this.audio?.ctx || this.audio.ctx.state !== 'running'; }, { capture: true, passive: true });
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (unlockedOnThisTap || !this.audio?.ctx || this.audio.ctx.state !== 'running') {
-        unlockedOnThisTap = false;
+      const justUnlocked = (performance.now() - (this.audio?._unlockedByBtnAt || 0)) < 800;
+      if (justUnlocked || !this.audio?.ctx || this.audio.ctx.state !== 'running') {
+        if (this.audio) this.audio._unlockedByBtnAt = 0;
         this.isMuted = false;
         this.audio.init();
         setTimeout(() => { this.audio.playTick(0.95); sync(); }, 80);
