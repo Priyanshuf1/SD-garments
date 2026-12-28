@@ -93,7 +93,7 @@
       if (!entry.isIntersecting) return;
       observer.disconnect();
       try {
-        const {mountReel} = await import('/assets/js/review-fisheye.js?v=reel28');
+        const {mountReel} = await import('/assets/js/review-fisheye.js?v=mob4');
         mountReel(photos);
       } catch (error) {
         console.warn('WebGL reel unavailable',error);

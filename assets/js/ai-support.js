@@ -25,7 +25,7 @@
       const link = document.createElement('link');
       link.id = 'ar-ai-support-css';
       link.rel = 'stylesheet';
-      link.href = '/assets/css/ai-support.css?v=mob3';
+      link.href = '/assets/css/ai-support.css?v=mob4';
       document.head.appendChild(link);
     }
 

@@ -4063,9 +4063,9 @@ class yc {
     const { visibleH } = this.getVisibleSize();
     const t = 1 + 0.35 * this.fisheyeAmount;
     let cardH = visibleH * 0.88 * t;
-    if (this.width <= 760) cardH = visibleH * 0.92 * t;
+    if (this.width <= 760) cardH = visibleH * 0.66 * t;
     const cardW = cardH * Tc;
-    const spacing = cardW * 1.10;
+    const spacing = cardW * 1.12;
     return { cardW, cardH, spacing };
   }
 

@@ -57,53 +57,13 @@
       }
     ]
   </script><style>
-    /* Mobile Category Navigation Chips Bar (Shifted below header, 0px overlap) */
-    @media (min-width: 901px) {
-      #store-header { margin-block-end: 0 !important; }
-      .mobile-cat-chips-bar { display: none !important; }
-    }
-    @media (max-width: 900px) {
-      .mobile-cat-chips-bar {
-        display: block !important;
-        background: #000000 !important;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
-        position: sticky !important;
-        top: calc(var(--header-height, 54.4px) - 1px) !important;
-        z-index: 99 !important;
-        width: 100% !important;
-      }
-      .mobile-cat-chips-scroller {
-        display: flex !important;
-        align-items: center !important;
-        overflow-x: auto !important;
-        scrollbar-width: none !important;
-        -webkit-overflow-scrolling: touch !important;
-        gap: 16px !important;
-        padding: 8px 1rem !important;
-        white-space: nowrap !important;
-      }
-      .mobile-cat-chips-scroller::-webkit-scrollbar { display: none !important; }
-      .mobile-cat-chip {
-        color: #cccccc !important;
-        text-decoration: none !important;
-        font-family: inherit !important;
-        font-size: 13px !important;
-        font-weight: 700 !important;
-        letter-spacing: 0.04em !important;
-        padding: 4px 6px !important;
-        text-transform: uppercase !important;
-        display: inline-block !important;
-        flex-shrink: 0 !important;
-        transition: color 0.15s !important;
-      }
-      .mobile-cat-chip:active, .mobile-cat-chip:hover {
-        color: #ffffff !important;
-      }
-    }
+    /* Keep header flush on desktop; redundant mobile category bar removed (categories live in sidebar menu). */
+    #store-header { margin-block-end: 0 !important; }
+    .mobile-cat-chips-bar { display: none !important; }
   </style>
 
 
-<link href="/assets/css/storefront.css?v=store27" rel="stylesheet" type="text/css" media="all" />
+<link href="/assets/css/storefront.css?v=mob4" rel="stylesheet" type="text/css" media="all" />
 <link rel="stylesheet" href="/assets/css/custom.css?v=store3d3">
 <style>
   /* 1:1 Streetwear Product Card Styles & Dual Image Hover */
@@ -666,15 +626,6 @@
 <a href="/collections/baby-frocks">Baby Frocks & Dresses</a></div></details></li>
 <li><a href="/collections/accessories">ACCESSORIES</a></li></ul></nav></dialog>
 </header>
-  <nav class="mobile-cat-chips-bar" aria-label="Mobile Category Navigation">
-    <div class="mobile-cat-chips-scroller">
-      <a href="/collections/new-arrivals" class="mobile-cat-chip">NEW ARRIVALS</a>
-      <a href="/collections/mens-wear" class="mobile-cat-chip">MEN'S WEAR</a>
-      <a href="/collections/party-wear" class="mobile-cat-chip">PARTY WEAR</a>
-      <a href="/collections/kids-wear" class="mobile-cat-chip">KIDS WEAR</a>
-      <a href="/collections/accessories" class="mobile-cat-chip">ACCESSORIES</a>
-    </div>
-</nav>
 <main id="main">
 <div class="slideshow"><div class="slideshow__slide">
 <video-media class="hidden sm:block"><video muted loop autoplay playsinline poster="/assets/videos/hero_desktop.jpg"><source src="/assets/videos/hero_desktop.webm" type="video/webm"><source src="/assets/videos/hero_desktop.mp4" type='video/mp4; codecs="avc1.640028"'></video></video-media>
@@ -1025,7 +976,7 @@
   });
 })();
 </script>
-<script src="/assets/js/store-home.js?v=bag29"></script>
+<script src="/assets/js/store-home.js?v=mob4"></script>
 <script>new ResizeObserver(([entry])=>document.documentElement.style.setProperty('--header-height', entry.target.getBoundingClientRect().height.toFixed(1)+'px')).observe(document.querySelector('.store-bar'))</script>
   <script>
 (function(){
@@ -1060,9 +1011,9 @@
 <script src="/assets/js/wishlist.js?v=brand1"></script>
 <script src="/assets/js/auth.js?v=bag29"></script>
 <script src="/assets/js/quick-buy.js?v=bag29"></script>
-<script src="/assets/js/chat-widget.js?v=mob3"></script>
+<script src="/assets/js/chat-widget.js?v=mob4"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>
-  <script src="/assets/js/ai-support.js?v=mob3" defer></script>
+  <script src="/assets/js/ai-support.js?v=mob4" defer></script>
   <script src="/assets/js/alleyrich-motion.js?v=20261129_motion" defer></script>
 <script src="/assets/js/cookie-consent.js" defer></script>
 
