@@ -77,6 +77,7 @@ async function createReview(req, res, customer = null) {
     date:new Date().toISOString()
   };
   if (customer) review.customerId = customer.id;
+  // A fresh volume starts empty. Avoid overwriting an existing file if parsing failed.
   const reviews = readJsonFile('reviews.json', fs.existsSync(path.join(DATA_DIR,'reviews.json')) ? null : []);
   if (!Array.isArray(reviews)) return sendJson(res,503,{success:false,message:'Reviews temporarily unavailable.'});
   if (photo) review.photoKey = reviewPhotos.save(photo);

@@ -19,7 +19,6 @@
           "data/products.json",
           "data/collections.json",
           "data/settings.json",
-          "data/reviews.json",
           "data/discounts.json",
           "lib/**",
           "images/**",
@@ -35,7 +34,7 @@
       "dest": "/assets/photo-pending.svg"
     },
     {
-      "src": "/(images/projects\\.json|tick\\.mp3|assets/js/review-fisheye\\.js)",
+      "src": "/images/projects\\.json",
       "status": 404
     },
     {

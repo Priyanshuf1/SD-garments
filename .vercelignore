@@ -2,5 +2,12 @@
 # Exclude unverified third-party portfolio materials
 images/photo_*.webp
 images/projects.json
-tick.mp3
-assets/js/review-fisheye.js
+# Private runtime records belong on persistent storage
+data/review-photos/
+data/reviews.json
+data/customers.json
+data/orders.json
+data/sessions.json
+data/subscribers.json
+data/otps.json
+data/backups/

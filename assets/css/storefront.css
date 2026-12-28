@@ -90,19 +90,23 @@ html:has(.store-home), body.store-home,body.store-home #main {background-color:#
 #store-header #departments summary:hover,#departments a:hover {color:#e1c695}
 .slideshow__slide {background:center/cover url(/assets/videos/hero_desktop.jpg)}
 @media(max-width:699px){.slideshow__slide {background-image:url(/assets/videos/hero_mobile.jpg)}}
-#client-voices {background:#0f0f0f;color:#ededed;text-align:center;overflow:hidden;font-family:"Space Mono",monospace;scroll-margin-top:96px}
-#client-voices .review-hero-header-wrap {padding:50px 24px 28px}
-#client-voices .review-hero-title {font:800 clamp(2.2rem,4.4vw,3.6rem)/1.15 "Space Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:white;margin:0 0 14px}
-#client-voices .review-hero-rating-summary {display:inline-flex;align-items:center;gap:12px;font:700 .96rem/1.6 "Space Mono",monospace;letter-spacing:.08em}
-#client-voices .review-hero-stars {color:gold;font-size:1.2rem;letter-spacing:3px}
-#client-voices .review-hero-stars:empty {display:none}
+#client-voices {background:#101110;color:#f3efe7;text-align:center;overflow:hidden;scroll-margin-top:96px}
+#client-voices .review-hero-header-wrap {padding:44px 24px 36px;border-top:1px solid #cfba952e}
+#client-voices .review-hero-title {font:400 clamp(26px,3.1vw,48px)/1.2 Georgia,serif;letter-spacing:.065em;color:inherit;margin:0;text-wrap:balance}
+#client-voices .review-actions {display:flex;justify-content:center;align-items:center;gap:8px 28px;margin-top:10px;flex-wrap:wrap}
+#client-voices .review-hero-rating-summary,#client-voices .review-write {display:inline-flex;align-items:center;gap:10px;min-height:44px;font:500 13px/1.5 Nunito,sans-serif;letter-spacing:.05em}
+#client-voices .review-hero-stars {color:#d5bb8d;letter-spacing:2px}
+#client-voices .review-write {color:#dcc49f;letter-spacing:.17em;text-transform:uppercase;font-size:11px}
+#client-voices .review-write svg {transition:transform .25s}
+#client-voices .review-write:hover svg {transform:translate(2px,-2px)}
+#client-voices .review-write:hover {color:white}
 #review-canvas-container {position:relative;width:100%;height:720px;touch-action:pan-y;user-select:none;overflow:hidden;background:#c4c4c4}
 #review-canvas-container canvas {display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
 #review-canvas-container canvas:active {cursor:grabbing}
 @media(max-width:768px){
   #review-canvas-container {height:560px}
-  #client-voices .review-hero-header-wrap {padding:38px 18px 20px}
-  #client-voices .review-hero-title {font-size:1.85rem}
+  #client-voices .review-hero-header-wrap {padding:32px 18px 18px}
+  #client-voices .review-hero-title {font-size:clamp(21px,5.8vw,30px);letter-spacing:.035em}
 }
 #review-canvas-container.photo-list {display:flex;justify-content:safe center;overflow-x:auto;scroll-snap-type:x mandatory;align-items:center;gap:18px;padding:24px;touch-action:auto}
 .photo-list img {height:74%;max-width:80vw;object-fit:cover;scroll-snap-align:center}

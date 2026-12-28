@@ -36,9 +36,9 @@ data/subscribers.json
 data/sessions.json
 data/otps.json
 data/backups/
+data/review-photos/
+data/reviews.json
 
 # Exclude unverified third-party portfolio materials
 images/photo_*.webp
 images/projects.json
-tick.mp3
-assets/js/review-fisheye.js

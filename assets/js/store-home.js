@@ -89,9 +89,10 @@
     const stage = section.querySelector('#review-canvas-container');
     if (reviews.length) {
       const mean = reviews.reduce((sum,r)=>sum+r.rating,0)/reviews.length;
+      section.querySelector('.review-hero-rating-summary').hidden = false;
       const stars = Math.round(mean);
       section.querySelector('.review-hero-stars').textContent = '★'.repeat(stars)+'☆'.repeat(5-stars);
-      section.querySelector('.review-hero-score').textContent = mean.toFixed(1)+' / 5.0 Rating';
+      section.querySelector('.review-hero-score').textContent = mean.toFixed(1)+' / 5 · '+reviews.length+(reviews.length===1?' review':' reviews');
     }
     // Limit simultaneous textures on mobile. All approved photos remain on /reviews.
     const photos = reviews.filter(r=>r.photo).map(r=>r.photo).slice(0,24);
