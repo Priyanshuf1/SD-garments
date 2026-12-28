@@ -4,7 +4,7 @@
 
 ## Verified locally
 
-- The review reel has no sound button. It accepts keyboard focus, arrows and Space to pause. Passive sliding no longer triggers automatic ticks. Interaction sounds remain.
+- The review reel has no sound button. It accepts keyboard focus, arrows and Space to pause. Automatic and interactive ticks remain after audio unlock.
 - Browser checks covered 130 placements, drawer, XL Quick Buy, checkout quote, simulated tilt, reduced motion, cursor, scrolling announcements and failed model loading. No horizontal page overflow at 320, 360, 390, 414, 768, 808, 1024, 1280, 1440 and 1920 on the home, account entry, shop, product, checkout entry, reviews, tracking and cookie pages. This measures layout only.
 - 56 collection destinations and 73 counts matched. The isolated admin stock form kept 8 units after removing a new row. Existing sizes rendered independently.
 - Temporary-store API tests covered product creation, stock conflicts, duplicate sizes, gallery removal, discounts, settings, customer bags, addresses, wishlist, checkout calculations, logout and review moderation. Collection, settings and discount saves now report storage failures.

@@ -218,8 +218,17 @@ async function runTests() {
     const appCode = fs.readFileSync(path.join(__dirname, 'assets/js/app.js'), 'utf8');
     const quickBuyCode = fs.readFileSync(path.join(__dirname, 'assets/js/quick-buy.js'), 'utf8');
 
-    check('app.js features dynamic Free Express Shipping at Rs. 1,999 threshold', 
-      appCode.includes('threshold = 1999') &&
+    function dynamicThreshold(source) {
+      const expression = source.match(/const threshold = ([^;]+);/)?.[1];
+      if (!expression) return false;
+      return [undefined, '0', '900', '2250.50'].every(value => {
+        const document = {querySelector: selector =>
+          selector === 'meta[name=shipping-threshold]' && value !== undefined ? {content:value} : null};
+        return require('node:vm').runInNewContext(expression, {document}) === Number(value ?? 1999);
+      });
+    }
+    check('app.js honors configured shipping thresholds and defaults to Rs. 1,999',
+      dynamicThreshold(appCode) &&
       appCode.includes('FREE EXPRESS SHIPPING')
     );
 
@@ -230,7 +239,7 @@ async function runTests() {
     );
 
     check('quick-buy.js global drawer features dynamic Free Shipping progress bar at Rs. 1,999', 
-      quickBuyCode.includes('threshold = 1999') &&
+      dynamicThreshold(quickBuyCode) &&
       quickBuyCode.includes('global-shipping-progress')
     );
 

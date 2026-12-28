@@ -83,7 +83,7 @@ async function runTests() {
     const testOrderId = `TEST-ORD-${Date.now()}`;
     const testWaybill = '140924077629';
     const ordersPath = path.join(__dirname, 'data', 'orders.json');
-    let orders = JSON.parse(fs.readFileSync(ordersPath, 'utf8'));
+    let orders = fs.existsSync(ordersPath) ? JSON.parse(fs.readFileSync(ordersPath, 'utf8')) : [];
 
     orders.unshift({
       id: testOrderId,

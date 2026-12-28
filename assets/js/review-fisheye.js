@@ -4576,7 +4576,7 @@ class yc {
     const currentCard = Math.round(this.pos);
     if (currentCard !== this.lastIntPos) {
       this.lastIntPos = currentCard;
-      if (!canAutoScroll && !this.isMuted && this.isInViewport && !document.hidden) {
+      if (!this.isMuted && this.isInViewport && !document.hidden) {
         this.audio.playTick(this.isDragging ? 0.88 : 0.72);
       }
     }

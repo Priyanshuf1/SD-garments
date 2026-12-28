@@ -82,6 +82,16 @@ async function handleMockQuery(sql, params = []) {
   if (norm.includes('pg_advisory_lock') || norm.includes('pg_advisory_unlock')) {
     return { rows: [{ ok: 1 }], rowCount: 1 };
   }
+  // Mirror the catalog and current stock join used by db.products.getAll().
+  if (norm.startsWith('SELECT p.*, stock.quantities FROM products p')) {
+    const rows = [...mockStore.products.values()].map(product => ({
+      ...product,
+      quantities: Object.fromEntries([...mockStore.variants.values()]
+        .filter(v => String(v.product_id) === String(product.id))
+        .map(v => [v.id, v.inventory_quantity]))
+    }));
+    return {rows, rowCount: rows.length};
+  }
   if (norm.startsWith('SELECT count(*) FROM products')) {
     return { rows: [{ count: String(mockStore.products.size || 304) }], rowCount: 1 };
   }
@@ -431,12 +441,16 @@ async function runTests() {
   assert.strictEqual(mockStore.variants.get('var_90037_0').sku, 'AR-GIRLS-FL-34Y-var_90037_0');
   pass('db.variants.syncFromProduct handles duplicate SKUs and missing inventory_quantity defaults');
 
-  // Seed product[0] and test atomic decrement/increment
+  // Seed the product as well as its variants. An empty database is authoritative.
+  assert.deepStrictEqual(await db.products.getAll(), []);
+  mockStore.products.set(productsList[0].id, productsList[0]);
   await db.variants.syncFromProduct(productsList[0], null, { forceStock: true });
   const testVarId = String(productsList[0].variants[0].id);
   const startQty = mockStore.variants.get(testVarId).inventory_quantity;
   const dec1 = await db.variants.decrementStock(testVarId, 2);
   assert(dec1 && dec1.inventory_quantity === startQty - 2, 'decrementStock decrements atomically');
+  const [listed] = await db.products.getAll();
+  assert.strictEqual(listed.variants[0].inventory_quantity, startQty - 2);
   const decFail = await db.variants.decrementStock(testVarId, 999999);
   assert.strictEqual(decFail, null, 'decrementStock returns null on insufficient stock');
   const inc1 = await db.variants.incrementStock(testVarId, 2);
