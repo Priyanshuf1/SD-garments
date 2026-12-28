@@ -1,5 +1,8 @@
-process.on('uncaughtException', (err) => { console.error('[UNCAUGHT EXCEPTION GUARD]', err.message); });
-process.on('unhandledRejection', (reason) => { console.error('[UNHANDLED REJECTION GUARD]', reason); });
+// A failed test bootstrap must never exit successfully without running assertions.
+if (process.env.NODE_ENV !== 'test' && !process.env.CI) {
+  process.on('uncaughtException', (err) => { console.error('[UNCAUGHT EXCEPTION GUARD]', err.message); });
+  process.on('unhandledRejection', (reason) => { console.error('[UNHANDLED REJECTION GUARD]', reason); });
+}
 /**
  * ALLEYRICH - Video Streaming and Admin Control Hub API
  */
@@ -1014,6 +1017,7 @@ function formatSupabaseOrderToLocal(s) {
       city: addr.city || '',
       state: addr.state || '',
       address: addr.address || '',
+      locality: addr.locality || '',
       pincode: addr.pincode || ''
     },
     items: Array.isArray(addr.items) && addr.items.length > 0 ? addr.items : [],
@@ -1022,7 +1026,10 @@ function formatSupabaseOrderToLocal(s) {
     shipping: Math.round((s.shipping_paise || 0) / 100),
     total: Math.round((s.total_paise || 0) / 100),
     paymentMethod: s.payment_method || 'Prepaid UPI',
-    paymentStatus: s.paid_at || s.status === 'paid' || s.status === 'shipped' || s.status === 'delivered' ? 'Paid' : 'Pending',
+    paymentStatus: s.paid_at || s.status === 'paid' ? 'Paid' : (addr.paymentStatus || 'Pending'),
+    shippingStatus: addr.shippingStatus,
+    syntheticShipment: !!addr.syntheticShipment,
+    lastCancelledShipment: addr.lastCancelledShipment,
     orderStatus: s.status ? (s.status.charAt(0).toUpperCase() + s.status.slice(1)) : 'Processing',
     trackingNumber: s.delhivery_waybill || '',
     delhiveryWaybill: s.delhivery_waybill || '',
@@ -1042,7 +1049,9 @@ async function getAllOrders() {
     return await inFlightOrdersPromise;
   }
 
-  inFlightOrdersPromise = (async () => {
+  // Defer even a synchronous JSON read until the promise is assigned.
+  // Otherwise finally clears it too early and later reads reuse stale orders.
+  inFlightOrdersPromise = Promise.resolve().then(async () => {
     try {
       if (db && db.isConfigured && (Date.now() - lastAwsDbErrorTime > AWS_DB_ERROR_COOLDOWN_MS)) {
         try {
@@ -1079,7 +1088,7 @@ async function getAllOrders() {
     } finally {
       inFlightOrdersPromise = null;
     }
-  })();
+  });
 
   return await inFlightOrdersPromise;
 }
@@ -1115,6 +1124,11 @@ async function syncOrderToSupabase(order) {
       state: order.customer?.state || '',
       address: order.customer?.address || '',
       pincode: order.customer?.pincode || '',
+      locality: order.customer?.locality || '',
+      paymentStatus: order.paymentStatus,
+      shippingStatus: order.shippingStatus,
+      syntheticShipment: !!order.syntheticShipment,
+      lastCancelledShipment: order.lastCancelledShipment,
       items: order.items || []
     };
 
@@ -1639,7 +1653,6 @@ async function handleTrackOrder(req, res, parsedUrl) {
   }
 
   const cleanQuery = query.toLowerCase().replace(/^[#]/, '').trim();
-  const digitsQuery = query.replace(/\D/g, '');
 
   const orders = await getAllOrders();
   let matchedOrder = orders.find(o => {
@@ -1669,7 +1682,7 @@ async function handleTrackOrder(req, res, parsedUrl) {
   if (!matchedOrder) {
     return sendJson(res, 404, {
       success: false,
-      message: `No shipment found for "${query}". Please check your Order ID or phone number.`
+      message: `No shipment found for "${query}". Please check your Order ID or Delhivery AWB.`
     });
   }
 
@@ -1687,31 +1700,31 @@ async function handleTrackOrder(req, res, parsedUrl) {
     {
       title: 'Order Confirmed',
       status: 'completed',
-      description: 'Order registered in atelier queue and payment verified',
+      description: matchedOrder.paymentStatus === 'Paid' ? 'Order received and payment verified' : 'Order received',
       time: orderTimeStr
     },
     {
-      title: 'Artisan Crafting & QC',
+      title: 'Preparing your order',
       status: isShipped ? 'completed' : 'current',
-      description: 'Handcrafted and inspected at Mumbai studio',
-      time: isShipped ? 'Quality Inspection Passed' : 'In Progress'
+      description: 'Packing and preparing for dispatch',
+      time: isShipped ? 'Prepared' : 'In Progress'
     },
     {
-      title: 'Dispatched via Carrier',
+      title: 'Carrier shipment',
       status: isOutForDelivery || isDelivered ? 'completed' : (isShipped ? 'current' : 'pending'),
-      description: matchedOrder.trackingNumber ? `Delhivery Express Air (AWB: ${matchedOrder.trackingNumber})` : 'Delhivery Express Air',
-      time: isShipped ? 'Dispatched' : 'Estimated Dispatch: 24-48h'
+      description: matchedOrder.trackingNumber ? `Delhivery (AWB: ${matchedOrder.trackingNumber})` : 'Courier tracking',
+      time: isShipped ? (matchedOrder.shippingStatus === 'Manifested' && !isOutForDelivery && !isDelivered ? 'Waybill assigned' : 'Dispatched') : 'Estimated Dispatch: 24-48h'
     },
     {
       title: 'Out for Delivery',
       status: isDelivered ? 'completed' : (isOutForDelivery ? 'current' : 'pending'),
       description: 'Courier partner out for doorstep delivery',
-      time: isOutForDelivery ? 'Today' : 'Pending'
+      time: isDelivered ? 'Completed' : isOutForDelivery ? 'Out for delivery' : 'Pending'
     },
     {
       title: 'Delivered',
       status: isDelivered ? 'completed' : 'pending',
-      description: 'Package successfully delivered',
+      description: isDelivered ? 'Package successfully delivered' : 'Delivery to your address',
       time: isDelivered ? 'Delivered' : 'Estimated Delivery: 2-4 Days'
     }
   ];
@@ -1723,13 +1736,13 @@ async function handleTrackOrder(req, res, parsedUrl) {
       createdAt: matchedOrder.createdAt,
       orderStatus: matchedOrder.orderStatus || 'Processing',
       paymentStatus: matchedOrder.paymentStatus || 'Pending',
-      paymentMethod: matchedOrder.paymentMethod || 'Cash on Delivery (COD)',
+      paymentMethod: matchedOrder.paymentMethod || '',
       total: matchedOrder.total,
       subtotal: matchedOrder.subtotal,
       shipping: matchedOrder.shipping,
       customer: {
-        city: matchedOrder.customer?.city || 'Mumbai',
-        state: matchedOrder.customer?.state || 'Maharashtra',
+        city: matchedOrder.customer?.city || '',
+        state: matchedOrder.customer?.state || '',
         country: matchedOrder.customer?.country || 'India'
       },
       items: (matchedOrder.items || []).map(item => ({
@@ -1741,9 +1754,11 @@ async function handleTrackOrder(req, res, parsedUrl) {
       trackingNumber: matchedOrder.trackingNumber || matchedOrder.delhiveryWaybill || '',
       delhiveryWaybill: matchedOrder.delhiveryWaybill || matchedOrder.trackingNumber || '',
       trackingUrl: matchedOrder.trackingUrl || (matchedOrder.trackingNumber ? `https://www.delhivery.com/track/package/${matchedOrder.trackingNumber}` : null),
-      carrier: 'Delhivery Express Air Priority',
-      estimatedDelivery: '2 - 4 Business Days',
-      steps
+      carrier: matchedOrder.carrier || (matchedOrder.trackingNumber ? 'Delhivery' : ''),
+      estimatedDelivery: /cancelled|refunded/i.test(status) ? null : '2 - 4 Business Days',
+      steps: /cancelled|refunded/i.test(status) ? [
+        {title:status,status:'completed',description:'This order is closed.',time:''}
+      ] : steps
     }
   });
 }
@@ -2755,7 +2770,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
   };
 }
 
-async function handleCreateOrder(req, res, isCheckout = false) {
+async function handleCreateOrder(req, res, isCheckout = false, manual = false) {
   const clientIp = security.getClientIp(req);
   const turnstileCheck = await security.verifyTurnstileToken(req.headers['cf-turnstile-response'] || '', clientIp);
   if (!turnstileCheck.success) {
@@ -2848,6 +2863,14 @@ async function handleCreateOrder(req, res, isCheckout = false) {
     });
   }
 
+  if (manual) {
+    if (!customer.state || !customer.city) return sendJson(res,400,{success:false,message:'Enter delivery city and state.'});
+    if (!/^(cod|cash on delivery( \(cod\))?)$/i.test(payload.paymentMethod) ||
+        (payload.paymentStatus && !['Pending','Pending COD'].includes(payload.paymentStatus)) ||
+        (payload.orderStatus && payload.orderStatus !== 'Processing')) {
+      return sendJson(res,400,{success:false,message:'Manual orders start as pending COD. Use storefront checkout for online payments.'});
+    }
+  }
   const isCashfree = String(payload.paymentMethod || '').toLowerCase().includes('cashfree');
   const orderId = generateOrderId();
   const checkoutToken = crypto.randomBytes(32).toString('base64url');
@@ -2939,6 +2962,9 @@ async function handleCreateOrder(req, res, isCheckout = false) {
     }
   }
 
+  if (manual && payload.total != null && Math.round(Number(payload.total)*100) !== newOrder.total_paise) {
+    return sendJson(res,409,{success:false,message:'Total changed. Reselect the item and verify shipping and COD fees before ordering.'});
+  }
   let paymentSessionId = null;
   let dbTxSucceeded = false;
 
@@ -3041,7 +3067,7 @@ async function handleCreateOrder(req, res, isCheckout = false) {
         writeJsonFile('discounts.json', discounts);
       }
     }
-    if (db && db.orders && typeof db.orders.create === 'function') {
+    if (db?.isConfigured && db.orders && typeof db.orders.create === 'function') {
       try {
         await db.orders.create(newOrder);
       } catch (e) {
@@ -3164,6 +3190,13 @@ async function handleUpdateOrder(req, res, id) {
     return sendJson(res, 404, { success: false, message: 'Order not found' });
   }
 
+  if (shipmentWrites.has(String(id))) return sendJson(res,409,{success:false,message:'A shipment update is in progress.'});
+  const activeAwb = order.delhiveryWaybill || order.awb;
+  if (activeAwb && ((payload.trackingNumber !== undefined && String(payload.trackingNumber) !== String(activeAwb)) ||
+      ['Processing','Pending','Cancelled'].includes(payload.orderStatus))) {
+    return sendJson(res,409,{success:false,message:'Cancel the active Delhivery shipment before changing its waybill or resetting the order.'});
+  }
+
   // Phase 3: Sensitive Action Re-Authentication for Refunds
   const isRefund = payload.orderStatus === 'Refunded' || payload.paymentStatus === 'Refunded';
   if (isRefund) {
@@ -3279,97 +3312,84 @@ async function handleUpdateOrder(req, res, id) {
   return sendJson(res, 200, { success: true, order: (await isAdminAuthorizedAsync(req)) ? order : customerOrderView(order) });
 }
 
-async function handleDelhiveryAwb(req, res, id) {
-  let orders = await getAllOrders();
-  let order = orders.find(o => String(o.id) === String(id));
-  if (!order) {
-    orders = getMemoryOrders(true);
-    order = orders.find(o => String(o.id) === String(id));
-  }
-  if (!order) {
-    return sendJson(res, 404, { success: false, message: 'Order not found' });
-  }
+const fulfillment = require('./lib/fulfillment');
+const shipmentWrites = new Set();
 
-  // ── Idempotency guard: if already dispatched, return existing waybill ──────
-  if (order.delhiveryWaybill || order.trackingNumber) {
-    const existingAwb = order.delhiveryWaybill || order.trackingNumber;
-    return sendJson(res, 200, {
-      success: true,
-      idempotent: true,
-      awb: existingAwb,
-      waybill: existingAwb,
-      trackingUrl: order.trackingUrl || `https://www.delhivery.com/track/package/${existingAwb}`,
-      shippingLabelUrl: order.shippingLabelUrl || delhivery.getPackingSlipUrl(existingAwb),
-      message: `Waybill ${existingAwb} already assigned for this order. Returning existing waybill (idempotent).`,
-      order,
-    });
-  }
-
-  let delhiveryAwb = '';
-  let trackingUrl = '';
-  let packingSlipUrl = '';
-  let isLiveDispatch = false;
-  let dispatchNote = '';
-
+async function handleShipment(res, id, action) {
+  const changing = action !== 'track';
+  if (shipmentWrites.has(id)) return sendJson(res,409,{success:false,message:'Shipment update in progress. Refresh shortly.'});
+  if (changing) shipmentWrites.add(id);
+  let accepted, mirror;
   try {
-    const liveShipment = await delhivery.createShipment(order);
-    if (liveShipment && liveShipment.waybill) {
-      delhiveryAwb = liveShipment.waybill;
-      trackingUrl = liveShipment.trackingUrl;
-      packingSlipUrl = liveShipment.packingSlipUrl;
-      isLiveDispatch = true;
-      dispatchNote = 'Live Delhivery package created and waybill assigned!';
+    const execute = async client => {
+      let order;
+      if (db?.isConfigured) {
+        order = await db.orders.getById(id, client);
+      } else if (supabase.isConfigured) {
+        const [row] = await supabase.from('orders').select('*').eq('order_no',id).execute();
+        if (row) {
+          mirror = row;
+          order = formatSupabaseOrderToLocal(row);
+        }
+      } else {
+        const orders = readJsonFile('orders.json',[]);
+        order = orders.find(o => String(o.id) === id);
+      }
+      const result = await fulfillment.run(order, action, delhivery);
+      if (!result.patch) return result;
+      accepted = result.body.awb || order.trackingNumber || order.delhiveryWaybill || order.awb;
+      const patch = result.patch;
+      if (client) {
+        // Update only logistics fields, including an explicit clear of the old AWB.
+        const saved = await client.query(
+          "UPDATE orders SET awb=$1, fulfillment_status=$2, raw_data=COALESCE(raw_data,'{}'::jsonb) || $3::jsonb, updated_at=NOW() WHERE id=$4 RETURNING id",
+          [patch.awb,patch.orderStatus,JSON.stringify(patch),id]);
+        if (!saved.rowCount) throw Error('Order unavailable');
+      } else if (!supabase.isConfigured) {
+        // Other orders may have changed during the carrier round trip.
+        const latest = readJsonFile('orders.json',[]);
+        const target = latest.find(o => String(o.id) === id);
+        if (!target || target.updatedAt !== order.updatedAt || target.orderStatus !== order.orderStatus ||
+            target.trackingNumber !== order.trackingNumber) throw Error('Order changed');
+        Object.assign(target,patch);
+        if (!writeJsonFile('orders.json',latest)) throw Error('Failed to persist shipment');
+      }
+      return result;
+    };
+    const result = db?.isConfigured && changing ? await db.runInTransaction(execute) : await execute(null);
+    if (result.patch) {
+      memoryOrders = null;
+      memoryOrdersLastFetch = 0;
+      if (supabase.isConfigured) {
+        const patch = result.patch;
+        if (!mirror) [mirror] = await supabase.from('orders').select('shipping_address,updated_at').eq('order_no',id).execute();
+        if (!mirror) throw Error('Shipment mirror missing');
+        const update = supabase.from('orders').eq('order_no',id);
+        if (mirror.updated_at) update.eq('updated_at',mirror.updated_at);
+        const rows = await update.update({
+          shipping_address: {...mirror.shipping_address,shippingStatus:patch.shippingStatus,
+            syntheticShipment:patch.syntheticShipment,lastCancelledShipment:result.body.order.lastCancelledShipment},
+          delhivery_waybill:patch.awb || null, tracking_url:patch.trackingUrl || null,
+          status:patch.orderStatus.toLowerCase(), updated_at:patch.updatedAt
+        });
+        if (!rows?.length) throw Error('Shipment mirror unavailable');
+      }
     }
-  } catch (err) {
-    console.error('Delhivery Express API note:', err.message);
-    if (process.env.ALLOW_SYNTHETIC_AWB !== 'true') {
-      return sendJson(res, 502, { success: false, message: 'Delhivery could not create a shipment. No tracking number was assigned.' });
+    return sendJson(res,result.status,result.body);
+  } catch (error) {
+    console.warn('Shipment operation failed:',action,error.name,accepted ? 'Reconcile order ' + id + ' and waybill ' + accepted : '');
+    return sendJson(res,502,{success:false,message:accepted
+      ? 'Carrier accepted the request for AWB ' + accepted + ' but saving failed. Reconcile with Delhivery before retrying.'
+      : 'Could not confirm the shipment. Check Delhivery before retrying.'});
+  } finally {
+    if (accepted) {
+      memoryOrders = null;
+      memoryOrdersLastFetch = 0;
+      if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
     }
-    dispatchNote = `Live API: ${err.message}. Assigned synthetic waybill for test mode only.`;
-    delhiveryAwb = order.trackingNumber || ('14092' + Math.floor(1000000 + Math.random() * 9000000));
-    trackingUrl = `https://www.delhivery.com/track/package/${delhiveryAwb}`;
-    packingSlipUrl = delhivery.getPackingSlipUrl(delhiveryAwb);
+    if (changing) shipmentWrites.delete(id);
   }
-
-  order.trackingNumber = delhiveryAwb;
-  order.delhiveryWaybill = delhiveryAwb;
-  order.carrier = 'Delhivery Express Air Priority';
-  order.orderStatus = 'Shipped';
-  order.trackingUrl = trackingUrl;
-  order.shippingLabelUrl = packingSlipUrl;
-  order.shippingDetails = {
-    waybill: delhiveryAwb,
-    carrier: order.carrier,
-    trackingUrl: trackingUrl,
-    packingSlipUrl: packingSlipUrl
-  };
-  order.updatedAt = new Date().toISOString();
-
-  writeJsonFile('orders.json', orders);
-  memoryOrders = orders;
-  memoryOrdersLastFetch = Date.now();
-  if (db && db.orders && typeof db.orders.create === 'function') {
-    try {
-      await db.orders.create(order);
-    } catch (e) {
-      console.warn('DB order update on AWB warning:', e.message);
-    }
-  }
-  await syncOrderToSupabase(order);
-
-  return sendJson(res, 200, {
-    success: true,
-    message: isLiveDispatch 
-      ? `✅ Delhivery Express live AWB ${delhiveryAwb} booked successfully!`
-      : `Delhivery Waybill ${delhiveryAwb} generated! (${dispatchNote})`,
-    awb: delhiveryAwb,
-    trackingUrl,
-    shippingLabelUrl: packingSlipUrl,
-    isLiveDispatch,
-    order
-  });
 }
-
 
 /**
  * Generates an official high-resolution printable Delhivery thermal barcode packing sticker
@@ -3667,61 +3687,6 @@ async function handleShippingLabel(req, res, id) {
     'Cache-Control': 'no-cache, no-store, must-revalidate'
   });
   return res.end(htmlSlip);
-}
-
-async function handleDelhiveryCancel(req, res, id) {
-  const cleanId = String(decodeURIComponent(id || '')).replace(/\/delhivery-cancel\/?$/, '').replace(/^\/+|\/+$/g, '').trim();
-  const orders = await getAllOrders();
-  const order = orders.find(o => String(o.id) === cleanId);
-  if (!order) {
-    return sendJson(res, 404, { success: false, message: 'Order not found' });
-  }
-
-  const waybill = order.trackingNumber || order.delhiveryWaybill;
-  let delhiveryResult = null;
-  if (waybill) {
-    try {
-      delhiveryResult = await delhivery.cancelShipment(waybill);
-    } catch (err) {
-      console.warn('Delhivery cancelShipment warning:', err.message);
-    }
-  }
-
-  const oldWaybill = order.trackingNumber || order.delhiveryWaybill;
-  order.trackingNumber = '';
-  order.delhiveryWaybill = '';
-  order.carrier = '';
-  order.trackingUrl = '';
-  order.shippingLabelUrl = '';
-  order.orderStatus = 'Processing';
-  order.shippingStatus = 'Unfulfilled';
-  order.updatedAt = new Date().toISOString();
-
-  // Persist order update
-  writeJsonFile('orders.json', orders);
-  memoryOrders = orders;
-  memoryOrdersLastFetch = Date.now();
-
-  // Persist to Postgres database if available
-  if (db && db.orders && typeof db.orders.create === 'function') {
-    try {
-      await db.orders.create(order);
-    } catch (e) {
-      console.warn('DB order update on cancel warning:', e.message);
-    }
-  }
-
-  // Sync to Supabase
-  await syncOrderToSupabase(order);
-
-  return sendJson(res, 200, {
-    success: true,
-    message: oldWaybill 
-      ? `Delhivery shipment (AWB ${oldWaybill}) cancelled successfully. Order reverted to Processing.`
-      : 'Order courier dispatch cancelled and reverted to Processing.',
-    order,
-    delhivery: delhiveryResult
-  });
 }
 
 async function handleCashfreeWebhook(req, res) {
@@ -4204,6 +4169,9 @@ async function handleDeleteOrder(req, res, id) {
   const order = orders.find(o => String(o.id) === String(id));
   if (!order) {
     return sendJson(res, 404, { success: false, message: 'Order not found' });
+  }
+  if (shipmentWrites.has(String(id)) || order.delhiveryWaybill || order.trackingNumber || order.awb) {
+    return sendJson(res,409,{success:false,message:'Resolve the active shipment before deleting this order.'});
   }
   const reauth = await security.verifyAdminTotpReauth(req, {}, `order_delete:${order.id}`, true);
   if (!reauth.authorized) {
@@ -5085,10 +5053,13 @@ async function appHandler(req, res) {
 
     // 4. Orders CRUD
     if (apiRoute.startsWith('orders')) {
+      if (req.method === 'GET' && /^orders\/[^/]+\/delhivery-status$/.test(apiRoute)) {
+        return await handleShipment(res,apiRoute.split('/')[1],'track');
+      }
       // Delhivery AWB
       if (req.method === 'POST' && apiRoute.includes('/delhivery-awb')) {
         const id = apiRoute.replace('orders/', '').replace('/delhivery-awb', '');
-        return await handleDelhiveryAwb(req, res, id);
+        return await handleShipment(res,id,'book');
       }
       // Delhivery Shipping Label PDF (Internal Authenticated Proxy)
       if (req.method === 'GET' && apiRoute.includes('/shipping-label')) {
@@ -5098,7 +5069,7 @@ async function appHandler(req, res) {
       // Delhivery Courier Cancellation (1-Click in Admin)
       if (req.method === 'POST' && apiRoute.includes('/delhivery-cancel')) {
         const id = apiRoute.replace('orders/', '').replace(/\/delhivery-cancel\/?$/, '');
-        return await handleDelhiveryCancel(req, res, id);
+        return await handleShipment(res,id,'cancel');
       }
       // Cashfree verify
       if (req.method === 'POST' && apiRoute.includes('/cashfree-verify')) {
@@ -5114,7 +5085,7 @@ async function appHandler(req, res) {
         return await handleGetSingleOrder(req, res, orderId);
       }
       if (req.method === 'POST' && !orderId) {
-        return await handleCreateOrder(req, res, false);
+        return await handleCreateOrder(req, res, false, true);
       }
       if (req.method === 'PUT' && orderId) {
         return await handleUpdateOrder(req, res, orderId);
@@ -8181,7 +8152,7 @@ if (!process.env.VERCEL && require.main === module) {
     electReconLeader();
 
     cluster.on('message', (source, message) => {
-      if (message?.type !== 'catalog-updated') return;
+      if (!['catalog-updated','orders-updated'].includes(message?.type)) return;
       for (const worker of Object.values(cluster.workers)) {
         if (worker !== source && worker?.isConnected()) worker.send(message);
       }
@@ -8236,6 +8207,10 @@ if (!process.env.VERCEL && require.main === module) {
       startReconLoop();
     } else {
       process.on('message', (msg) => {
+        if (msg?.type === 'orders-updated') {
+          memoryOrders = null;
+          memoryOrdersLastFetch = 0;
+        }
         if (msg?.type === 'catalog-updated') {
           memoryProducts = null;
           memoryProductsLastFetch = 0;

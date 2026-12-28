@@ -2572,8 +2572,12 @@
           <input type="email" id="order-cust-email" placeholder="customer@example.com">
         </div>
         <div class="form-group">
-          <label class="form-label">City & State</label>
-          <input type="text" id="order-cust-city" placeholder="Mumbai, Maharashtra">
+          <label class="form-label" for="order-cust-city">City</label>
+          <input type="text" id="order-cust-city" placeholder="Mumbai">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="order-cust-state">State</label>
+          <input type="text" id="order-cust-state" placeholder="Maharashtra">
         </div>
       </div>
       <div class="form-row">
@@ -2592,31 +2596,25 @@
         <div class="form-row">
           <div class="form-group" style="flex: 2;">
             <label class="form-label">Item Title</label>
-            <input type="text" id="order-item-title" placeholder="Zaraki Corduroy Full Sleeves">
+            <select id="order-item-title" onchange="Admin.manualSizes()"></select>
           </div>
           <div class="form-group">
             <label class="form-label">Size</label>
-            <select id="order-item-size">
-              <option value="S">S</option>
-              <option value="M">M</option>
-              <option value="L" selected>L</option>
-              <option value="XL">XL</option>
-              <option value="XXL">XXL</option>
-            </select>
+            <select id="order-item-size" onchange="Admin.calcManualOrderTotal()"></select>
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Unit Price (₹)</label>
-            <input type="number" id="order-item-price" value="1599" oninput="Admin.calcManualOrderTotal()">
+            <input type="number" id="order-item-price" readonly>
           </div>
           <div class="form-group">
             <label class="form-label">Quantity</label>
-            <input type="number" id="order-item-qty" value="1" oninput="Admin.calcManualOrderTotal()">
+            <input type="number" id="order-item-qty" min="1" max="10" value="1" oninput="Admin.calcManualOrderTotal()">
           </div>
           <div class="form-group">
             <label class="form-label">Total Amount (₹)</label>
-            <input type="number" id="order-total" value="1599">
+            <input type="number" id="order-total" readonly>
           </div>
         </div>
       </div>
@@ -2624,34 +2622,24 @@
       <div class="form-row">
         <div class="form-group">
           <label class="form-label">Payment Method</label>
-          <select id="order-pay-method">
-            <option value="Gokwik UPI">Gokwik UPI</option>
-            <option value="Credit / Debit Card">Credit / Debit Card</option>
-            <option value="Net Banking">Net Banking</option>
+          <select id="order-pay-method" disabled>
             <option value="Cash on Delivery">Cash on Delivery (COD)</option>
           </select>
         </div>
         <div class="form-group">
           <label class="form-label">Payment Status</label>
-          <select id="order-pay-status">
-            <option value="Paid">Paid</option>
-            <option value="Pending">Pending</option>
-          </select>
+          <input id="order-pay-status" value="Pending COD" readonly>
         </div>
         <div class="form-group">
           <label class="form-label">Initial Fulfillment</label>
-          <select id="order-fulfill-status">
-            <option value="Processing">Processing</option>
-            <option value="Pending">Pending Verification</option>
-            <option value="Shipped">Shipped</option>
-            <option value="Delivered">Delivered</option>
-          </select>
+          <input id="order-fulfill-status" value="Processing" readonly>
         </div>
       </div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary btn-sm" onclick="closeModal('manual-order-modal')">Cancel</button>
-      <button class="btn btn-primary btn-sm" id="btn-save-manual-order">Create Order</button>
+      <span id="manual-order-note" role="status" style="flex:1;font-size:13px;color:var(--text-sub)"></span>
+      <button class="btn btn-primary btn-sm" id="btn-save-manual-order" disabled>Create Order</button>
     </div>
   </div>
 </div>
@@ -4704,13 +4692,7 @@ const Admin = {
     }
 
     tbody.innerHTML = this.filteredOrders.map(o => {
-      const itemsList = (o.items && o.items.length > 0) ? o.items : [{
-        title: 'Streetwear Apparel',
-        size: 'L',
-        quantity: 1,
-        price: o.total,
-        image: '/assets/photo-pending.svg'
-      }];
+      const itemsList = Array.isArray(o.items) ? o.items : [];
 
       const itemsHtml = itemsList.map(it => `
         <div style="display:flex;align-items:center;gap:8px;padding:3px 0;">
@@ -4721,7 +4703,7 @@ const Admin = {
           <div style="font-size:13px;line-height:1.25;overflow:hidden;">
             <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;" title="${this.esc(it.title)}">${this.esc(it.title)}</div>
             <div style="color:var(--text-muted);font-size:13px;margin-top:2px;">
-              <span class="badge" style="background:rgba(255,255,255,0.08);padding:1px 5px;font-size:11.5px;">Size: ${this.esc(it.size || 'L')}</span>
+              <span class="badge" style="background:rgba(255,255,255,0.08);padding:1px 5px;font-size:11.5px;">Size: ${this.esc(it.size || '—')}</span>
               <span style="margin-left:4px;color:var(--text-sub);">Qty: <strong>${Number(it.quantity || it.qty || 1)}</strong></span>
             </div>
           </div>
@@ -4737,7 +4719,7 @@ const Admin = {
           </td>
           <td>
             <div style="display:flex;flex-direction:column;gap:4px;min-width:190px;">
-              ${itemsHtml}
+              ${itemsHtml || 'Item details unavailable'}
             </div>
           </td>
           <td>${this.esc(o.customer?.city || 'India')}</td>
@@ -4765,10 +4747,65 @@ const Admin = {
     }).join('');
   },
 
-  calcManualOrderTotal() {
-    const price = Number(document.getElementById('order-item-price').value) || 0;
-    const qty = Number(document.getElementById('order-item-qty').value) || 1;
-    document.getElementById('order-total').value = price * qty;
+  prepareManualOrder() {
+    const products = document.getElementById('order-item-title');
+    products.replaceChildren(new Option('Select product', ''));
+    for (const p of this.products) products.add(new Option(p.title + (p.handle ? ' · ' + p.handle : ''), String(p.id)));
+    document.getElementById('order-item-qty').value = 1;
+    this.manualSizes();
+  },
+
+  manualSizes() {
+    const product = this.products.find(p => String(p.id) === document.getElementById('order-item-title').value);
+    const sizes = document.getElementById('order-item-size');
+    sizes.replaceChildren();
+    for (const v of product?.variants || []) {
+      const stock = v.inventory_quantity ?? v.stock;
+      const option = new Option(v.title + (stock == null ? '' : Number(stock) > 0 ? ' · ' + stock + ' left' : ' · Sold out'), v.title);
+      option.disabled = stock != null && Number(stock) <= 0;
+      option.dataset.variantId = v.id ?? '';
+      sizes.add(option);
+    }
+    if (product && !sizes.length) sizes.add(new Option('One size',''));
+    sizes.selectedIndex = [...sizes.options].findIndex(o => !o.disabled);
+    this.calcManualOrderTotal();
+  },
+
+  async calcManualOrderTotal() {
+    const revision = this.manualRevision = (this.manualRevision || 0) + 1;
+    const product = this.products.find(p => String(p.id) === document.getElementById('order-item-title').value);
+    const size = document.getElementById('order-item-size').selectedOptions[0];
+    const quantity = Number(document.getElementById('order-item-qty').value);
+    const note = document.getElementById('manual-order-note');
+    const button = document.getElementById('btn-save-manual-order');
+    button.disabled = true;
+    this.manualQuote = null;
+    document.getElementById('order-item-price').value = '';
+    document.getElementById('order-total').value = '';
+    if (!product || !size || size.disabled) {
+      note.textContent = product ? 'No sizes available.' : 'Select an item to see the total including shipping.';
+      return;
+    }
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
+      note.textContent = 'Choose a quantity from 1 to 10.';
+      return;
+    }
+    const payload = {items:[{id:product.id,handle:product.handle,variantId:size.dataset.variantId,size:size.value,quantity}],
+      paymentMethod:document.getElementById('order-pay-method').value};
+    note.textContent = 'Checking price and availability…';
+    try {
+      const res = await fetch('/api/checkout/calculate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const quote = await res.json();
+      if (revision !== this.manualRevision) return;
+      if (!res.ok || !quote.success) throw Error(quote.message || 'Cannot price this order.');
+      document.getElementById('order-item-price').value = quote.items[0].price;
+      document.getElementById('order-total').value = quote.total;
+      note.textContent = 'Total includes shipping and fees. Use storefront checkout for online payments.';
+      this.manualQuote = {...payload,total:quote.total};
+      button.disabled = !!this.manualSaving;
+    } catch (err) {
+      if (revision === this.manualRevision) note.textContent = err.message;
+    }
   },
 
   async updateOrderStatusQuick(id, newStatus) {
@@ -4783,6 +4820,7 @@ const Admin = {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         if (order) order.orderStatus = newStatus;
+        this.filterOrders(document.getElementById('order-filter-status').value);
         this.showToast(`✅ Order #${id} marked as ${newStatus}`);
         this.renderDashboard();
       } else {
@@ -4804,15 +4842,13 @@ const Admin = {
     document.getElementById('order-modal-title').textContent = `Manage Order #${order.id}`;
     const container = document.getElementById('order-modal-content');
      const adminKey = sessionStorage.getItem('allyrich_admin_token') || '';
-    const currentAwb = order.trackingNumber || order.delhiveryWaybill || '';
+    const cashfreeOrder = !!order.cashfreeOrderId || /cashfree/i.test(order.paymentMethod);
+    const currentAwb = order.delhiveryWaybill || order.trackingNumber || order.awb || '';
+    const closed = [order.orderStatus,order.status,order.paymentStatus].some(s => /^(cancelled|canceled|delivered|fulfilled|returned|refunded)$/i.test(s));
+    const dispatchReady = !closed && order.items?.length && !order.inventoryReleasedAt && !/^(failed|pending cod confirmation)$/i.test(order.paymentStatus) &&
+      (/\bcod\b|cash on delivery/i.test(order.paymentMethod) || /^paid$/i.test(order.paymentStatus));
 
-    const items = (order.items && order.items.length > 0) ? order.items : [{
-      title: 'Streetwear Apparel',
-      size: 'L',
-      quantity: 1,
-      price: order.total,
-      image: '/assets/photo-pending.svg'
-    }];
+    const items = Array.isArray(order.items) ? order.items : [];
 
     container.innerHTML = `
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 1rem; background: rgba(255,255,255,0.03); padding: 1rem; border-radius: var(--radius-sm); border:1px solid var(--border-color);">
@@ -4826,25 +4862,25 @@ const Admin = {
         <div>
           <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;">Payment & Total</span>
           <div style="font-size:1.35rem;font-weight:800;color:var(--accent-green);margin-top:4px;">₹${Number(order.total).toLocaleString('en-IN')}</div>
-          <div style="font-size:0.8rem;color:var(--text-sub);margin-top:3px;">Method: <strong>${this.esc(order.paymentMethod || 'Prepaid UPI (Cashfree)')}</strong></div>
+          <div style="font-size:0.8rem;color:var(--text-sub);margin-top:3px;">Method: <strong>${this.esc(order.paymentMethod || 'Unconfirmed')}</strong></div>
           <div style="font-size:0.8rem;color:var(--text-sub);display:flex;align-items:center;gap:6px;margin-top:2px;">
-            Payment: <span class="badge ${order.paymentStatus === 'Paid' ? 'badge-success' : 'badge-warning'}">${this.esc(order.paymentStatus || 'Paid')}</span>
-            ${order.paymentStatus !== 'Paid' ? `<button class="btn btn-secondary btn-sm" style="padding:1px 6px;font-size:11.5px;" data-order-id="${this.esc(order.id)}" onclick="Admin.verifyCashfreePayment(this.dataset.orderId)">Verify Cashfree</button>` : ''}
+            Payment: <span class="badge ${order.paymentStatus === 'Paid' ? 'badge-success' : 'badge-warning'}">${this.esc(order.paymentStatus || 'Unconfirmed')}</span>
+            ${cashfreeOrder && order.paymentStatus !== 'Paid' ? `<button class="btn btn-secondary btn-sm" style="padding:1px 6px;font-size:11.5px;" data-order-id="${this.esc(order.id)}" onclick="Admin.verifyCashfreePayment(this.dataset.orderId)">Verify Cashfree</button>` : ''}
           </div>
           ${order.discountCode ? `<div style="font-size:13px;color:var(--accent-gold);margin-top:4px;">Discount Applied: ${this.esc(order.discountCode)} (-₹${Number(order.discount || 0)})</div>` : ''}
         </div>
       </div>
 
       <!-- Cashfree & Delhivery Operations Pod -->
-      <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 1rem;">
-        <!-- Cashfree Gateway Card -->
+      <div style="display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,260px),1fr)); gap: 0.75rem; margin-top: 1rem;">
+        ${cashfreeOrder ? `
         <div style="background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.08); border-radius:var(--radius-sm); padding:0.85rem;">
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <span style="font-size:12px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">⚡ Cashfree Gateway</span>
             <span class="badge badge-success" style="font-size:11.5px;">Direct UPI / Cards</span>
           </div>
           <div style="font-size:0.8rem; margin-top:4px; color:var(--text-main);">
-            Payment ID: <code style="color:var(--accent-gold); font-size:13px;">${this.esc(order.cashfreePaymentId || ('cf_pay_' + order.id))}</code>
+            Payment ID: <code style="color:var(--accent-gold); font-size:13px;">${this.esc(order.cashfreePaymentId || '—')}</code>
           </div>
           <div style="margin-top:6px;">
             <button type="button" class="btn btn-secondary btn-sm" style="width:100%; font-size:13px;" data-order-id="${this.esc(order.id)}" onclick="Admin.verifyCashfreePayment(this.dataset.orderId)">
@@ -4853,27 +4889,32 @@ const Admin = {
           </div>
         </div>
 
+        ` : ''}
         <!-- Delhivery Logistics Card -->
         <div style="background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.08); border-radius:var(--radius-sm); padding:0.85rem;">
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <span style="font-size:12px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">🚚 Delhivery Express Air</span>
-            <span class="badge badge-info" style="font-size:11.5px;">Pincode Verified</span>
+            <span class="badge badge-info" style="font-size:11.5px;">${this.esc(order.orderStatus || 'Pending')}</span>
           </div>
           <div style="font-size:0.8rem; margin-top:4px; color:var(--text-main);">
             Waybill (AWB): <strong style="color:var(--accent-blue);">${this.esc(currentAwb || 'Not Generated')}</strong>
           </div>
-          <div style="display:flex; gap:0.4rem; margin-top:6px;">
-            <button type="button" class="btn btn-primary btn-sm" style="flex:1; font-size:13px;" data-order-id="${this.esc(order.id)}" onclick="Admin.generateDelhiveryAwb(this.dataset.orderId)">
-              ⚡ Generate AWB
-            </button>
+          <div id="shipment-scan" role="status" style="font-size:12px;line-height:1.6;margin:8px 0;color:var(--text-sub);overflow-wrap:anywhere">
+            ${order.syntheticShipment ? 'Test shipment' : currentAwb ? 'Check the latest scan before changing fulfillment.' :
+              closed ? 'Order closed' : !order.items?.length ? 'Item details unavailable.' : !dispatchReady ? 'Check payment or COD confirmation before booking.' :
+              order.lastCancelledShipment ? 'Previous cancellation accepted. Check AWB ' + this.esc(order.lastCancelledShipment.awb) + ' before rebooking.' : 'No shipment booked'}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+            ${!currentAwb && dispatchReady ? `<button type="button" class="btn btn-primary btn-sm" data-order-id="${this.esc(order.id)}" onclick="Admin.generateDelhiveryAwb(this.dataset.orderId,this)">Generate AWB</button>` : ''}
             ${currentAwb ? `
+              <button type="button" class="btn btn-secondary btn-sm" data-order-id="${this.esc(order.id)}" onclick="Admin.checkShipment(this.dataset.orderId,this)">Latest scan</button>
               <button data-order-id="${this.esc(order.id)}" onclick="Admin.printLabel(this.dataset.orderId)" class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:13px;" title="Print Official Delhivery Barcode Label">
                  🖨️ Label
                </button>
               <a href="https://www.delhivery.com/track/package/${encodeURIComponent(currentAwb)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:13px;" title="Track on Delhivery">
                 Track ↗
               </a>
-              <button type="button" class="btn btn-outline btn-sm" style="padding:4px 8px; font-size:13px; color:#ff6b6b; border-color:rgba(255,107,107,0.3);" data-order-id="${this.esc(order.id)}" onclick="Admin.cancelDelhiveryShipment(this.dataset.orderId)" title="Cancel Delhivery Courier Pickup">
+              <button type="button" class="btn btn-outline btn-sm" style="padding:4px 8px; font-size:13px; color:#ff6b6b; border-color:rgba(255,107,107,0.3);" data-order-id="${this.esc(order.id)}" ${closed ? 'disabled' : ''} onclick="Admin.cancelDelhiveryShipment(this.dataset.orderId,this)" title="Cancel Delhivery Courier Pickup">
                 🚫 Cancel Courier
               </button>` : ''}
           </div>
@@ -4896,7 +4937,7 @@ const Admin = {
                 <div>
                   <div style="font-weight:700;font-size:0.88rem;letter-spacing:0.02em;">${this.esc(item.title)}</div>
                   <div style="display:flex;align-items:center;gap:0.5rem;margin-top:4px;font-size:13px;">
-                    <span class="badge" style="background:rgba(255,255,255,0.08);padding:2px 7px;">Size: <strong>${this.esc(item.size || 'L')}</strong></span>
+                    <span class="badge" style="background:rgba(255,255,255,0.08);padding:2px 7px;">Size: <strong>${this.esc(item.size || '—')}</strong></span>
                     <span class="badge" style="background:rgba(255,255,255,0.08);padding:2px 7px;">Qty: <strong>${Number(item.quantity || item.qty || 1)}</strong></span>
                     <span style="color:var(--text-muted);">₹${Number(item.price || order.total).toLocaleString('en-IN')} each</span>
                   </div>
@@ -4923,7 +4964,7 @@ const Admin = {
         </div>
         <div class="form-group">
           <label class="form-label">Delhivery Tracking AWB</label>
-          <input type="text" id="modal-order-tracking" value="${this.esc(currentAwb)}" placeholder="e.g. 1409218294104">
+          <input type="text" id="modal-order-tracking" ${order.delhiveryWaybill || order.awb ? 'readonly' : ''} value="${this.esc(currentAwb)}" placeholder="e.g. 1409218294104">
         </div>
       </div>
     `;
@@ -4934,7 +4975,33 @@ const Admin = {
     openModal('order-modal');
   },
 
-  async generateDelhiveryAwb(orderId) {
+  refreshShipment(order) {
+    const row = this.orders.find(o => String(o.id) === String(order.id));
+    if (row) Object.assign(row,order);
+    this.filterOrders(document.getElementById('order-filter-status').value);
+    this.renderDashboard();
+    if (String(this.activeOrderId) === String(order.id) && document.getElementById('order-modal').classList.contains('open')) {
+      this.openOrderModal(order.id);
+    }
+  },
+
+  async checkShipment(id, button) {
+    const output = document.getElementById('shipment-scan');
+    button.disabled = true;
+    output.textContent = 'Checking Delhivery…';
+    try {
+      const res = await fetch('/api/admin/orders/' + encodeURIComponent(id) + '/delhivery-status',{cache:'no-store'});
+      const data = await res.json();
+      if (!res.ok || !data.tracking) throw Error(data.message || 'Carrier unavailable.');
+      const scan = data.tracking;
+      output.textContent = [scan.status,scan.type === 'RT' ? 'Return to origin' : '',scan.location,scan.scannedAt,scan.instructions].filter(Boolean).join(' · ');
+    } catch (error) {
+      output.textContent = error.message || 'Tracking unavailable. Try again.';
+    } finally { button.disabled = false; }
+  },
+
+  async generateDelhiveryAwb(orderId, button) {
+    if (button) button.disabled = true;
     try {
       this.showToast('🚚 Connecting to Delhivery Express Logistics...');
       const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/delhivery-awb`, { method: 'POST' });
@@ -4945,22 +5012,23 @@ const Admin = {
         } else {
           this.showToast(`✅ Delhivery Waybill AWB: ${data.awb}${data.idempotent ? ' (existing)' : ''}`);
         }
-        await this.loadAllData();
-        this.openOrderModal(orderId);
+        if (data.order) this.refreshShipment(data.order);
+        else { await this.loadAllData(); this.openOrderModal(orderId); }
       } else {
         this.showToast(`❌ Error (${res.status}): ${data.message || 'Could not generate AWB'}`);
       }
     } catch (err) {
-      this.showToast('❌ Failed to reach Delhivery API');
-    }
+      this.showToast('Booking unconfirmed. Check Delhivery before retrying.');
+    } finally { if (button) button.disabled = false; }
   },
 
-  async cancelDelhiveryShipment(orderId) {
-    if (!confirm('Are you sure you want to cancel this Delhivery courier dispatch? The AWB will be cleared and courier pickup cancelled.')) {
+  async cancelDelhiveryShipment(orderId, button) {
+    if (!confirm('Are you sure you want to cancel this Delhivery courier dispatch? Check the latest scan first. A parcel already in transit may be returned.')) {
       return;
     }
     try {
-      this.showToast('🚫 Cancelling Delhivery courier dispatch...');
+      if (button) button.disabled = true;
+      this.showToast('Requesting cancellation…');
       const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/delhivery-cancel`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' }
@@ -4968,14 +5036,14 @@ const Admin = {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         this.showToast('✅ ' + (data.message || 'Delhivery shipment cancelled successfully'));
-        await this.loadAllData();
-        this.openOrderModal(orderId);
+        if (data.order) this.refreshShipment(data.order);
+        else { await this.loadAllData(); this.openOrderModal(orderId); }
       } else {
         this.showToast(`❌ Error (${res.status}): ${data.message || 'Failed to cancel shipment'}`);
       }
     } catch (err) {
-      this.showToast('❌ Failed to reach Delhivery cancel API');
-    }
+      this.showToast('Cancellation unconfirmed. Check Delhivery before retrying.');
+    } finally { if (button) button.disabled = false; }
   },
 
   async verifyCashfreePayment(orderId) {
@@ -5012,7 +5080,7 @@ const Admin = {
           order.orderStatus = status;
           order.trackingNumber = tracking;
         }
-        this.renderOrders();
+        this.filterOrders(document.getElementById('order-filter-status').value);
         this.renderDashboard();
         this.showToast('✅ Order updated successfully!');
         closeModal('order-modal');
@@ -5044,57 +5112,44 @@ const Admin = {
   },
 
   async saveManualOrder() {
-    const name = document.getElementById('order-cust-name').value.trim();
-    const phone = document.getElementById('order-cust-phone').value.trim();
-    const email = document.getElementById('order-cust-email').value.trim();
-    const city = document.getElementById('order-cust-city').value.trim();
-    const address = document.getElementById('order-cust-address').value.trim();
-    const pincode = document.getElementById('order-cust-pincode').value.trim();
-
-    const title = document.getElementById('order-item-title').value.trim();
-    const size = document.getElementById('order-item-size').value;
-    const price = Number(document.getElementById('order-item-price').value) || 1599;
-    const qty = Number(document.getElementById('order-item-qty').value) || 1;
-    const total = Number(document.getElementById('order-total').value) || price * qty;
-
-    const paymentMethod = document.getElementById('order-pay-method').value;
-    const paymentStatus = document.getElementById('order-pay-status').value;
-    const orderStatus = document.getElementById('order-fulfill-status').value;
-
-    if (!name || !title) {
-      this.showToast('⚠️ Please enter customer name and item title.');
-      return;
+    if (!this.manualQuote || this.manualSaving) return;
+    const customer = {};
+    for (const key of ['name','phone','email','city','state','address','pincode']) {
+      const field = document.getElementById('order-cust-' + key);
+      customer[key] = field.value.trim();
+      if (!customer[key] || !field.checkValidity()) {
+        this.showToast('Complete the delivery details, including a valid email.');
+        field.focus();
+        return;
+      }
     }
-
-    const matchedProduct = this.products.find(p => p.title.toLowerCase() === title.toLowerCase());
-    const image = matchedProduct?.images?.[0]?.src || '/assets/photo-pending.svg';
-
-    const payload = {
-      customer: { name, phone, email, city, address, pincode },
-      items: [{ title, size, price, qty, quantity: qty, image }],
-      subtotal: total,
-      total,
-      paymentMethod,
-      paymentStatus,
-      orderStatus
-    };
-
+    const button = document.getElementById('btn-save-manual-order');
+    const note = document.getElementById('manual-order-note');
+    const payload = {...this.manualQuote,customer};
+    this.manualSaving = button.disabled = true;
     try {
       const res = await fetch('/api/admin/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
       });
       const data = await res.json();
-      if (data.success) {
-        this.orders.unshift(data.order);
-        this.renderOrders();
-        this.renderDashboard();
-        this.showToast('✅ Manual streetwear order created!');
-        closeModal('manual-order-modal');
+      if (!res.ok || !data.success) {
+        note.textContent = data.message || 'Could not create order.';
+        if (res.status === 409) this.manualQuote = null;
+        return;
       }
+      this.manualQuote = null;
+      this.orders.unshift(data.order);
+      this.filterOrders(document.getElementById('order-filter-status').value);
+      this.renderDashboard();
+      this.showToast('Order #' + data.order.id + ' created.');
+      for (const key of Object.keys(customer)) document.getElementById('order-cust-' + key).value = '';
+      closeModal('manual-order-modal');
     } catch (err) {
-      this.showToast('❌ Error creating order.');
+      this.manualQuote = null;
+      note.textContent = 'Order unconfirmed. Refresh orders before trying again.';
+    } finally {
+      this.manualSaving = false;
+      button.disabled = !this.manualQuote;
     }
   },
 
@@ -5147,8 +5202,8 @@ const Admin = {
           </div>
           <div style="text-align:right;">
             <h4 style="margin:0 0 4px 0;text-transform:uppercase;font-size:0.85rem;">Payment Info:</h4>
-            <p style="margin:2px 0;">Method: ${this.esc(order.paymentMethod || 'Prepaid')}</p>
-            <p style="margin:2px 0;">Status: ${this.esc(order.paymentStatus || 'Paid')}</p>
+            <p style="margin:2px 0;">Method: ${this.esc(order.paymentMethod || 'Unconfirmed')}</p>
+            <p style="margin:2px 0;">Status: ${this.esc(order.paymentStatus || 'Unconfirmed')}</p>
           </div>
         </div>
 
@@ -5166,7 +5221,7 @@ const Admin = {
             ${(order.items || []).map(item => `
               <tr style="border-bottom:1px solid #ddd;">
                 <td style="padding:8px;color:#000;">${this.esc(item.title)}</td>
-                <td style="padding:8px;color:#000;">${this.esc(item.size || 'L')}</td>
+                <td style="padding:8px;color:#000;">${this.esc(item.size || '—')}</td>
                 <td style="padding:8px;text-align:right;color:#000;">${Number(item.qty || item.quantity || 1)}</td>
                 <td style="padding:8px;text-align:right;color:#000;">₹${Number(item.price || order.total).toLocaleString('en-IN')}</td>
                 <td style="padding:8px;text-align:right;font-weight:bold;color:#000;">₹${Number((item.price || order.total) * (item.qty || item.quantity || 1)).toLocaleString('en-IN')}</td>
@@ -6093,6 +6148,7 @@ function navigateToSection(target) {
 }
 
 function openModal(id) {
+  if (id === 'manual-order-modal') Admin.prepareManualOrder();
   document.getElementById(id)?.classList.add('open');
 }
 

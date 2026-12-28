@@ -123,6 +123,7 @@ async function runTests() {
     assert(labelResQuery.status === 401, `Label request with query key must be rejected, got ${labelResQuery.status}`);
     logPass('Query-string admin key is rejected');
 
+    require('./lib/delhivery').fetchPackingSlipBuffer = async () => ({error:'Offline label test'});
     const labelResAuth = await request('GET', `/api/admin/orders/${testOrderId}/shipping-label`, null, { 'x-admin-key': ADMIN_KEY });
 
     // 1.3 Verify content is printable barcode label or pre-signed S3 redirect
@@ -159,9 +160,14 @@ async function runTests() {
     console.log('\n[2] Testing Delhivery Courier Cancellation (POST /api/admin/orders/:id/delhivery-cancel):');
 
     totalTests++;
+    // Simulate a confirmed cancellation. Never send this fixture to a carrier.
+    const carrier = require('./lib/delhivery');
+    const cancelShipment = carrier.cancelShipment;
+    carrier.cancelShipment = async waybill => ({success:waybill === testWaybill});
     const cancelRes = await request('POST', `/api/admin/orders/${testOrderId}/delhivery-cancel`, {}, {
       'x-admin-key': ADMIN_KEY
     });
+    carrier.cancelShipment = cancelShipment;
     assert(cancelRes.status === 200, `Cancel request should return HTTP 200, got ${cancelRes.status}`);
     assert(cancelRes.json && cancelRes.json.success === true, 'Response must have success: true');
     logPass('Cancellation endpoint returns HTTP 200 and success: true');

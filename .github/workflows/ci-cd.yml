@@ -37,10 +37,12 @@ jobs:
             if [ ! -f "data/$file.json" ]; then printf '[]\n' > "data/$file.json"; fi
           done
 
-      - name: Test customer bags, inventory and review moderation
+      - name: Test storefront, admin catalog and fulfillment
         run: |
+          node tests/storefront_catalog.cjs
           node tests/storefront_account_bag.cjs
           node tests/storefront_reviews.cjs
+          node tests/storefront_fulfillment.cjs
 
       - name: Test PostgreSQL Adapter, Security & E2E Fixes
         run: node tests/test_db_adapter_and_e2e_fixes.js
