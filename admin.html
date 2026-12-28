@@ -2262,7 +2262,7 @@
             <div class="form-row">
               <div class="form-group">
                 <label class="form-label">Free Doorstep Shipping Threshold (₹)</label>
-                <input type="number" id="setting-shipping" value="999">
+                <input type="number" id="setting-shipping" min="0" step="0.01">
               </div>
               <div class="form-group">
                 <label class="form-label">Support Email</label>
@@ -2506,6 +2506,7 @@
       <div class="form-group">
         <label class="form-label">Tags (comma-separated)</label>
         <input type="text" id="edit-prod-tags" placeholder="Shop, Pants, Baggy, Unisex">
+          <small>For a custom collection, include its URL handle as a tag, for example acid-wash-drop.</small>
           <label for="edit-sub-category">Subcategory</label>
           <input type="text" id="edit-sub-category">
           <label for="edit-fit">Fit</label>
@@ -2915,6 +2916,7 @@
 <!-- ============================================================== -->
 <!-- REVIEW MODAL -->
 <!-- ============================================================== -->
+<script src="/assets/js/catalog-match.js?v=1"></script>
 <script src="/assets/js/review-photo.js?v=1"></script>
 <div class="modal-backdrop" id="review-modal">
   <div class="modal">
@@ -3375,19 +3377,20 @@ const Admin = {
 
   async loadAllData() {
     try {
-      const [statsRes, prodRes, collRes, orderRes, custRes, subRes, discRes, revRes, settRes] = await Promise.all([
-        fetch('/api/admin/stats').then(r => r.json()),
-        fetch('/api/admin/products').then(r => r.json()),
-        fetch('/api/admin/collections').then(r => r.json()),
-        fetch('/api/admin/orders').then(r => r.json()),
-        fetch('/api/admin/customers').then(r => r.json()),
-        fetch('/api/admin/subscribers').then(r => r.json()).catch(() => ({ success: false })),
-        fetch('/api/admin/discounts').then(r => r.json()),
-        fetch('/api/admin/reviews').then(r => r.json()),
-        fetch('/api/admin/settings').then(r => r.json())
-      ]);
-
+      const panels = ['stats','products','collections','orders','customers','subscribers','discounts','reviews','settings'];
+      const results = await Promise.all(panels.map(async panel => {
+        try {
+          const response = await fetch('/api/admin/' + panel);
+          if (response.ok) return await response.json();
+        } catch (error) { console.warn('Panel unavailable:',panel); }
+        return {success:false};
+      }));
+      const [statsRes, prodRes, collRes, orderRes, custRes, subRes, discRes, revRes, settRes] = results;
+      const failed = panels.filter((panel,i) => !results[i].success);
+      if (failed.length) this.showToast('Could not load ' + failed.join(', ') + '. Refresh to retry.');
+      document.getElementById('btn-save-settings').disabled = !settRes.success;
       if (statsRes.success) this.stats = statsRes.stats || {};
+      this.catalogLoaded = prodRes.success;
       if (prodRes.success) {
         this.products = prodRes.products || [];
         this.filteredProducts = [...this.products];
@@ -3728,7 +3731,8 @@ const Admin = {
     this.filteredProducts = this.products.filter(p => {
       const matchQuery = !query || 
         p.title.toLowerCase().includes(query) ||
-        p.handle.toLowerCase().includes(query) ||
+        String(p.handle || '').toLowerCase().includes(query) ||
+        (p.variants || []).some(v => String(v.sku || '').toLowerCase().includes(query)) ||
         (p.category && p.category.toLowerCase().includes(query)) ||
         (p.tags && p.tags.some(t => t.toLowerCase().includes(query)));
 
@@ -3826,7 +3830,7 @@ const Admin = {
           </td>
           <td>
             <select class="prod-section-select" data-prod-id="${safeId}" style="width:138px;padding:3px 6px;font-size:13px;background:#141414;color:${hSection === 'none' ? 'var(--text-muted)' : 'var(--accent-gold)'};border:1px solid ${hSection === 'none' ? 'var(--border-color)' : 'rgba(212,175,55,0.4)'};border-radius:var(--radius-sm);cursor:pointer;font-weight:${hSection === 'none' ? 'normal' : '700'};"
-                    onchange="Admin.quickUpdateHomepageSection(this.dataset.prodId, this.value)">
+                    onchange="Admin.quickUpdateHomepageSection(this.dataset.prodId, this.value, this)">
               <option value="none" ${hSection === 'none' ? 'selected' : ''}>Catalog Only</option>
               <option value="just_dropped" ${hSection === 'just_dropped' ? 'selected' : ''}>⭐ Just Dropped</option>
               <option value="new_arrivals" ${hSection === 'new_arrivals' ? 'selected' : ''}>⭐ New Arrivals</option>
@@ -4417,6 +4421,7 @@ const Admin = {
           document.getElementById('prod-filter-homepage').value
         );
         this.renderDashboard();
+        this.refreshCollectionCounts();
         if (uploads === this.productUploads) closeModal('product-modal');
       } else {
         this.showToast('❌ Error: ' + (data.message || 'Could not save product.'));
@@ -4437,6 +4442,7 @@ const Admin = {
       const data = await res.json();
       if (data.success) {
         this.products = this.products.filter(p => String(p.id) !== String(id));
+        this.refreshCollectionCounts();
         this.filterProducts(
           document.getElementById('prod-search-input').value,
           document.getElementById('prod-filter-category').value,
@@ -4455,7 +4461,8 @@ const Admin = {
     }
   },
 
-  async quickUpdateHomepageSection(id, section) {
+  async quickUpdateHomepageSection(id, section, select) {
+    if (select) select.disabled = true;
     try {
       const res = await fetch(`/api/admin/products/${id}`, {
         method: 'PUT',
@@ -4465,7 +4472,8 @@ const Admin = {
       const data = await res.json();
       if (data.success) {
         const p = this.products.find(x => String(x.id) === String(id));
-        if (p) p.homepage_section = section;
+        if (p) Object.assign(p, data.product || {homepage_section:section});
+        this.refreshCollectionCounts();
         const labels = {
           'none': 'Catalog Only (Removed from Homepage)',
           'just_dropped': '⭐ JUST DROPPED Carousel',
@@ -4480,6 +4488,10 @@ const Admin = {
     } catch (err) {
       console.error('Error updating homepage section:', err);
       this.showToast('❌ Network error updating homepage showcase.');
+    } finally {
+      if (select) select.disabled = false;
+      const field = key => document.getElementById('prod-' + key).value;
+      this.filterProducts(field('search-input'),field('filter-category'),field('filter-stock'),field('filter-sort'),field('filter-homepage'));
     }
   },
 
@@ -4491,6 +4503,14 @@ const Admin = {
     this.filteredCollections = this.collections.filter(c =>
       !query || c.title.toLowerCase().includes(query) || c.handle.toLowerCase().includes(query)
     );
+    this.renderCollections();
+  },
+
+  refreshCollectionCounts() {
+    if (!this.catalogLoaded || typeof matchesCategory !== 'function') return;
+    for (const c of this.collections) {
+      c.products_count = this.products.filter(p => matchesCategory(p,c.handle)).length;
+    }
     this.renderCollections();
   },
 
@@ -4550,6 +4570,7 @@ const Admin = {
       const data = await res.json();
       if (data.success) {
         this.collections.unshift(data.collection);
+        this.refreshCollectionCounts();
         this.filterCollections(document.getElementById('coll-search-input').value);
         this.showToast('✅ New collection drop created!');
         closeModal('collection-modal');
@@ -5973,7 +5994,7 @@ const Admin = {
   renderSettings() {
     if (this.settings.storeName) document.getElementById('setting-storeName').value = this.settings.storeName;
     if (this.settings.tagline) document.getElementById('setting-tagline').value = this.settings.tagline;
-    if (this.settings.shippingThreshold) document.getElementById('setting-shipping').value = this.settings.shippingThreshold;
+    if (this.settings.shippingThreshold != null) document.getElementById('setting-shipping').value = this.settings.shippingThreshold;
     if (this.settings.supportEmail) document.getElementById('setting-email').value = this.settings.supportEmail;
     if (this.settings.supportPhone) document.getElementById('setting-phone').value = this.settings.supportPhone;
     if (this.settings.instagram) document.getElementById('setting-instagram').value = this.settings.instagram;
@@ -5993,6 +6014,9 @@ const Admin = {
     const instagram = document.getElementById('setting-instagram').value;
     const flashSaleTitle = document.getElementById('setting-flash-title').value;
     const flashSaleDate = document.getElementById('setting-flash-date').value;
+    if (!shippingThreshold.trim() || Number(shippingThreshold) < 0) return this.showToast('Enter a shipping threshold of zero or more.');
+    const save = document.getElementById('btn-save-settings');
+    if (save.disabled) return;
     const announcements = document.getElementById('setting-announcements').value.split('\n').filter(s => s.trim());
 
     const payload = {
@@ -6007,6 +6031,7 @@ const Admin = {
       announcements
     };
 
+    save.disabled = true;
     try {
       const res = await fetch('/api/admin/settings', {
         method: 'POST',
@@ -6020,7 +6045,7 @@ const Admin = {
       } else this.showToast(data.message || 'Settings were not saved.');
     } catch (err) {
       this.showToast('❌ Error saving brand settings.');
-    }
+    } finally { save.disabled = false; }
   },
 
   showToast(msg) {

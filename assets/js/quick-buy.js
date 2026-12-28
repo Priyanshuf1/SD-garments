@@ -599,7 +599,7 @@
         </div>
 
         <div class="global-free-shipping-bar" style="background:#f4f4f4; border:1px solid #e0e0e0; border-radius:3px; padding:0.75rem; margin:1rem 0;">
-          <div id="global-shipping-msg" style="font-size:0.75rem; text-align:center; color:#111; margin-bottom:6px;">Add Rs. 1,999 for <strong>FREE EXPRESS SHIPPING</strong></div>
+          <div id="global-shipping-msg" style="font-size:0.75rem; text-align:center; color:#111; margin-bottom:6px;">Shipping calculated at checkout</div>
           <div style="background:#e0e0e0; height:6px; border-radius:3px; overflow:hidden;"><div id="global-shipping-progress" style="background:#2e7d32; height:100%; width:0%; transition:width 0.3s;"></div></div>
         </div>
 
@@ -711,7 +711,7 @@
           checkoutBtn.style.cursor = 'not-allowed';
         }
         if (shipProg) shipProg.style.width = '0%';
-        if (shipMsg) shipMsg.innerHTML = 'Add Rs. 1,999 for <strong>FREE EXPRESS SHIPPING</strong>';
+        if (shipMsg) shipMsg.innerHTML = 'Shipping calculated at checkout';
         if (upiBtn) { upiBtn.style.opacity = '0.5'; upiBtn.style.cursor = 'not-allowed'; }
         if (codBtn) { codBtn.style.opacity = '0.5'; codBtn.style.cursor = 'not-allowed'; }
         return;
@@ -762,7 +762,7 @@
       if (totalEl) totalEl.textContent = `Rs. ${subtotal.toLocaleString('en-IN')}`;
 
       // Free shipping threshold (Rs. 1,999)
-      const threshold = 1999;
+      const threshold = Number(document.querySelector('meta[name=shipping-threshold]')?.content ?? 1999);
       const pct = Math.min(100, Math.round((subtotal / threshold) * 100));
       if (shipProg) shipProg.style.width = `${pct}%`;
       if (shipMsg) {

@@ -1994,29 +1994,6 @@
         this.updateActiveChip();
         this.setupEventListeners();
 
-        // Instant 0ms Wishlist Pre-render: if opening wishlist view, immediately render cached items
-        if (this.activeCategory === 'wishlist') {
-          const cachedWishlist = window.WishlistEngine ? window.WishlistEngine.getWishlist() : [];
-          if (cachedWishlist.length > 0) {
-            this.filteredProducts = cachedWishlist.map(item => {
-              const handle = typeof item === 'string' ? item : item.handle;
-              const title = (typeof item === 'object' && item.title) ? item.title : handle.replace(/-/g, ' ').toUpperCase();
-              const price = (typeof item === 'object' && item.price) ? item.price : '1899';
-              const img = (typeof item === 'object' && item.image) ? item.image : '';
-              return {
-                id: handle,
-                handle: handle,
-                title: title,
-                price: price,
-                images: [{ src: img }],
-                variants: [{ id: handle, price: price, title: 'Default' }]
-              };
-            });
-            this.updateActiveChip();
-            this.renderGrid();
-          }
-        }
-
         this.loadCatalog();
       },
 
@@ -2177,27 +2154,10 @@
 
       async loadCatalog() {
         try {
-          let products = [];
-          try {
-            const res = await fetch('/api/products');
-            if (res.ok) {
-              const data = await res.json();
-              if (data.success && Array.isArray(data.products)) {
-                products = data.products;
-              }
-            }
-          } catch (e1) {}
-
-
-          if (!products || products.length === 0) {
-            try {
-              const res3 = await fetch('/data/products.json');
-              if (res3.ok) {
-                const data3 = await res3.json();
-                products = data3.products || (Array.isArray(data3) ? data3 : []);
-              }
-            } catch (e3) {}
-          }
+          const response = await fetch('/api/products');
+          if (!response.ok) throw Error('Catalog unavailable');
+          const {products} = await response.json();
+          if (!Array.isArray(products)) throw Error('Invalid catalog');
 
           // Load published dynamic collections & seasonal drops
           try {
@@ -2215,7 +2175,11 @@
             }
           } catch (eColl) {}
 
-          if (products && products.length > 0) {
+          const requested = location.pathname.toLowerCase().match(/^\/collections\/([^/]+)\/?$/)?.[1];
+          if (requested && Object.hasOwn(this.categoryMap, requested) && !location.search.includes('category=') && this.activeCategory !== 'wishlist') {
+            this.activeCategory = requested;
+          }
+          if (Array.isArray(products)) {
             this.allProducts = products;
             this.updateActiveChip();
             this.filterAndRender();
@@ -3005,7 +2969,7 @@
       CollectionEngine.init();
     }
   </script>
-<script src="/assets/js/quick-buy.js?v=store26"></script>
+<script src="/assets/js/quick-buy.js?v=coord1"></script>
 <script src="/assets/js/allyrich-loader.js"></script>
 <script src="/assets/js/chat-widget.js?v=fix2"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>

@@ -5,7 +5,7 @@ const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ar-catalog-
 const data = path.join(folder,'data');
 fs.mkdirSync(data);
 fs.mkdirSync(path.join(folder,'assets','js'),{recursive:true});
-for (const file of ['lib','server.js','assets/js/catalog-match.js']) fs.cpSync(file,path.join(folder,file),{recursive:true});
+for (const file of ['lib','server.js','index.html','collections.html','assets/js/catalog-match.js']) fs.cpSync(file,path.join(folder,file),{recursive:true});
 fs.writeFileSync(path.join(data,'products.json'),JSON.stringify({products:[{id:17,title:'Test item',handle:'item',variants:[]}]}));
 fs.writeFileSync(path.join(data,'reviews.json'),'[]');
 for (const key of Object.keys(process.env)) {
@@ -40,7 +40,27 @@ server.listen(0,'127.0.0.1',async()=>{
     await call('/api/admin/settings','POST',{shippingThreshold:-1},admin,400);
     await call('/api/admin/settings','POST',{shippingThreshold:1000},admin);
     assert.equal((await call('/api/admin/settings','GET',null,admin)).settings.shippingThreshold,1000);
-    console.log('PASS size validation, stale stock, discount and settings checks');
+    const quote = () => call('/api/checkout/calculate','POST',{items:[{
+      id:single.id,handle:single.handle,variantId:single.variants[0].id,quantity:1
+    }]});
+    assert.ok((await quote()).shipping > 0);
+    const home = async () => (await fetch(root+'/')).text();
+    assert.match(await home(),/name="shipping-threshold" content="1000"/);
+    await call('/api/admin/settings','POST',{shippingThreshold:900,announcements:['New & limited']},admin);
+    assert.equal((await quote()).shipping,0);
+    const refreshed = await home();
+    assert.match(refreshed,/name="shipping-threshold" content="900"/);
+    assert.ok(refreshed.includes('New &amp; limited'));
+    const drops = '/api/admin/collections';
+    await call(drops,'POST',{title:'Studio Edit',handle:'studio-edit'},admin,201);
+    await call(drops,'POST',{title:'Studio Edit',handle:'studio-edit'},admin,409);
+    await call(base+'/'+single.id,'PUT',{tags:'studio-edit',homepage_section:'new_arrivals'},admin);
+    for (const url of [drops,'/api/collections']) {
+      const list = (await call(url,'GET',null,admin)).collections;
+      assert.equal(list.find(c=>c.handle==='studio-edit').products_count,1);
+    }
+    assert.equal((await call('/api/products?collection=studio-edit')).products[0].homepage_section,'new_arrivals');
+    console.log('PASS admin to storefront shipping, announcements, placement and collection counts');
     const {product} = await call(base,'POST',{
       title:'Party jumpsuit',category:'New Born',price:800,
       images:[{src:'/front.jpg'},{src:'/back.jpg'}],

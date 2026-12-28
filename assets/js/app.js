@@ -350,7 +350,7 @@ const AlleyRichApp = {
       `;
       if (subtotalEl) subtotalEl.textContent = 'Rs. 0';
       if (shippingProgress) shippingProgress.style.width = '0%';
-      if (shippingMsg) shippingMsg.innerHTML = 'Add Rs. 1,999 for <strong>FREE EXPRESS SHIPPING</strong>';
+      if (shippingMsg) shippingMsg.innerHTML = 'Shipping calculated at checkout';
 
       const cartFooter = document.querySelector('.cart-footer');
       if (cartFooter) {
@@ -393,7 +393,7 @@ const AlleyRichApp = {
     if (subtotalEl) subtotalEl.textContent = `Rs. ${subtotal.toLocaleString('en-IN')}`;
 
     // Free shipping threshold (Rs. 1,999)
-    const threshold = 1999;
+    const threshold = Number(document.querySelector('meta[name=shipping-threshold]')?.content ?? 1999);
     const progress = Math.min(100, Math.round((subtotal / threshold) * 100));
     if (shippingProgress) shippingProgress.style.width = `${progress}%`;
     if (shippingMsg) {

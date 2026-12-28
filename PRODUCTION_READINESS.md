@@ -26,3 +26,11 @@ Use trusted archives only. Run bash scripts/backup_db.sh restore-files /absolute
 - High — Exercise concurrent inventory edits and checkout against staging PostgreSQL. Local stale checks do not guarantee atomicity across workers. Coupon file and SQL writes are separate and may need reconciliation after an outage.
 - High — Verify OTP delivery, authenticated admin sessions, order operations and cross-device persistence with staging identities. Admin checks covered selected workflows only.
 - Medium — Verify real phones, production latency, browser compatibility, and remaining admin screens. No full performance benchmark or independent security assessment was performed.
+
+## Admin and storefront coordination
+
+- Settings now resolve the legacy shipping field and the admin field to one threshold. The server embeds it in refreshed storefront pages and reads it when calculating a quote. Open bags need a refresh after settings change. The checkout quote is authoritative.
+- Saving the announcement list updates the homepage ticker on reload. An empty saved list hides the band. Existing homepage text remains until the list is saved.
+- To assign a product to a new custom collection, add the collection URL handle as a comma-separated product tag. The collection page resolves custom URLs after loading collection metadata. Built-in departments keep their existing matching rules.
+- Local integration tests exercised admin edits, a shipping threshold change from 1000 to 900 on a 900 bag, HTML cache refresh, escaped ticker text, duplicate collection rejection, product placement and matching counts. A browser fixture with an unavailable orders endpoint verified independent loading, variant SKU search, collection counts and a zero threshold. No live admin session was used.
+- Staging still needs end-to-end checks for all admin roles, simultaneous edits, external shipping integrations and production cache invalidation. Marketing, external notifications and payment workflows were not exercised.

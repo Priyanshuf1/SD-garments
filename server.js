@@ -132,7 +132,31 @@ const MAX_CART_ITEMS = Math.max(1, parseInt(process.env.MAX_CART_ITEMS || '50', 
 const MAX_QTY_PER_ITEM = Math.max(1, parseInt(process.env.MAX_QTY_PER_ITEM || '10', 10));
 const DROP_ITEM_MAX_QTY = Math.max(1, parseInt(process.env.DROP_ITEM_MAX_QTY || '2', 10));
 const IDEMPOTENCY_REQUIRED = process.env.IDEMPOTENCY_REQUIRED === 'true';
-const FREE_SHIPPING_THRESHOLD_PAISE = 199900; // Rs 1,999.00
+function shippingThreshold(settings = readJsonFile('settings.json', {})) {
+  const value = settings.shippingThreshold ?? settings.freeShippingThreshold;
+  return String(value ?? '').trim() && Number.isFinite(Number(value)) && Number(value) >= 0
+    ? Math.round(Number(value) * 100) / 100 : FREE_SHIPPING_THRESHOLD;
+}
+
+function storefrontHtml(filePath) {
+  const settings = readJsonFile('settings.json', {});
+  const amount = shippingThreshold(settings);
+  let html = fs.readFileSync(filePath, 'utf8')
+    .replace(/<head>/i, '<head><meta name="shipping-threshold" content="' + amount + '">')
+    .replace(/(ON ORDERS OF ₹|Add Rs\. )1,999/g, '$1' + amount.toLocaleString('en-IN'));
+  if (path.basename(filePath) === 'index.html' && Array.isArray(settings.homeTicker)) {
+    const messages = settings.homeTicker.map(text => escapeHtml(String(text).trim())).filter(Boolean);
+    if (!messages.length) html = html.replace(/<div class="news-band">[^\n]*/, '');
+    if (messages.length) {
+      const line = messages.map(text => '<span>' + text + '</span><i aria-hidden="true">✦</i>').join('');
+      const group = '<div>' + line.repeat(Math.max(2, Math.ceil(15 / messages.length))) + '</div>';
+      html = html.replace(/<div class="news-band">[^\n]*/, () =>
+        '<div class="news-band"><div class="ar-ticker" aria-label="' + messages.join('. ') +
+        '"><div class="ar-ticker-track" aria-hidden="true">' + group + group + '</div></div></div>');
+    }
+  }
+  return Buffer.from(html);
+}
 const DEFAULT_SHIPPING_FEE_PAISE = DEFAULT_SHIPPING_FEE * 100;
 const COD_FEE_PAISE = Math.max(0, parseInt(process.env.COD_FEE_PAISE || '0', 10));
 const TAX_RATE_PERCENT = Math.max(0, parseFloat(process.env.TAX_RATE_PERCENT || '0'));
@@ -142,11 +166,11 @@ const staticHtmlCache = new Map();
 
 function serveCachedHtml(req, res, filePath) {
   let cached = staticHtmlCache.get(filePath);
-  const modified = fs.statSync(filePath, {throwIfNoEntry:false})?.mtimeMs;
+  const modified = [filePath, path.join(DATA_DIR,'settings.json')].map(f => fs.statSync(f,{throwIfNoEntry:false})?.mtimeMs).join(':');
   if (cached?.modified !== modified) cached = null;
   if (!cached) {
     if (fs.existsSync(filePath)) {
-      const buffer = fs.readFileSync(filePath);
+      const buffer = storefrontHtml(filePath);
       const gzipped = zlib.gzipSync(buffer);
       const etag = '"' + crypto.createHash('md5').update(buffer).digest('hex') + '"';
       cached = {
@@ -2695,7 +2719,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
   }
 
   // Authoritative Shipping & Fees in integer paise
-  const shippingPaise = (shippingFreeByCoupon || subtotalPaise >= FREE_SHIPPING_THRESHOLD_PAISE) ? 0 : DEFAULT_SHIPPING_FEE_PAISE;
+  const shippingPaise = (shippingFreeByCoupon || subtotalPaise >= Math.round(shippingThreshold() * 100)) ? 0 : DEFAULT_SHIPPING_FEE_PAISE;
   const isCod = !String(cartData.paymentMethod || '').toLowerCase().includes('cashfree') &&
                 !String(cartData.paymentMethod || '').toLowerCase().includes('razorpay');
   const codFeePaise = (isCod && COD_FEE_PAISE > 0) ? COD_FEE_PAISE : 0;
@@ -4987,16 +5011,24 @@ async function appHandler(req, res) {
             c.handle.toLowerCase().includes(query)
           );
         }
-        return sendJson(res, 200, { success: true, count: filtered.length, collections: filtered });
+        const matches = require('./assets/js/catalog-match');
+        const products = await getAllProducts();
+        return sendJson(res, 200, { success:true, count:filtered.length, collections:filtered.map(c => ({
+          ...c, products_count:products.filter(p => matches(p,c.handle)).length
+        })) });
       }
 
       // POST /api/admin/collections (Create Collection)
       if (req.method === 'POST' && apiRoute === 'collections') {
         const payload = await parseBody(req);
+        const handle = String(payload.handle || payload.title || '').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+        if (!handle || !String(payload.title || '').trim()) return sendJson(res,400,{success:false,message:'Enter a title and URL handle.'});
+        if (Object.hasOwn(require('./assets/js/catalog-match').labels,handle) || collections.some(c => c.handle.toLowerCase() === handle))
+          return sendJson(res,409,{success:false,message:'This collection URL already exists.'});
         const newCollection = {
           id: Date.now(),
           title: payload.title || 'New Streetwear Drop',
-          handle: payload.handle || (payload.title ? payload.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') : `drop-${Date.now()}`),
+          handle,
           description: payload.description || '',
           published_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
@@ -5184,6 +5216,10 @@ async function appHandler(req, res) {
     // 6. Settings
     if (apiRoute === 'settings') {
       let settings = readJsonFile('settings.json', {});
+      settings = {...settings, shippingThreshold:shippingThreshold(settings),
+        tagline: settings.tagline ?? settings.brandTagline,
+        instagram: settings.instagram ?? settings.instagramHandle,
+        announcements: settings.homeTicker ?? ['SHIPS UNDER 48 HOURS','LIMITED QUANTITIES','NO RESTOCKS']};
 
       if (req.method === 'GET') {
         return sendJson(res, 200, { success: true, settings });
@@ -5191,8 +5227,15 @@ async function appHandler(req, res) {
 
       if (req.method === 'POST') {
         const payload = await parseBody(req);
-        if (payload.shippingThreshold != null && (!Number.isFinite(Number(payload.shippingThreshold)) || Number(payload.shippingThreshold)<0)) return sendJson(res,400,{success:false,message:'Invalid shipping threshold.'});
+        if (payload.shippingThreshold != null && (!String(payload.shippingThreshold).trim() || !Number.isFinite(Number(payload.shippingThreshold)) || Number(payload.shippingThreshold)<0)) return sendJson(res,400,{success:false,message:'Invalid shipping threshold.'});
+        if (payload.announcements !== undefined && (!Array.isArray(payload.announcements) || payload.announcements.length > 20 ||
+            payload.announcements.some(v => typeof v !== 'string' || v.length > 180)))
+          return sendJson(res,400,{success:false,message:'Use up to 20 announcement lines of 180 characters each.'});
         settings = { ...readJsonFile('settings.json', {}), ...payload };
+        if (payload.announcements) settings.homeTicker = payload.announcements;
+        if (payload.shippingThreshold != null) settings.shippingThreshold = settings.freeShippingThreshold = shippingThreshold(settings);
+        if (payload.tagline !== undefined) settings.brandTagline = payload.tagline;
+        if (payload.instagram !== undefined) settings.instagramHandle = payload.instagram;
         if (!writeJsonFile('settings.json', settings)) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
         return sendJson(res, 200, { success: true, settings });
       }
