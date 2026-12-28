@@ -2050,6 +2050,20 @@ x-header.is-solid:hover {
   border-color: #888;
 }
 
+#size-options-container .size-option-pill, #qb-size-container .qb-size-pill {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 76px; height: auto; min-height: 56px; padding: 8px 10px; gap: 4px;
+}
+#size-options-container small, #qb-size-container small {
+  font-size: 12px; line-height: 1.2; font-weight: 500; letter-spacing: normal; text-transform: none;
+}
+#size-options-container button:disabled, #qb-size-container button:disabled {
+  color: #555; background: #eee; border-color: #bbb; opacity: 1; cursor: not-allowed;
+}
+#size-options-container button:disabled span, #qb-size-container button:disabled span {
+  text-decoration: line-through;
+}
+
 .qb-actions-row {
   display: flex;
   gap: 0.75rem;

@@ -88,13 +88,15 @@ const staticHtmlCache = new Map();
 
 function serveCachedHtml(req, res, filePath) {
   let cached = staticHtmlCache.get(filePath);
+  const modified = fs.statSync(filePath, {throwIfNoEntry:false})?.mtimeMs;
+  if (cached?.modified !== modified) cached = null;
   if (!cached) {
     if (fs.existsSync(filePath)) {
       const buffer = fs.readFileSync(filePath);
       const gzipped = zlib.gzipSync(buffer);
       const etag = '"' + crypto.createHash('md5').update(buffer).digest('hex') + '"';
       cached = {
-        raw: buffer,
+        modified, raw: buffer,
         gzipped: gzipped,
         etag: etag
       };
@@ -107,7 +109,7 @@ function serveCachedHtml(req, res, filePath) {
   }
 
   if (req && req.headers && req.headers['if-none-match'] === cached.etag) {
-    res.writeHead(304, { 'ETag': cached.etag, 'Cache-Control': 'public, max-age=300, stale-while-revalidate=86400' });
+    res.writeHead(304, { 'ETag': cached.etag, 'Cache-Control': 'private, no-cache, must-revalidate' });
     return res.end();
   }
 
@@ -117,7 +119,7 @@ function serveCachedHtml(req, res, filePath) {
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Encoding': 'gzip',
       'Content-Length': cached.gzipped.length,
-      'Cache-Control': 'public, max-age=300, stale-while-revalidate=86400',
+      'Cache-Control': 'private, no-cache, must-revalidate',
       'Vary': 'Accept-Encoding',
       'ETag': cached.etag
     });
@@ -127,7 +129,7 @@ function serveCachedHtml(req, res, filePath) {
   res.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
     'Content-Length': cached.raw.length,
-    'Cache-Control': 'public, max-age=300, stale-while-revalidate=86400',
+    'Cache-Control': 'private, no-cache, must-revalidate',
     'ETag': cached.etag
   });
   return res.end(cached.raw);
@@ -346,12 +348,12 @@ async function reserveLocalInventory(items) {
   const changed = [];
   for (const item of items) {
     const product = products.find(p => String(p.id) === String(item.id) || p.handle === item.handle);
-    const variant = product?.variants?.find(v => String(v.id) === String(item.variantId)) || product?.variants?.[0];
-    if (!variant || variant.available === false || Number(variant.inventory_quantity ?? 100) < item.quantity) {
-      for (const change of changed) change.variant.inventory_quantity += change.quantity;
+    const variant = product?.variants?.find(v => String(v.id) === String(item.variantId)) || (!item.variantId && product?.variants?.length === 1 ? product.variants[0] : null);
+    if (!variant || variant.available === false || Number(variant.inventory_quantity ?? 0) < item.quantity) {
+      for (const change of changed) { change.variant.inventory_quantity += change.quantity; change.variant.available = true; }
       return false;
     }
-    variant.inventory_quantity = Number(variant.inventory_quantity ?? 100) - item.quantity;
+    variant.inventory_quantity = Number(variant.inventory_quantity ?? 0) - item.quantity;
     if (variant.inventory_quantity <= 0) variant.available = false;
     changed.push({ variant, quantity: item.quantity });
   }
@@ -366,7 +368,7 @@ async function releaseLocalInventory(items) {
   const products = Array.isArray(data) ? data : (data.products || []);
   for (const item of items || []) {
     const product = products.find(p => String(p.id) === String(item.id) || p.handle === item.handle);
-    const variant = product?.variants?.find(v => String(v.id) === String(item.variantId)) || product?.variants?.[0];
+    const variant = product?.variants?.find(v => String(v.id) === String(item.variantId)) || (!item.variantId && product?.variants?.length === 1 ? product.variants[0] : null);
     if (variant) {
       variant.inventory_quantity = Number(variant.inventory_quantity || 0) + Number(item.quantity || 0);
       variant.available = true;
@@ -855,7 +857,7 @@ function getMemoryProducts() {
   return memoryProducts;
 }
 // Warm up in-memory catalog cache on server boot
-getMemoryProducts();
+if (!db?.isConfigured && !supabase.isConfigured) getMemoryProducts();
 
 function formatSupabaseProductToLocal(s) {
   const variants = Array.isArray(s.product_variants) && s.product_variants.length > 0
@@ -866,7 +868,7 @@ function formatSupabaseProductToLocal(s) {
         compare_at_price: v.mrp_paise ? String(v.mrp_paise / 100) : null,
         sku: v.sku || `GR-${s.handle}`,
         available: v.available !== false,
-        inventory_quantity: v.inventory_quantity ?? 100
+        inventory_quantity: v.inventory_quantity ?? 0
       }))
     : [{
         id: Date.now(),
@@ -875,7 +877,7 @@ function formatSupabaseProductToLocal(s) {
         compare_at_price: '1999.00',
         sku: `GR-${s.handle}`,
         available: true,
-        inventory_quantity: 100
+        inventory_quantity: 0
       }];
 
   const images = Array.isArray(s.product_images) && s.product_images.length > 0
@@ -914,25 +916,13 @@ async function getAllProducts() {
     return await inFlightProductsPromise;
   }
 
-  inFlightProductsPromise = (async () => {
+  inFlightProductsPromise = Promise.resolve().then(async () => {
     try {
       if (db && db.isConfigured && (Date.now() - lastAwsDbErrorTime > AWS_DB_ERROR_COOLDOWN_MS)) {
         try {
           const awsProducts = await db.products.getAll();
           if (Array.isArray(awsProducts) && awsProducts.length > 0) {
-            const localList = getMemoryProducts();
-            let fullList = awsProducts;
-            if (localList && localList.length > awsProducts.length) {
-              const existingHandles = new Set(awsProducts.map(p => p.handle));
-              const merged = [...awsProducts];
-              for (const lp of localList) {
-                if (!existingHandles.has(lp.handle)) {
-                  merged.push(lp);
-                }
-              }
-              fullList = merged;
-            }
-            const filtered = filterOutGiftCards(fullList);
+            const filtered = filterOutGiftCards(awsProducts);
             memoryProducts = filtered;
             memoryProductsLastFetch = Date.now();
             return filtered;
@@ -965,7 +955,7 @@ async function getAllProducts() {
     } finally {
       inFlightProductsPromise = null;
     }
-  })();
+  });
 
   return await inFlightProductsPromise;
 }
@@ -1145,16 +1135,23 @@ async function deleteOrderFromSupabase(orderId) {
   }
 }
 
-async function syncProductToSupabase(product, { forceStock = false } = {}) {
-  if (db && db.isConfigured) {
-    try {
-      const savedProd = await db.products.upsert(product);
-      if (db.variants && typeof db.variants.syncFromProduct === 'function') {
-        await db.variants.syncFromProduct({ ...product, id: savedProd?.id || product.id }, null, { forceStock });
+async function syncProductToSupabase(product, { createOnly = false, stockVariantId } = {}) {
+  let storedId;
+  if (db?.isConfigured) {
+    storedId = await db.runInTransaction(async client => {
+      const saved = await db.products.upsert(product, client, { createOnly });
+      if (!saved) return null;
+      const rows = await db.variants.syncFromProduct({ ...product, id: saved.id }, client, { forceStock: createOnly, stockVariantId });
+      const quantities = new Map(rows.map(row => [String(row.id), row.inventory_quantity]));
+      for (const variant of product.variants || []) {
+        const quantity = quantities.get(String(variant.id));
+        if (quantity == null) continue;
+        variant.inventory_quantity = quantity;
+        if (quantity === 0) variant.available = false;
       }
-    } catch (e) {
-      console.warn('AWS RDS product upsert warning:', e.message);
-    }
+      return saved.id;
+    });
+    if (!storedId || !supabase.isConfigured) return storedId;
   }
   if (!supabase.isConfigured) return null;
   try {
@@ -1181,8 +1178,7 @@ async function syncProductToSupabase(product, { forceStock = false } = {}) {
       if (ins && ins[0]) productId = ins[0].id;
     }
 
-    if (productId && product.variants && product.variants[0]) {
-      const v = product.variants[0];
+    if (productId) for (const v of product.variants || []) {
       const pricePaise = Math.round(Number(v.price || 1499) * 100);
       const mrpPaise = Math.round(Number(v.compare_at_price || 2499) * 100);
       const sku = v.sku || `GR-${product.handle}-${Date.now().toString().slice(-4)}`;
@@ -1195,12 +1191,17 @@ async function syncProductToSupabase(product, { forceStock = false } = {}) {
         color: v.color || 'Black',
         price_paise: pricePaise,
         mrp_paise: mrpPaise,
-        inventory_quantity: Number(v.inventory_quantity ?? 100),
+        inventory_quantity: Number(v.inventory_quantity ?? 0),
         available: v.available !== false
       };
-      const exVar = await supabase.from('product_variants').select('id').eq('product_id', productId).execute().catch(() => []);
-      if (exVar && exVar.length > 0) {
-        await supabase.from('product_variants').eq('product_id', productId).update(varPayload).catch(() => {});
+      const matches = await supabase.from('product_variants').select('id,sku').eq('product_id', productId).execute();
+      const existing = matches.find(row => String(row.id) === String(v.id) || row.sku === sku);
+      if (existing) {
+        if (!createOnly && stockVariantId !== String(v.id) && !stockVariantId?.has?.(String(v.id))) {
+          delete varPayload.inventory_quantity;
+          delete varPayload.available;
+        }
+        await supabase.from('product_variants').eq('id', existing.id).update(varPayload);
       } else {
         await supabase.from('product_variants').insert(varPayload).catch(() => {});
       }
@@ -1216,21 +1217,15 @@ async function syncProductToSupabase(product, { forceStock = false } = {}) {
       }));
       await supabase.from('product_images').insert(imgPayloads).catch(() => {});
     }
-    return productId;
+    return storedId || productId;
   } catch (err) {
     console.warn('Supabase product sync warning:', err.message);
-    return null;
+    return storedId;
   }
 }
 
 async function deleteProductFromSupabase(productIdOrHandle, fallbackHandle) {
-  if (db && db.isConfigured) {
-    try {
-      await db.products.delete(fallbackHandle || productIdOrHandle);
-    } catch (e) {
-      console.warn('AWS RDS product delete warning:', e.message);
-    }
-  }
+  if (db?.isConfigured) await db.products.delete(fallbackHandle || productIdOrHandle);
   if (!supabase.isConfigured) return;
   try {
     let targetId = null;
@@ -1462,7 +1457,7 @@ async function sendOrderConfirmationEmail(order) {
   const trackUrl = order.delhiveryWaybill
     ? `https://track.delhivery.com/p/${encodeURIComponent(order.delhiveryWaybill)}`
     : `https://${domain}/pages/track-order.html?order=${encodeURIComponent(order.id)}`;
-  const whatsappUrl = `https://wa.me/919876543210?text=${encodeURIComponent(`Hi ALLEYRICH, please send live WhatsApp delivery updates for my order #${order.id}.`)}`;
+  const whatsappUrl = `https://alleyrich.com/contact/whatsapp?text=${encodeURIComponent(`Hi ALLEYRICH, please send live WhatsApp delivery updates for my order #${order.id}.`)}`;
 
   const itemsHtml = (order.items || []).map(item => `
     <tr>
@@ -1762,7 +1757,7 @@ Key Brand Rules:
 1. Silhouettes: Boxy, architectural, oversized streetwear drape with dropped shoulders. Heavyweight 240-380 GSM French Terry cotton.
 2. Logistics: Pan-India express door-to-door shipping via Delhivery Express Air (2-4 business days).
 3. Exchange: 7-day doorstep exchange for size or style swaps with tags intact.
-4. Human Escalation: Direct WhatsApp Support at +91 9876543210 (care@allyrich.com).
+4. Human Escalation: Direct WhatsApp support at https://alleyrich.com/contact/whatsapp (care@allyrich.com).
 ${orderContext}
 Customer Message: "${userMsg}"
 
@@ -1875,7 +1870,7 @@ Provide an elegant, helpful, and concise response in markdown.`;
   // 5. Human Support / WhatsApp Intent
   if (lower.includes('human') || lower.includes('agent') || lower.includes('talk') || lower.includes('whatsapp') || lower.includes('call') || lower.includes('phone') || lower.includes('support') || lower.includes('help')) {
     const reply = "💬 You can speak directly with our atelier human care team:\n\n" +
-      "• **WhatsApp Direct**: [Chat with ALLEYRICH Support](https://wa.me/919876543210?text=Hi%20ALLEYRICH%20Support,%20I%20need%20assistance)\n" +
+      "• **WhatsApp Direct**: [Chat with ALLEYRICH Support](https://alleyrich.com/contact/whatsapp?text=Hi%20ALLEYRICH%20Support,%20I%20need%20assistance)\n" +
       "• **Email**: care@allyrich.com\n" +
       "• **Hours**: Mon – Sat, 10:00 AM – 7:00 PM IST";
     return sendJson(res, 200, { success: true, reply });
@@ -1980,7 +1975,7 @@ async function handleGetProducts(req, res, parsedUrl) {
 
   const products = await getAllProducts();
 
-  let filtered = products;
+  let filtered = sort ? products.slice() : products;
   if (query) {
     const terms = query.split(/\s+/).filter(Boolean);
     filtered = filtered.filter(p => {
@@ -2003,9 +1998,9 @@ async function handleGetProducts(req, res, parsedUrl) {
     );
   }
   if (stock) {
-    if (stock === 'in_stock') filtered = filtered.filter(p => (p.variants?.[0]?.inventory_quantity ?? 100) > 10);
-    else if (stock === 'low_stock') filtered = filtered.filter(p => { const q = p.variants?.[0]?.inventory_quantity ?? 100; return q > 0 && q <= 10; });
-    else if (stock === 'out_of_stock') filtered = filtered.filter(p => (p.variants?.[0]?.inventory_quantity ?? 100) <= 0);
+    if (stock === 'in_stock') filtered = filtered.filter(p => ((p.variants || []).reduce((sum,v) => sum + Number(v.inventory_quantity || 0), 0)) > 10);
+    else if (stock === 'low_stock') filtered = filtered.filter(p => { const q = (p.variants || []).reduce((sum,v) => sum + Number(v.inventory_quantity || 0), 0); return q > 0 && q <= 10; });
+    else if (stock === 'out_of_stock') filtered = filtered.filter(p => ((p.variants || []).reduce((sum,v) => sum + Number(v.inventory_quantity || 0), 0)) <= 0);
   }
   if (sort) {
     if (sort === 'price_asc') filtered.sort((a, b) => Number(a.variants?.[0]?.price || 0) - Number(b.variants?.[0]?.price || 0));
@@ -2026,8 +2021,44 @@ async function handleGetProducts(req, res, parsedUrl) {
   return sendJson(res, 200, responseData);
 }
 
-async function handleCreateProduct(req, res) {
-  const payload = await parseBody(req);
+// Serialize catalog writes within a worker so overlapping requests keep both changes.
+let pendingCatalogWrite = Promise.resolve();
+async function changeProduct(req, res, operation, id) {
+  const payload = req.method === 'DELETE' ? {} : await parseBody(req);
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+      (payload.variants !== undefined && (!Array.isArray(payload.variants) || payload.variants.some(v => !v || typeof v !== 'object')))) {
+    return sendJson(res, 400, { success: false, message: 'Invalid product data.' });
+  }
+  const quantities = [payload.stock];
+  const prices = [payload.price, payload.selling_price, payload.sellingPrice];
+  if (Array.isArray(payload.variants)) {
+    for (const variant of payload.variants) {
+      quantities.push(variant?.inventory_quantity);
+      prices.push(variant?.price);
+    }
+  }
+  if (quantities.some(q => q !== undefined && (!/^\d+$/.test(String(q)) || Number(q) > 2147483647))) {
+    return sendJson(res, 400, { success: false, message: 'Enter a whole stock quantity of zero or more.' });
+  }
+  if (prices.some(price => price != null && (!Number.isFinite(Number(price)) || Number(price) <= 0))) {
+    return sendJson(res, 400, { success: false, message: 'Enter a positive selling price.' });
+  }
+  const task = pendingCatalogWrite.then(() => operation(payload, res, id));
+  pendingCatalogWrite = task.catch(() => {});
+  return task;
+}
+
+async function publishCatalog(products) {
+  if (!writeJsonFile('products.json', { products }) && !db?.isConfigured && !supabase.isConfigured) {
+    throw new Error('Catalog write failed');
+  }
+  memoryProducts = products;
+  memoryProductsLastFetch = Date.now();
+  await redis.cacheDel('alleyrich:catalog:products:*');
+  if (cluster.isWorker && process.connected) process.send({ type: 'catalog-updated' });
+}
+
+async function handleCreateProduct(payload, res) {
   const products = await getAllProducts();
   const prodCategory = payload.category || payload.product_type || 'Top Wear';
   let prodDepartment = payload.department;
@@ -2037,7 +2068,7 @@ async function handleCreateProduct(req, res) {
       prodDepartment = 'Party Wear';
     } else if (lower.includes('boy') || lower.includes('girl') || lower.includes('baby') || lower.includes('kid') || lower.includes('frock') || lower.includes('romper') || lower.includes('newborn')) {
       prodDepartment = 'Kids Wear';
-    } else if (lower.includes('jewel') || lower.includes('bag') || lower.includes('accessor')) {
+    } else if (lower.includes('jewel') || /\bbags?\b/.test(lower) || lower.includes('accessor')) {
       prodDepartment = 'Accessories';
     } else {
       prodDepartment = "Men's Wear";
@@ -2076,10 +2107,16 @@ async function handleCreateProduct(req, res) {
     (payload.variants?.[0]?.compare_at_price);
   const realPrice = (rawRealPrice !== undefined && rawRealPrice !== null) ? String(rawRealPrice).trim() : '';
 
+  const title = String(payload.title || '').trim();
+  if (!title) return sendJson(res, 400, { success: false, message: 'Enter a product title.' });
+  const handle = String(payload.handle || title).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'prod-' + crypto.randomUUID();
+  const conflict = () => sendJson(res, 409, { success: false, message: 'This product handle already exists. Edit the existing product or choose a different name.' });
+  if (products.some(p => p.handle?.toLowerCase() === handle)) return conflict();
+  const productId = Date.now();
   const newProduct = {
-    id: Date.now(),
-    title: payload.title || 'Untitled Product',
-    handle: payload.handle || (payload.title ? payload.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') : `prod-${Date.now()}`),
+    id: productId,
+    title,
+    handle,
     body_html: payload.description || payload.body_html || '',
     vendor: payload.vendor || 'ALLEYRICH',
     department: prodDepartment,
@@ -2096,13 +2133,13 @@ async function handleCreateProduct(req, res) {
     compare_at_price: realPrice,
     variants: (Array.isArray(payload.variants) && payload.variants.length > 0)
       ? payload.variants.map((v, i) => ({
-          id: v.id || Date.now() + i + 1,
+          id: v.id || productId + i + 1,
           title: v.title || payload.size || 'Default',
           price: String(v.price ?? sellingPrice).trim(),
           compare_at_price: String(v.compare_at_price ?? realPrice).trim(),
           sku: v.sku || payload.sku || `GR-${Math.floor(1000 + Math.random() * 9000)}`,
-          available: v.available !== false,
-          inventory_quantity: Number(v.inventory_quantity ?? payload.stock) || 100
+          available: v.available !== false && Number(v.inventory_quantity ?? payload.stock ?? 0) > 0,
+          inventory_quantity: Number(v.inventory_quantity ?? payload.stock ?? 0)
         }))
       : [
           {
@@ -2111,29 +2148,25 @@ async function handleCreateProduct(req, res) {
             price: sellingPrice,
             compare_at_price: realPrice,
             sku: payload.sku || `GR-${Math.floor(1000 + Math.random() * 9000)}`,
-            available: payload.available !== false,
-            inventory_quantity: Number(payload.stock) || 100
+            available: payload.available !== false && Number(payload.stock ?? 0) > 0,
+            inventory_quantity: Number(payload.stock ?? 0)
           }
         ],
     images: productImages
   };
 
-  const supaId = await syncProductToSupabase(newProduct, { forceStock: true });
-  if (supaId) {
-    newProduct.id = supaId;
+  if (new Set(newProduct.variants.map(v => String(v.id))).size !== newProduct.variants.length) {
+    return sendJson(res, 400, { success: false, message: 'Each variant must have a unique ID.' });
   }
-
-  products.unshift(newProduct);
-  memoryProducts = products;
-  memoryProductsLastFetch = Date.now();
-  writeJsonFile('products.json', { products });
-  await redis.cacheDel('alleyrich:catalog:products:*');
+  const savedId = await syncProductToSupabase(newProduct, { createOnly: true });
+  if (db?.isConfigured && !savedId) return conflict();
+  if (savedId) newProduct.id = savedId;
+  await publishCatalog([newProduct, ...products]);
 
   return sendJson(res, 201, { success: true, product: newProduct });
 }
 
-async function handleUpdateProduct(req, res, id) {
-  const payload = await parseBody(req);
+async function handleUpdateProduct(payload, res, id) {
   const products = await getAllProducts();
   const queryStr = decodeURIComponent(id).trim().toLowerCase();
   const index = products.findIndex(p =>
@@ -2145,7 +2178,7 @@ async function handleUpdateProduct(req, res, id) {
     return sendJson(res, 404, { success: false, message: 'Product not found' });
   }
 
-  const current = products[index];
+  const current = structuredClone(products[index]);
   if (payload.title) current.title = payload.title;
   if (payload.category) {
     current.category = payload.category;
@@ -2155,7 +2188,7 @@ async function handleUpdateProduct(req, res, id) {
         current.department = 'Party Wear';
       } else if (lower.includes('boy') || lower.includes('girl') || lower.includes('baby') || lower.includes('kid') || lower.includes('frock') || lower.includes('romper') || lower.includes('newborn')) {
         current.department = 'Kids Wear';
-      } else if (lower.includes('jewel') || lower.includes('bag') || lower.includes('accessor')) {
+      } else if (lower.includes('jewel') || /\bbags?\b/.test(lower) || lower.includes('accessor')) {
         current.department = 'Accessories';
       } else {
         current.department = "Men's Wear";
@@ -2189,9 +2222,41 @@ async function handleUpdateProduct(req, res, id) {
       current.variants.forEach(v => { v.compare_at_price = cleanReal; });
     }
   }
-  if (payload.stock !== undefined && current.variants?.[0]) current.variants[0].inventory_quantity = Number(payload.stock);
+  const changedSizes = new Set();
+  if (payload.sizeChanges !== undefined) {
+    if (!Array.isArray(payload.sizeChanges) || payload.stock !== undefined || !current.variants?.length)
+      return sendJson(res, 400, {success:false, message:'Invalid size update.'});
+    for (const change of payload.sizeChanges) {
+      const title = String(change?.title || '').trim();
+      if (!title || title.length > 30 || !/^\d+$/.test(String(change?.inventory_quantity)) || Number(change.inventory_quantity) > 2147483647)
+        return sendJson(res,400,{success:false,message:'Invalid size or stock.'});
+      let variant = current.variants.find(v => String(v.id) === String(change.id));
+      if (change.id) {
+        if (!variant || variant.title !== title || Number(change.original) !== Number(variant.inventory_quantity ?? 0))
+          return sendJson(res,409,{success:false,message:'Stock changed. Reload before editing.'});
+      } else {
+        if (current.variants.some(v => v.title.toLowerCase() === title.toLowerCase()))
+          return sendJson(res,409,{success:false,message:'Size already exists.'});
+        if (current.variants.length === 1 && /^default( title)?$/i.test(current.variants[0].title)) {
+          variant = current.variants[0];
+          variant.title = variant.size = title;
+        } else {
+          variant = {id:crypto.randomUUID(), sku:'GR-'+crypto.randomUUID(), title, size:title,
+            price:current.price ?? current.variants[0].price, compare_at_price:current.compare_at_price};
+          current.variants.push(variant);
+        }
+      }
+      variant.inventory_quantity = Number(change.inventory_quantity);
+      variant.available = variant.inventory_quantity > 0;
+      changedSizes.add(String(variant.id));
+    }
+  }
+  if (payload.stock !== undefined && current.variants?.[0]) {
+    current.variants[0].inventory_quantity = Number(payload.stock);
+    current.variants[0].available = Number(payload.stock) > 0;
+  }
   if (payload.available !== undefined && current.variants?.[0]) current.variants[0].available = Boolean(payload.available);
-  if (payload.tags) current.tags = Array.isArray(payload.tags) ? payload.tags : payload.tags.split(',').map(s => s.trim());
+  if (payload.tags !== undefined) current.tags = Array.isArray(payload.tags) ? payload.tags : String(payload.tags || '').split(',').map(s => s.trim()).filter(Boolean);
   
   if (payload.images && Array.isArray(payload.images) && payload.images.length > 0) {
     current.images = payload.images.map((img, i) => ({
@@ -2222,17 +2287,17 @@ async function handleUpdateProduct(req, res, id) {
   }
   current.updated_at = new Date().toISOString();
 
-  products[index] = current;
-  memoryProducts = products;
-  writeJsonFile('products.json', { products });
-  await syncProductToSupabase(current, { forceStock: true });
-  memoryProductsLastFetch = Date.now();
-  await redis.cacheDel('alleyrich:catalog:products:*');
+  const stockChanged = payload.stock !== undefined || payload.available !== undefined;
+  const savedId = await syncProductToSupabase(current, {
+    stockVariantId: changedSizes.size ? changedSizes : stockChanged ? String(current.variants?.[0]?.id) : undefined
+  });
+  if (savedId) current.id = savedId;
+  await publishCatalog(products.map((product, i) => i === index ? current : product));
 
   return sendJson(res, 200, { success: true, product: current });
 }
 
-async function handleDeleteProduct(req, res, id) {
+async function handleDeleteProduct(payload, res, id) {
   const products = await getAllProducts();
   const queryStr = decodeURIComponent(id).trim().toLowerCase();
   const toDelete = products.find(p =>
@@ -2245,13 +2310,8 @@ async function handleDeleteProduct(req, res, id) {
   }
 
   const filtered = products.filter(p => p !== toDelete);
-  memoryProducts = filtered;
-  memoryProductsLastFetch = Date.now();
-  writeJsonFile('products.json', { products: filtered });
-
   await deleteProductFromSupabase(toDelete.id, toDelete.handle);
-  memoryProductsLastFetch = Date.now();
-  await redis.cacheDel('alleyrich:catalog:products:*');
+  await publishCatalog(filtered);
 
   return sendJson(res, 200, { success: true, message: 'Product deleted' });
 }
@@ -2442,10 +2502,12 @@ async function calculateAuthoritativeCart(cartData, client = null) {
       if (reqVariantId) {
         variant = prod.variants.find(v => String(v.id) === String(reqVariantId) || String(v.sku) === String(reqVariantId));
       }
-      if (!variant && reqSize) {
+      if (!reqVariantId && reqSize) {
         variant = prod.variants.find(v => String(v.title || '').trim().toLowerCase() === reqSize.toLowerCase());
       }
       if (!variant) {
+        if (reqVariantId || reqSize || prod.variants.length !== 1)
+          throw {statusCode:409,message:'Please select an available size again.'};
         variant = prod.variants[0];
       }
     }
@@ -2464,7 +2526,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
 
     const isDrop = Boolean(variant?.is_drop_item || (prod.tags && prod.tags.includes('drop')));
     const dropLimit = variant?.max_qty_per_customer || DROP_ITEM_MAX_QTY;
-    const resolvedSize = reqSize || variant?.title || 'Default';
+    const resolvedSize = variant?.title || reqSize || 'Default';
     const aggKey = variant?.id ? `v:${String(variant.id)}` : `p:${String(prod.id)}:${resolvedSize.toLowerCase()}`;
 
     if (aggregatedMap.has(aggKey)) {
@@ -2498,7 +2560,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
     }
 
     // Check available inventory on aggregated quantity
-    const inStock = (variant?.available !== false) && Number(variant?.inventory_quantity ?? 100) >= qty;
+    const inStock = (variant?.available !== false) && Number(variant?.inventory_quantity ?? 0) >= qty;
     if (!inStock) {
       throw { statusCode: 409, message: `${prod.title} is out of stock.` };
     }
@@ -4233,7 +4295,7 @@ async function appHandler(req, res) {
   const normalizedPath = path.normalize(pathname).replace(/\\/g, '/');
   
   // 1. Block dotfiles (.env, .git, .system_generated, etc.) and directory traversal
-  if (normalizedPath.startsWith('/.') || normalizedPath.includes('/..')) {
+  if (pathname.includes('\\') || pathname.includes(':') || pathname.includes('\0') || pathname.split('/').some(part => part.startsWith('.'))) {
     return sendJson(res, 403, { success: false, message: 'Forbidden: Access to hidden system files is prohibited.' });
   }
 
@@ -4250,7 +4312,7 @@ async function appHandler(req, res) {
   const blockedRootBasenames = ['dockerfile', '.dockerignore', '.gitignore', 'caddyfile'];
   const rootBase = path.basename(normalizedPath).toLowerCase();
   if (isDirectRootFile && (blockedRootBasenames.includes(rootBase) || blockedRootExtensions.includes(path.extname(normalizedPath).toLowerCase()))) {
-    if (normalizedPath !== '/cart.js') {
+    if (normalizedPath !== '/cart.js' && normalizedPath !== '/cart.json') {
       return sendJson(res, 403, { success: false, message: 'Forbidden: Direct access to server source files is prohibited.' });
     }
   }
@@ -4267,9 +4329,22 @@ async function appHandler(req, res) {
   // -------------------------------------------------------------
   // SEO Routes: robots.txt & dynamic sitemap.xml
   // -------------------------------------------------------------
+  if (pathname === '/contact/whatsapp' && (req.method === 'GET' || req.method === 'HEAD')) {
+    const settings = readJsonFile('settings.json', {});
+    const number = String(settings.supportWhatsApp || settings.supportPhone || '').replace(/[\s()+-]/g, '');
+    if (!/^[1-9]\d{7,14}$/.test(number)) {
+      return sendJson(res, 503, { success: false, message: 'WhatsApp support is currently unavailable.' });
+    }
+    const destination = new URL('https://wa.me/' + number);
+    const message = parsedUrl.searchParams.get('text');
+    if (message) destination.searchParams.set('text', message.slice(0, 2000));
+    res.writeHead(302, { Location: destination.href, 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+
   if (pathname === '/robots.txt') {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    return res.end(`User-agent: *\nDisallow: /admin\nDisallow: /account\nDisallow: /checkout\nDisallow: /data/\nDisallow: /api/\nAllow: /\nAllow: /collections/\nAllow: /products/\nAllow: /pages/\n\nSitemap: https://allyrich.com/sitemap.xml\n`);
+    return res.end(`User-agent: *\nDisallow: /admin\nDisallow: /account\nDisallow: /checkout\nDisallow: /data/\nDisallow: /api/\nAllow: /\nAllow: /collections/\nAllow: /products/\nAllow: /pages/\n\nSitemap: https://alleyrich.com/sitemap.xml\n`);
   }
 
   if (pathname === '/sitemap.xml') {
@@ -4289,15 +4364,16 @@ async function appHandler(req, res) {
     let supabaseStatus = 'disconnected';
     if (supabase.isConfigured) {
       try {
-        await fetch(`${supabase.SUPABASE_URL}/rest/v1/products?select=id&limit=1`, {
+        const response = await fetch(`${supabase.SUPABASE_URL}/rest/v1/products?select=id&limit=1`, {
+          signal: AbortSignal.timeout(2000),
           headers: {
             apikey: supabase.SUPABASE_SERVICE_KEY || supabase.SUPABASE_ANON_KEY,
             Authorization: `Bearer ${supabase.SUPABASE_SERVICE_KEY || supabase.SUPABASE_ANON_KEY}`
           }
         });
-        supabaseStatus = 'active';
+        supabaseStatus = response.ok ? 'active' : 'error';
       } catch (e) {
-        supabaseStatus = 'error: ' + e.message;
+        supabaseStatus = 'error';
       }
     }
     let postgresStatus = 'disconnected';
@@ -4309,15 +4385,19 @@ async function appHandler(req, res) {
         ]);
         postgresStatus = 'connected';
       } catch (e) {
-        postgresStatus = 'error: ' + e.message;
+        postgresStatus = 'error';
       }
     }
-    return sendJson(res, 200, {
-      status: 'ok',
+    const redisConnected = redis.isRedisAvailable();
+    const redisExpected = Boolean(process.env.REDIS_URL || process.env.REDIS_HOST);
+    const healthy = postgresStatus !== 'error' && supabaseStatus !== 'error' && (!redisExpected || redisConnected);
+    res.setHeader('Cache-Control', 'no-store');
+    return sendJson(res, healthy ? 200 : 503, {
+      status: healthy ? 'ok' : 'degraded',
       service: 'SD-garments',
       postgres: postgresStatus,
       supabase: supabaseStatus,
-      redis: redis.isRedisAvailable() ? 'connected' : 'fallback',
+      redis: redisConnected ? 'connected' : 'fallback',
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString()
     });
@@ -4374,6 +4454,16 @@ async function appHandler(req, res) {
 
   // Storefront & Public REST APIs for Products & Orders
   // -------------------------------------------------------------
+  if (pathname === '/api/published-reviews' && req.method === 'GET') {
+    const id = parsedUrl.searchParams.get('productId');
+    // Existing sample records remain available to admin for reconciliation only.
+    const reviews = readJsonFile('reviews.json', []).filter(r =>
+      !/^REV-200[1-5]$/.test(r.id) && r.status === 'Approved' &&
+      (!id || String(r.productId) === id) && Number.isInteger(r.rating) &&
+      r.rating >= 1 && r.rating <= 5 && String(r.comment || '').trim()
+    ).map(({rating,comment,productTitle}) => ({rating,comment,productTitle}));
+    return sendJson(res, 200, { reviews });
+  }
   if (pathname === '/api/products' || pathname.startsWith('/api/products/')) {
     const prodId = pathname.replace('/api/products', '').replace(/^\//, '');
     if (req.method === 'GET' && !prodId) {
@@ -4389,13 +4479,13 @@ async function appHandler(req, res) {
       }
     }
     if (req.method === 'POST' && !prodId) {
-      return await handleCreateProduct(req, res);
+      return await changeProduct(req, res, handleCreateProduct);
     }
     if (req.method === 'PUT' && prodId) {
-      return await handleUpdateProduct(req, res, prodId);
+      return await changeProduct(req, res, handleUpdateProduct, prodId);
     }
     if (req.method === 'DELETE' && prodId) {
-      return await handleDeleteProduct(req, res, prodId);
+      return await changeProduct(req, res, handleDeleteProduct, prodId);
     }
   }
 
@@ -4823,13 +4913,13 @@ async function appHandler(req, res) {
         return await handleGetSingleProduct(req, res, prodId);
       }
       if (req.method === 'POST' && !prodId) {
-        return await handleCreateProduct(req, res);
+        return await changeProduct(req, res, handleCreateProduct);
       }
       if (req.method === 'PUT' && prodId) {
-        return await handleUpdateProduct(req, res, prodId);
+        return await changeProduct(req, res, handleUpdateProduct, prodId);
       }
       if (req.method === 'DELETE' && prodId) {
-        return await handleDeleteProduct(req, res, prodId);
+        return await changeProduct(req, res, handleDeleteProduct, prodId);
       }
     }
 
@@ -5163,16 +5253,20 @@ async function appHandler(req, res) {
 
       if (req.method === 'POST' && apiRoute === 'reviews') {
         const payload = await parseBody(req);
+        const product = (await getAllProducts()).find(p => String(p.id) === String(payload.productId));
+        const rating = Number(payload.rating);
+        if (!product || !Number.isInteger(rating) || rating < 1 || rating > 5 || !String(payload.comment || '').trim())
+          return sendJson(res,400,{success:false,message:'Choose a product, rating and review text.'});
         const newReview = {
-          id: `REV-${Date.now().toString().slice(-4)}`,
-          productId: payload.productId || 9581723877614,
-          productTitle: payload.productTitle || 'Zaraki Corduroy Full Sleeves',
-          customerName: payload.customerName || 'Verified Buyer',
-          rating: Number(payload.rating) || 5,
-          title: payload.title || 'Incredible Quality',
-          comment: payload.comment || 'Super comfortable and great fit.',
-          verified: payload.verified !== false,
-          status: payload.status || 'Approved',
+          id: 'REV-' + crypto.randomUUID(),
+          productId: product.id,
+          productTitle: product.title,
+          customerName: cleanText(payload.customerName || '', 80),
+          rating,
+          title: cleanText(payload.title || '', 100),
+          comment: cleanText(payload.comment, 2000),
+          verified: false,
+          status: payload.status || 'Pending',
           date: new Date().toISOString()
         };
         reviews.unshift(newReview);
@@ -5244,7 +5338,7 @@ async function appHandler(req, res) {
       }
 
       const rawName = (payload.filename || 'photo').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 30);
-      const filename = `alleyrich_${Date.now()}_${rawName}${extension}`;
+      const filename = `alleyrich_${Date.now()}_${crypto.randomBytes(5).toString("hex")}_${rawName}${extension}`;
       const uploadDir = path.join(PUBLIC_DIR, 'assets', 'uploads');
       if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
 
@@ -6339,7 +6433,7 @@ async function appHandler(req, res) {
               if (supaProfile.pincode) localCust.pincode = supaProfile.pincode;
               if (supaProfile.country) localCust.country = supaProfile.country;
               localCust.wishlist = Array.from(new Set([...(localCust.wishlist || []), ...(supaProfile.wishlist || [])]));
-              if (Array.isArray(supaProfile.cart) && supaProfile.cart.length > 0) localCust.cart = supaProfile.cart;
+              if (Array.isArray(supaProfile.cart)) localCust.cart = supaProfile.cart;
             }
           } catch (e) {}
         }
@@ -6906,24 +7000,17 @@ async function appHandler(req, res) {
       } else {
         customers.unshift(customer);
       }
-      writeJsonFile('customers.json', customers);
-
-      // Persist directly to AWS RDS / PostgreSQL database
-      if (db && db.isConfigured) {
+      // Editing an address must not overwrite a newer bag or password.
+      if (db?.isConfigured) {
         try {
-          const rdsSaved = await db.customers.upsert(customer);
-          if (rdsSaved && rdsSaved.id) {
-            customer.id = rdsSaved.id;
-            writeJsonFile('customers.json', customers);
-          }
-          if (Array.isArray(payload.wishlist) && customer.email) {
+          const saved = await db.customers.upsert({...customer, cart:undefined, password_hash:undefined,
+            wishlist:Array.isArray(payload.wishlist) ? payload.wishlist : undefined});
+          if (!saved) throw Error('Profile not saved');
+          customer.id = saved.id;
+          if (Array.isArray(payload.wishlist) && customer.email)
             await db.customers.updateWishlist(customer.email, customer.wishlist);
-          }
-          if (Array.isArray(payload.cart) && customer.email) {
-            await db.customers.updateCart(customer.email, customer.cart);
-          }
-        } catch (dbErr) {
-          console.warn('AWS RDS customer upsert warning:', dbErr.message);
+        } catch {
+          return sendJson(res,503,{success:false,message:'Profile could not be saved. Please retry.'});
         }
       }
 
@@ -6940,17 +7027,27 @@ async function appHandler(req, res) {
             state: customer.state,
             pincode: customer.pincode,
             country: customer.country,
-            cart: customer.cart,
-            wishlist: customer.wishlist
+            ...(Array.isArray(payload.wishlist) ? {wishlist:customer.wishlist} : {})
           });
           if (payload.wishlist !== undefined) {
             await supabase.wishlists.sync(customer.id, customer.wishlist, customer.email);
           }
         } catch (syncErr) {
-          console.warn('Supabase profile sync warning:', syncErr.message);
+          if (!db?.isConfigured) return sendJson(res,503,{success:false,message:'Profile could not be saved. Please retry.'});
         }
       }
 
+      const latestCustomers = readJsonFile('customers.json', []);
+      const latestIndex = latestCustomers.findIndex(c => c.id === customer.id || (customer.email && c.email === customer.email));
+      if (latestIndex < 0) latestCustomers.unshift(customer);
+      else {
+        const latest = latestCustomers[latestIndex];
+        for (const field of ['name','phone','city','state','address','locality','pincode','country','wishlist']) {
+          if (payload[field] !== undefined) latest[field] = customer[field];
+        }
+        customer = latest;
+      }
+      writeJsonFile('customers.json', latestCustomers);
       const safeUser = { ...customer };
       delete safeUser.password;
       delete safeUser.passwordHash;
@@ -7624,23 +7721,16 @@ async function appHandler(req, res) {
       if (!identity) return sendJson(res, 401, { success: false, message: 'Not authenticated' });
       const userId = identity.id;
       const email = identity.email;
-      const cart = Array.isArray(payload.cart) ? payload.cart.slice(0, 100) : [];
+      if (!Array.isArray(payload.cart) || payload.cart.length > 100 ||
+          payload.cart.some(i => !i || (!i.id && !i.handle) || !Number.isSafeInteger(Number(i.quantity)) || Number(i.quantity) < 1))
+        return sendJson(res,400,{success:false,message:'Invalid bag contents.'});
+      const cart = payload.cart;
 
       const lookupId = userId || email;
-      await redis.setUserCart(lookupId, cart, 2592000);
-      if (email && email !== lookupId) {
-        await redis.setUserCart(email, cart, 2592000);
-      }
+      const customers = readJsonFile('customers.json', []);
+      const cust = customers.find(c => String(c.id) === String(lookupId) || (email && c.email?.toLowerCase() === email));
 
-      // Update local customers.json
-      let customers = readJsonFile('customers.json', []);
-      let cust = customers.find(c => String(c.id) === String(lookupId) || (email && c.email && c.email.toLowerCase() === email));
-      if (cust) {
-        cust.cart = cart;
-        writeJsonFile('customers.json', customers);
-      }
-
-      // Update AWS RDS PostgreSQL customer cart
+      // Commit the primary store before updating any cache.
       if (db && db.isConfigured && (email || cust?.email)) {
         try {
           const targetEmail = email || cust?.email;
@@ -7649,7 +7739,7 @@ async function appHandler(req, res) {
             await db.customers.upsert({ id: lookupId, email: targetEmail, cart });
           }
         } catch (e) {
-          console.warn('Cart sync to AWS RDS error:', e.message);
+          return sendJson(res,503,{success:false,message:'Bag could not be saved. Please retry.'});
         }
       }
 
@@ -7658,10 +7748,17 @@ async function appHandler(req, res) {
         try {
           await supabase.profiles.update(lookupId, { email: email || cust?.email, cart });
         } catch (e) {
-          console.warn('Cart sync to Supabase error:', e.message);
+          if (!db?.isConfigured) return sendJson(res,503,{success:false,message:'Bag could not be saved. Please retry.'});
         }
       }
 
+      if (cust) {
+        const latest = readJsonFile("customers.json", []);
+        const row = latest.find(item => String(item.id) === String(cust.id));
+        if (row) { row.cart = cart; writeJsonFile("customers.json", latest); }
+      }
+      await redis.setUserCart(lookupId, cart, 2592000);
+      if (email && email !== lookupId) await redis.setUserCart(email, cart, 2592000);
       return sendJson(res, 200, { success: true, count: cart.length, cart });
     }
 
@@ -7682,19 +7779,19 @@ async function appHandler(req, res) {
         const cust = customers.find(c => String(c.id) === String(lookupId) || (email && c.email && c.email.toLowerCase() === email.toLowerCase()));
         if (cust && Array.isArray(cust.cart)) cart = cust.cart;
 
-        if (db && db.isConfigured && (!cart || cart.length === 0)) {
+        if (db && db.isConfigured) {
           try {
             const rdsCust = await db.customers.getByEmail(email) || await db.customers.getById(lookupId);
-            if (rdsCust && Array.isArray(rdsCust.cart) && rdsCust.cart.length > 0) {
+            if (rdsCust && Array.isArray(rdsCust.cart)) {
               cart = rdsCust.cart;
             }
           } catch (e) {}
         }
 
-        if (supabase.isConfigured) {
+        if (!db?.isConfigured && supabase.isConfigured) {
           try {
             const supaProfile = await supabase.profiles.getByEmail(email || lookupId) || await supabase.profiles.get(lookupId, email);
-            if (supaProfile && Array.isArray(supaProfile.cart) && supaProfile.cart.length > 0) {
+            if (supaProfile && Array.isArray(supaProfile.cart)) {
               cart = supaProfile.cart;
             }
           } catch (e) {}
@@ -7837,7 +7934,12 @@ async function appHandler(req, res) {
   if (!localPath.startsWith(publicRoot)) {
     return sendJson(res, 403, { success: false, message: 'Forbidden' });
   }
-  if (fs.existsSync(localPath) && fs.statSync(localPath).isFile()) {
+  // Limit filesystem access to storefront assets and supported legacy routes.
+  const publicFile = pathname.startsWith('/assets/') || pathname.startsWith('/images/') ||
+    ['/background.png', '/tick.mp3', '/collections.html', '/product.html', '/track.html',
+     '/data/collections.json', '/data/customers.json', '/data/subscribers.json',
+     '/data/settings.json', '/data/reviews.json', '/data/discounts.json'].includes(pathname);
+  if (publicFile && fs.existsSync(localPath) && fs.statSync(localPath).isFile()) {
     const ext = path.extname(localPath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
@@ -7852,7 +7954,7 @@ async function appHandler(req, res) {
 
     res.writeHead(200, {
       'Content-Type': contentType,
-      'Cache-Control': cacheHeader,
+      'Cache-Control': pathname.startsWith('/data/') ? 'private, no-store' : cacheHeader,
       'Access-Control-Allow-Origin': '*'
     });
     return fs.createReadStream(localPath).pipe(res);
@@ -7953,6 +8055,13 @@ if (!process.env.VERCEL && require.main === module) {
     for (let i = 0; i < numCPUs; i++) cluster.fork();
     electReconLeader();
 
+    cluster.on('message', (source, message) => {
+      if (message?.type !== 'catalog-updated') return;
+      for (const worker of Object.values(cluster.workers)) {
+        if (worker !== source && worker?.isConnected()) worker.send(message);
+      }
+    });
+
     cluster.on('exit', (w, code, signal) => {
       console.warn('Worker ' + w.process.pid + ' exited (' + (signal || code) + '). Spawning replacement...');
       const wasLeader = w.id === reconLeaderWorkerId;
@@ -8002,6 +8111,11 @@ if (!process.env.VERCEL && require.main === module) {
       startReconLoop();
     } else {
       process.on('message', (msg) => {
+        if (msg?.type === 'catalog-updated') {
+          memoryProducts = null;
+          memoryProductsLastFetch = 0;
+          redis.clearLocalCatalog();
+        }
         if (msg && msg.type === 'recon-leader') {
           startReconLoop();
         }

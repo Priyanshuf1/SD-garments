@@ -28,3 +28,11 @@ coverage
 .idea
 *.md
 !README.md
+
+# Runtime customer data and backups
+data/customers.json
+data/orders.json
+data/subscribers.json
+data/sessions.json
+data/otps.json
+data/backups/

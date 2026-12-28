@@ -1,5 +1,3 @@
-version: '3.8'
-
 # ==============================================================================
 # ALLEYRICH D2C Streetwear - Multi-Container Production Stack (Option 2: EC2 Local)
 # Services: Node.js Web Storefront + Internal PostgreSQL Database Container
@@ -20,12 +18,12 @@ services:
       - PORT=3000
       - TRUST_PROXY=true
       - DB_TYPE=postgres
-      - DATABASE_URL=postgres://${DB_USER:-alleyrich_admin}:${DB_PASSWORD:-AlleyRichSecurePass2026}@postgres:5432/${DB_NAME:-alleyrich_production}?sslmode=disable
+      - DATABASE_URL=postgres://${DB_USER:-alleyrich_admin}:${DB_PASSWORD:?Set DB_PASSWORD}@postgres:5432/${DB_NAME:-alleyrich_production}?sslmode=disable
       - DB_HOST=postgres
       - DB_PORT=5432
       - DB_NAME=${DB_NAME:-alleyrich_production}
       - DB_USER=${DB_USER:-alleyrich_admin}
-      - DB_PASSWORD=${DB_PASSWORD:-AlleyRichSecurePass2026}
+      - DB_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD}
       - REDIS_URL=redis://redis:6379
       - CASHFREE_ENV=production
       - CASHFREE_APP_ID=${CASHFREE_APP_ID:-}
@@ -36,12 +34,12 @@ services:
       - BREVO_SENDER_EMAIL=${BREVO_SENDER_EMAIL:-alleyrich11@gmail.com}
       - BREVO_SENDER_NAME=${BREVO_SENDER_NAME:-ALLEYRICH}
       - APP_DOMAIN=${APP_DOMAIN:-alleyrich.com}
-      - ADMIN_SECRET_KEY=${ADMIN_SECRET_KEY:-genrage_super_admin_secret_key_2026}
-      - ADMIN_USERNAME=${ADMIN_USERNAME:-Deepak_is_admin}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-#99882211@}
-      - ADMIN_2FA_SECRET=${ADMIN_2FA_SECRET:-4I543GYJL7LAMAC7UPPL}
-      - AUTH_SESSION_SECRET=${AUTH_SESSION_SECRET:-alleyrich_super_secret_auth_session_key_2026}
-      - DELHIVERY_API_TOKEN=${DELHIVERY_API_TOKEN:-5b89b0734b0d4daa1655ea178e432c33f1964d80}
+      - ADMIN_SECRET_KEY=${ADMIN_SECRET_KEY:?Set ADMIN_SECRET_KEY}
+      - ADMIN_USERNAME=${ADMIN_USERNAME:?Set ADMIN_USERNAME}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      - ADMIN_2FA_SECRET=${ADMIN_2FA_SECRET:?Set ADMIN_2FA_SECRET}
+      - AUTH_SESSION_SECRET=${AUTH_SESSION_SECRET:?Set AUTH_SESSION_SECRET}
+      - DELHIVERY_API_TOKEN=${DELHIVERY_API_TOKEN:-}
       - DELHIVERY_WAREHOUSE_NAME=${DELHIVERY_WAREHOUSE_NAME:-SD Garments}
       - DELHIVERY_WAREHOUSE_PINCODE=${DELHIVERY_WAREHOUSE_PINCODE:-209721}
       - DELHIVERY_WAREHOUSE_ADDRESS=${DELHIVERY_WAREHOUSE_ADDRESS:-1 SD Garments, nagar palika road, chhibramau}
@@ -75,7 +73,7 @@ services:
     environment:
       - POSTGRES_DB=${DB_NAME:-alleyrich_production}
       - POSTGRES_USER=${DB_USER:-alleyrich_admin}
-      - POSTGRES_PASSWORD=${DB_PASSWORD:-AlleyRichSecurePass2026}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:

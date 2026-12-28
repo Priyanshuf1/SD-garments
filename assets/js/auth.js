@@ -33,7 +33,17 @@ const AuthEngine = {
     return !!this.getUser();
   },
 
+  clearSession() {
+    for (const key of [this.USER_KEY,this.TOKEN_KEY,'genrage_refresh_token','bag_pending','genrage_cart','genrage_cart_v1','wishlist','genrage_wishlist','genrage_wishlist_v1']) localStorage.removeItem(key);
+    if (window.GenrageApp) { window.GenrageApp.cart = []; window.GenrageApp.wishlist = []; }
+    if (window.CollectionEngine) window.CollectionEngine.cart = [];
+    window.QuickBuyEngine?.updateAllBadges?.();
+    window.QuickBuyEngine?.renderGlobalCart?.();
+  },
+
   _saveUserSession(user, token) {
+    const previous = this.getUser();
+    if (previous && user && (previous.email || previous.id) !== (user.email || user.id)) this.clearSession();
     if (!user) return;
     localStorage.setItem(this.USER_KEY, JSON.stringify(user));
     if (token) localStorage.setItem(this.TOKEN_KEY, token);
@@ -110,6 +120,11 @@ const AuthEngine = {
       try {
         localStorage.setItem('genrage_cart', JSON.stringify(user.cart));
         localStorage.setItem('genrage_cart_v1', JSON.stringify(user.cart));
+        if (!window.QuickBuyEngine && token) {
+          fetch('/api/cart/sync', {method:'POST',keepalive:true,credentials:'same-origin',
+            headers:{'Content-Type':'application/json',Authorization:'Bearer ' + token},
+            body:JSON.stringify({cart:user.cart})}).catch(() => {});
+        }
         if (window.QuickBuyEngine) {
           if (typeof window.QuickBuyEngine.updateAllBadges === 'function') window.QuickBuyEngine.updateAllBadges();
           if (typeof window.QuickBuyEngine.renderGlobalCart === 'function') window.QuickBuyEngine.renderGlobalCart();
@@ -289,12 +304,10 @@ const AuthEngine = {
         headers: tok ? { 'Authorization': `Bearer ${tok}` } : {}
       });
     } catch (e) {}
-    localStorage.removeItem(this.USER_KEY);
-    localStorage.removeItem(this.TOKEN_KEY);
+    this.clearSession();
     this.updateHeader();
-    if (window.location.pathname.includes('/account')) {
-      window.location.href = '/';
-    }
+    if (window.location.pathname.includes('/account')) window.location.href = '/';
+    else window.location.reload();
   },
 
   updateHeader() {
@@ -798,10 +811,14 @@ const AuthEngine = {
       const res = await fetch(`/api/auth/me?userId=${encodeURIComponent(user?.id || '')}`, {
         headers: token ? { 'Authorization': `Bearer ${token}` } : {}
       });
+      if (this.getToken() !== token || !this.getUser() && !token) return;
+      if (res.status === 401) { this.clearSession(); this.updateHeader(); return; }
       if (res.ok) {
         const data = await res.json();
-        if (data.success && data.user) {
-          this._saveUserSession(data.user, token);
+        if (data.success && data.user && this.getToken() === token) {
+          // A profile refresh must never re-merge a stale bag or wishlist.
+          localStorage.setItem(this.USER_KEY, JSON.stringify({...data.user, cart:this.getUser()?.cart ?? data.user.cart}));
+          this.updateHeader();
         }
       }
     } catch (e) {}
@@ -814,6 +831,16 @@ const AuthEngine = {
   }
 };
 
+window.addEventListener('storage', event => {
+  if (event.key === AuthEngine.TOKEN_KEY && !location.pathname.startsWith('/checkout')) location.reload();
+  if (event.key === 'genrage_cart' && window.QuickBuyEngine) {
+    const cart = window.QuickBuyEngine.getCart();
+    if (window.GenrageApp) window.GenrageApp.cart = cart;
+    if (window.CollectionEngine) window.CollectionEngine.cart = cart;
+    window.QuickBuyEngine.updateAllBadges();
+    window.QuickBuyEngine.renderGlobalCart();
+  }
+});
 document.addEventListener('DOMContentLoaded', () => {
   AuthEngine.init();
 });

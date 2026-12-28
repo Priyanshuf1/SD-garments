@@ -81,7 +81,7 @@
 
       <div style="display:flex; flex-direction:column; gap:10px; margin-bottom: 0.5rem;">
         <a id="btn-track-delhivery" href="/pages/track-order.html" style="background:#000; color:#fff; text-decoration:none; padding:13px; font-weight:800; font-size:0.85rem; letter-spacing:0.05em; text-transform:uppercase; border-radius:3px; display:block; text-align:center;">TRACK SHIPMENT LIVE ➔</a>
-        <a id="btn-whatsapp-updates" href="https://wa.me/919876543210?text=Hi%20ALLEYRICH,%20please%20send%20live%20WhatsApp%20updates" target="_blank" rel="noopener" style="background:#25D366; color:#000; text-decoration:none; padding:13px; font-weight:800; font-size:0.85rem; letter-spacing:0.05em; text-transform:uppercase; border-radius:3px; display:flex; align-items:center; justify-content:center; gap:8px;">
+        <a id="btn-whatsapp-updates" href="/contact/whatsapp?text=Hi%20ALLEYRICH,%20please%20send%20live%20WhatsApp%20updates" target="_blank" rel="noopener" style="background:#25D366; color:#000; text-decoration:none; padding:13px; font-weight:800; font-size:0.85rem; letter-spacing:0.05em; text-transform:uppercase; border-radius:3px; display:flex; align-items:center; justify-content:center; gap:8px;">
           <span>💬 GET LIVE UPDATES ON WHATSAPP</span>
         </a>
         <div style="display:flex; gap:10px; justify-content:center; margin-top:4px;">
@@ -102,7 +102,7 @@
     }
     const waBtn = document.getElementById('btn-whatsapp-updates');
     if (waBtn && orderId) {
-      waBtn.href = 'https://wa.me/919876543210?text=' + encodeURIComponent('Hi ALLEYRICH, please send live WhatsApp delivery updates for order #' + orderId + '.');
+      waBtn.href = '/contact/whatsapp?text=' + encodeURIComponent('Hi ALLEYRICH, please send live WhatsApp delivery updates for order #' + orderId + '.');
     }
 
     // Handle Cashfree return_url full-page redirect fallback cleanly

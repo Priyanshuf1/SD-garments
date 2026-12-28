@@ -12,7 +12,6 @@
 
   const BrandConfig = {
     name: 'ALLEYRICH',
-    whatsAppNumber: '919876543210',
     welcomeMessage: 'Welcome to **ALLEYRICH**. I am your 24/7 AI Help Assistant. Ask me about sizing, tracking your order, or garment specifications.'
   };
 
@@ -227,13 +226,35 @@
     const msgEl = document.createElement('div');
     msgEl.className = 'ar-message ' + sender;
 
-    // Basic markdown parsing: **bold**, [link](url), line breaks
-    let formatted = escapeHtml(text)
-      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-      .replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-      .replace(/\n/g, '<br>');
-
-    msgEl.innerHTML = formatted;
+    // Build message content as DOM nodes so chat text cannot introduce markup.
+    const message = String(text ?? '');
+    const tokens = /\*\*([^\n]+?)\*\*|\[([^\]\n]+)\]\(([^)\s]+)\)|\n/g;
+    let offset = 0;
+    for (const token of message.matchAll(tokens)) {
+      msgEl.append(message.slice(offset, token.index));
+      if (token[1]) {
+        const bold = document.createElement('strong');
+        bold.textContent = token[1];
+        msgEl.append(bold);
+      } else if (token[2]) {
+        let url;
+        try { url = new URL(token[3], location.origin); } catch {}
+        if (url && ['https:', 'http:'].includes(url.protocol)) {
+          const link = document.createElement('a');
+          link.href = url.href;
+          link.textContent = token[2];
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          msgEl.append(link);
+        } else {
+          msgEl.append(token[2]);
+        }
+      } else {
+        msgEl.append(document.createElement('br'));
+      }
+      offset = token.index + token[0].length;
+    }
+    msgEl.append(message.slice(offset));
     stream.appendChild(msgEl);
     scrollToBottom();
   }
@@ -262,15 +283,6 @@
   function scrollToBottom() {
     const stream = document.getElementById('ar-chat-messages');
     if (stream) stream.scrollTop = stream.scrollHeight;
-  }
-
-  function escapeHtml(str) {
-    return (str || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
   }
 
   async function handleSend(manualText = null) {
@@ -308,7 +320,7 @@
 
     } catch (err) {
       removeTypingIndicator();
-      appendMessage('bot', `I'm having trouble connecting to atelier servers right now. You can reach our human care team directly on [WhatsApp](https://wa.me/${BrandConfig.whatsAppNumber}?text=Hi%20ALLEYRICH%20Support,%20I%20need%20assistance).`);
+      appendMessage('bot', `I'm having trouble connecting to atelier servers right now. You can reach our human care team directly on [WhatsApp](/contact/whatsapp?text=Hi%20ALLEYRICH%20Support,%20I%20need%20assistance).`);
     }
   }
 

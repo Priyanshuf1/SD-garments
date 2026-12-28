@@ -18,9 +18,9 @@ const TARGET_HOST = process.env.TEST_HOST || '127.0.0.1';
 const TARGET_PORT = Number(process.env.TEST_PORT) || 3000;
 const IS_HTTPS = process.env.TEST_HTTPS === 'true';
 
-const ADMIN_USER = process.env.ADMIN_USERNAME || 'Deepak_is_admin';
-const ADMIN_PASS = process.env.ADMIN_PASSWORD || '#99882211@';
-const ADMIN_2FA = process.env.ADMIN_2FA_SECRET || '4I543GYJL7LAMAC7UPPL';
+const ADMIN_USER = process.env.ADMIN_USERNAME;
+const ADMIN_PASS = process.env.ADMIN_PASSWORD;
+const ADMIN_2FA = process.env.ADMIN_2FA_SECRET;
 
 function request(options, body = null) {
   return new Promise((resolve, reject) => {

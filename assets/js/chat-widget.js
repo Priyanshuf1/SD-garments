@@ -14,9 +14,8 @@
   if (window.__allyrichChatWidgetInitialized) return;
   window.__allyrichChatWidgetInitialized = true;
 
-  const WHATSAPP_NUMBER = '919876543210';
   const WHATSAPP_MESSAGE = encodeURIComponent('Hi ALLEYRICH Team, I have a query regarding my order / product.');
-  const WHATSAPP_URL = `https://wa.me/${WHATSAPP_NUMBER}?text=${WHATSAPP_MESSAGE}`;
+  const WHATSAPP_URL = `/contact/whatsapp?text=${WHATSAPP_MESSAGE}`;
   const INSTAGRAM_URL = 'https://ig.me/m/allyrich_';
   const INSTAGRAM_WEB_URL = 'https://www.instagram.com/allyrich_/';
   const SUPPORT_EMAIL = 'care@allyrich.com';

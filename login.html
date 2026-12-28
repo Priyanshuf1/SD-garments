@@ -171,6 +171,7 @@
           <input type="text" id="otp-code" class="form-control" placeholder="123456" maxlength="8" style="font-size:1.1rem; letter-spacing:0.2em; text-align:center; font-weight:800;">
         </div>
         <button type="submit" class="btn-submit" id="btn-otp">SEND LOGIN CODE</button>
+        <button type="button" id="otp-resend" hidden style="padding:12px 0;text-decoration:underline">Resend code</button>
       </form>
 
       <!-- Signup Form -->
@@ -234,7 +235,7 @@
   </main>
 
   <script src="/assets/js/wishlist.js?v=20261129_motion"></script>
-  <script src="/assets/js/auth.js?v=20261222"></script>
+  <script src="/assets/js/auth.js?v=account7"></script>
   <script>
     if (AuthEngine.isLoggedIn()) {
       window.location.href = '/account';
@@ -345,6 +346,16 @@
       }
     }
 
+    let resendTimer;
+    const resend = document.getElementById('otp-resend');
+    resend.onclick = () => {
+      if (document.getElementById('btn-otp').disabled) return;
+      document.getElementById('otp-code').value = '';
+      document.getElementById('otp-code').required = false;
+      document.getElementById('otp-code-group').style.display = 'none';
+      resend.hidden = true;
+      document.getElementById('form-otp').requestSubmit();
+    };
     async function handleOtp(e) {
       e.preventDefault();
       const emailInput = document.getElementById('otp-email');
@@ -385,6 +396,19 @@
             codeInput.value = res.devCode;
           }
           emailInput.readOnly = true;
+          codeInput.required = true;
+          resend.hidden = false;
+          resend.disabled = true;
+          const until = Date.now() + 60000;
+          clearInterval(resendTimer);
+          const tick = () => {
+            const seconds = Math.ceil((until - Date.now()) / 1000);
+            resend.textContent = seconds > 0 ? 'Resend in ' + seconds + 's' : 'Resend code';
+            if (seconds <= 0) { resend.disabled = false; clearInterval(resendTimer); }
+          };
+          resendTimer = setInterval(tick, 1000);
+          tick();
+          if (res.devCode && !res.emailSent) succ.textContent = 'Local test code filled in. No email was sent.';
           btn.textContent = 'VERIFY & SIGN IN';
           codeInput.focus();
         } else {
@@ -432,7 +456,7 @@
       }
     }
   </script>
-  <script src="/assets/js/chat-widget.js"></script>
+  <script src="/assets/js/chat-widget.js?v=store-support-1"></script>
   <script src="/assets/js/alleyrich-motion.js?v=20261129_motion" defer></script>
   <script src="/assets/js/cookie-consent.js" defer></script>
 </body>

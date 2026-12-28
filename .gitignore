@@ -45,3 +45,11 @@ scripts/*.mp4
 
 # Agent harnesses & teamwork logs
 .agents/
+
+# Runtime customer data and backups
+data/customers.json
+data/orders.json
+data/subscribers.json
+data/sessions.json
+data/otps.json
+data/backups/

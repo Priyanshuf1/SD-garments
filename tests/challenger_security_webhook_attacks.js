@@ -51,7 +51,7 @@ const assert = require('assert');
 
 // Configure test environment variables
 process.env.ALLOW_SYNTHETIC_AWB = 'true';
-process.env.ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY || 'genrage_super_admin_secret_key_2026';
+process.env.ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY || 'test-admin-secret-key-not-for-production-32';
 process.env.CASHFREE_APP_ID = process.env.CASHFREE_APP_ID || 'TEST_APP_ID_QA_AUDIT';
 process.env.CASHFREE_SECRET_KEY = process.env.CASHFREE_SECRET_KEY || 'test_cashfree_secret_key_adversarial_qa_2026';
 process.env.CASHFREE_ENV = 'TEST';

@@ -270,13 +270,19 @@ const GenrageApp = {
     const variantId = variant.id || null;
     const existingIndex = this.cart.findIndex(item => (variantId && item.variantId ? String(item.variantId) === String(variantId) : (item.id === product.id && item.size === size)));
 
+    if (variant.available === false || Number(this.cart[existingIndex]?.quantity || 0) + quantity > Number(variant.inventory_quantity ?? 0)) {
+      this.showToast('Not enough stock for this selection.');
+      return false;
+    }
     if (existingIndex > -1) {
+      this.cart[existingIndex].stockLimit = variant.inventory_quantity;
       this.cart[existingIndex].quantity += quantity;
     } else {
       this.cart.push({
         id: product.id,
         handle: product.handle,
         variantId: variantId,
+        stockLimit: variant.inventory_quantity,
         title: product.title,
         size: size,
         price: price,
@@ -292,6 +298,7 @@ const GenrageApp = {
 
   updateQuantity(index, delta) {
     if (!this.cart[index]) return;
+    if (delta > 0 && this.cart[index].quantity + delta > this.cart[index].stockLimit) return this.showToast('Stock limit reached.');
     this.cart[index].quantity += delta;
     if (this.cart[index].quantity <= 0) {
       this.cart.splice(index, 1);
@@ -464,15 +471,16 @@ const GenrageApp = {
     const container = document.getElementById('quick-view-body');
     if (!modal || !container) return;
 
-    const variant = product.variants && product.variants[0] ? product.variants[0] : {};
+    const initial = (product.variants || []).findIndex(v => v.available !== false && !((v.inventory_quantity ?? 0) <= 0));
+    const variant = product.variants?.[initial] || product.variants?.[0] || {};
     const price = parseFloat(variant.price || 1499);
-    const comparePrice = variant.compare_at_price ? parseFloat(variant.compare_at_price) : (price * 1.5).toFixed(0);
+    const comparePrice = variant.compare_at_price ? parseFloat(variant.compare_at_price) : 0;
     const images = product.images && product.images.length > 0 ? product.images : [{ src: '' }];
 
     const mainQvImg = this.escapeHtml(this.safeUrl(images[0].src, '/images/photo_1.webp'));
     const safeVendor = this.escapeHtml(product.vendor || 'ALLEYRICH');
     const safeQvTitle = this.escapeHtml(product.title);
-    const safeDescText = this.escapeHtml(product.body_html ? String(product.body_html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180) + '...' : 'Crafted from premium heavyweight combed cotton with custom relaxed streetwear tailoring.');
+    const safeDescText = this.escapeHtml(product.body_html ? String(product.body_html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180) + '...' : '');
     const safeHandleParam = encodeURIComponent(product.handle || '');
 
     container.innerHTML = `
@@ -504,8 +512,8 @@ const GenrageApp = {
           <div style="margin-bottom: 1.5rem;">
             <label style="display: block; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; margin-bottom: 0.5rem;">SELECT SIZE</label>
             <div style="display: flex; gap: 0.5rem;" id="qv-size-selector">
-              ${(product.variants && product.variants.length > 1 ? product.variants : [{title: 'S'}, {title: 'M'}, {title: 'L'}, {title: 'XL'}]).map((v, i) => `
-                <button class="size-pill ${i === 1 ? 'selected' : ''}" style="border: 1px solid #444; background: ${i === 1 ? '#fff' : '#1a1a1a'}; color: ${i === 1 ? '#000' : '#fff'}; padding: 0.4rem 0.9rem; font-weight: 700; border-radius: 2px; font-size: 0.8rem;" onclick="GenrageApp.selectSize(this)">
+              ${(product.variants || []).map((v, i) => `
+                <button data-index="${i}" ${v.available === false || (v.inventory_quantity ?? 0) <= 0 ? 'disabled' : ''} class="size-pill ${i === initial ? 'selected' : ''}" style="border: 1px solid #444; background: ${i === initial ? '#fff' : '#1a1a1a'}; color: ${i === initial ? '#000' : '#fff'}; padding: 0.4rem 0.9rem; font-weight: 700; border-radius: 2px; font-size: 0.8rem;" onclick="GenrageApp.selectSize(this)">
                   ${this.escapeHtml(v.title)}
                 </button>
               `).join('')}
@@ -531,8 +539,9 @@ const GenrageApp = {
     });
 
     document.getElementById('qv-add-btn').onclick = () => {
-      const selectedSize = document.querySelector('#qv-size-selector .size-pill.selected')?.innerText || 'M';
-      this.addToCart(product, { title: selectedSize, price: price });
+      const selected = document.querySelector('#qv-size-selector .size-pill.selected:enabled');
+      if (!selected) return this.showToast('Select an available size.');
+      if (this.addToCart(product, product.variants[selected.dataset.index]) === false) return;
       this.closeQuickView();
     };
 

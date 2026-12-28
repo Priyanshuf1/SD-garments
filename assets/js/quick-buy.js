@@ -110,13 +110,8 @@
         if (!user || (!user.id && !user.email)) return;
         const identifier = user.id || user.email;
 
-        // If local cart is empty and user has cart, check cloud cart
-        let localCart = this.getCart();
-        if (localCart.length === 0 && Array.isArray(user.cart) && user.cart.length > 0) {
-          this.saveCart(user.cart);
-          localCart = user.cart;
-        }
-
+        if (localStorage.getItem('bag_pending') === String(identifier)) return this.syncWithServer(this.getCart());
+        const snapshot = localStorage.getItem('genrage_cart');
         const token = localStorage.getItem('genrage_token');
         const res = await fetch(`/api/cart?userId=${encodeURIComponent(identifier)}&email=${encodeURIComponent(user.email || '')}`, {
           credentials: 'same-origin',
@@ -124,24 +119,9 @@
         });
         if (res.ok) {
           const data = await res.json();
-          if (data && data.success && Array.isArray(data.cart) && data.cart.length > 0) {
-            if (localCart.length === 0) {
-              this.saveCart(data.cart);
-            } else {
-              const mergedMap = new Map();
-              [...data.cart, ...localCart].forEach(item => {
-                const key = `${item.id || item.handle}_${item.size || ''}`;
-                if (mergedMap.has(key)) {
-                  const existing = mergedMap.get(key);
-                  existing.quantity = Math.max(existing.quantity || 1, item.quantity || 1);
-                } else {
-                  mergedMap.set(key, { ...item });
-                }
-              });
-              const mergedCart = Array.from(mergedMap.values());
-              this.saveCart(mergedCart);
-              this.syncWithServer(mergedCart);
-            }
+          if (data?.success && Array.isArray(data.cart) && token === localStorage.getItem('genrage_token') &&
+              userRaw === localStorage.getItem('genrage_user') && snapshot === localStorage.getItem('genrage_cart')) {
+            this.saveCart(data.cart, false);
           }
         }
       } catch (e) {}
@@ -243,43 +223,10 @@
         } catch (e) {}
       }
 
-      // Fallback: extract info directly from Card DOM
-      if (!product && card) {
-        const titleEl = card.querySelector('.product-title, .product-card__title, h6, h3');
-        const title = titleEl ? titleEl.textContent.trim() : 'Streetwear Essential';
-        const imgEl = card.querySelector('.product-card__image--primary, .product-card__image, img');
-        const img = imgEl ? (imgEl.currentSrc || imgEl.src) : '';
-        const priceEl = card.querySelector('.price-list .money, .price-current, .price');
-        let price = 1899;
-        if (priceEl) {
-          const match = priceEl.textContent.replace(/[^\d.]/g, '');
-          if (match) price = parseFloat(match);
-        }
-        const compEl = card.querySelector('.compare-at-price .money, .price-compare, .product-card__compare-price .money');
-        let comparePrice = 0;
-        if (compEl) {
-          const matchComp = compEl.textContent.replace(/Rs\.?/gi, '').replace(/₹/g, '').replace(/,/g, '').trim().match(/\d+(?:\.\d+)?/);
-          if (matchComp) comparePrice = parseFloat(matchComp[0]);
-        }
-
-        product = {
-          id: id || Date.now(),
-          handle: handle || 'streetwear-item',
-          title: title,
-          vendor: 'ALLEYRICH',
-          price: price,
-          compare_at_price: comparePrice || '',
-          images: [{ src: img }],
-          variants: [
-            { title: 'S', price: price, compare_at_price: comparePrice || '' },
-            { title: 'M', price: price, compare_at_price: comparePrice || '' },
-            { title: 'L', price: price, compare_at_price: comparePrice || '' },
-            { title: 'XL', price: price, compare_at_price: comparePrice || '' },
-            { title: 'XXL', price: price, compare_at_price: comparePrice || '' }
-          ]
-        };
+      if (!product?.variants?.length && handle) {
+        window.location.assign('/products/' + encodeURIComponent(handle));
+        return;
       }
-
       if (product) {
         this.open(product);
       }
@@ -295,8 +242,8 @@
       const escQb = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       const variants = (product.variants && product.variants.length > 0)
         ? product.variants
-        : ['S', 'M', 'L', 'XL', 'XXL'].map(sz => ({ title: sz, price: product.price || 1000, available: true }));
-      const isAvail = (v) => v && v.available !== false && Number(v.inventory_quantity ?? 100) > 0;
+        : [];
+      const isAvail = (v) => v && v.available !== false && Number(v.inventory_quantity ?? 0) > 0;
       const firstAvail = variants.find(isAvail) || variants[0] || {};
       const anyAvail = variants.some(isAvail);
       this.selectedSize = firstAvail.title || firstAvail.option1 || 'Default';
@@ -331,10 +278,10 @@
           ${variants.map((v, idx) => {
             const sz = v.title || v.option1 || 'Default';
             const ok = isAvail(v);
-            const isSel = v === firstAvail || (sz === this.selectedSize && ok);
+            const isSel = ok && v === firstAvail;
             return `
-            <button type="button" class="qb-size-pill ${isSel ? 'selected' : ''}" data-idx="${idx}" data-size="${escQb(sz)}" ${!ok ? 'disabled style="opacity:0.4;text-decoration:line-through;cursor:not-allowed;" title="Sold Out"' : ''}>
-              ${escQb(sz)}
+            <button type="button" class="qb-size-pill ${isSel ? 'selected' : ''}" data-idx="${idx}" data-size="${escQb(sz)}" ${ok ? '' : 'disabled'}>
+              <span>${escQb(sz)}</span><small>${ok ? Number(v.inventory_quantity) + ' left' : 'Sold out'}</small>
             </button>
           `;
           }).join('')}
@@ -420,8 +367,8 @@
       if (!this.currentProduct) return;
       const p = this.currentProduct;
       const variants = Array.isArray(p.variants) ? p.variants : [];
-      const matchedVariant = variants.find(v => String(v.title || v.option1 || '').trim().toLowerCase() === String(this.selectedSize || '').trim().toLowerCase()) || variants[0] || {};
-      if (matchedVariant.available === false || Number(matchedVariant.inventory_quantity ?? 100) <= 0) {
+      const matchedVariant = variants.find(v => String(v.title || v.option1 || '').trim().toLowerCase() === String(this.selectedSize || '').trim().toLowerCase()) ;
+      if (!matchedVariant || matchedVariant.available === false || Number(matchedVariant.inventory_quantity ?? 0) <= 0) {
         return;
       }
       const selectedVariantId = matchedVariant.id || null;
@@ -441,13 +388,22 @@
           : ((String(item.id) === String(p.id) || item.handle === p.handle) && item.size === this.selectedSize)
       ));
 
+      if (Number(cart[existingIndex]?.quantity || 0) + this.quantity > Number(matchedVariant.inventory_quantity)) {
+        const value = document.getElementById('quick-buy-content');
+        let notice = value.querySelector('[role="alert"]');
+        if (!notice) { notice = document.createElement('p'); notice.role = 'alert'; value.append(notice); }
+        notice.textContent = 'Not enough stock for this selection.';
+        return;
+      }
       if (existingIndex > -1) {
+        cart[existingIndex].stockLimit = matchedVariant.inventory_quantity;
         cart[existingIndex].quantity += this.quantity;
       } else {
         cart.push({
           id: p.id || Date.now(),
           handle: p.handle || 'product',
           variantId: selectedVariantId,
+          stockLimit: matchedVariant.inventory_quantity,
           title: p.title,
           size: this.selectedSize,
           price: price,
@@ -473,6 +429,7 @@
       this.updateAllBadges();
       this.close();
       this.openCartDrawer();
+      return true;
     },
 
     syncWithServer(cart) {
@@ -487,7 +444,11 @@
           user.cart = finalCart;
           try { localStorage.setItem('genrage_user', JSON.stringify(user)); } catch (_) {}
         }
-        fetch('/api/cart/sync', {
+        const body = JSON.stringify({cart: finalCart});
+        localStorage.setItem('bag_pending', String(identifier));
+        this.bagWrite = (this.bagWrite || Promise.resolve()).then(async () => {
+          if (token !== localStorage.getItem('genrage_token') || !localStorage.getItem('genrage_user')) return;
+          const result = await fetch('/api/cart/sync', {
           method: 'POST',
           credentials: 'same-origin',
           keepalive: true,
@@ -495,15 +456,18 @@
             'Content-Type': 'application/json',
             ...(token ? { 'Authorization': `Bearer ${token}` } : {})
           },
-          body: JSON.stringify({ userId: identifier, email: user?.email || '', cart: finalCart })
-        }).catch(() => {});
+          body
+          });
+          if (!result.ok) throw Error('Bag not saved');
+          if (localStorage.getItem('bag_pending') === String(identifier) && body === JSON.stringify({cart:this.getCart()}))
+            localStorage.removeItem('bag_pending');
+        }).catch(() => window.GenrageApp?.showToast?.('Bag saved on this device. Sync will retry on your next visit.'));
       } catch (e) {}
     },
 
     buyNow() {
       if (!this.currentProduct) return;
-      this.addToCartAndOpenDrawer();
-      window.location.href = '/checkout';
+      if (this.addToCartAndOpenDrawer()) window.location.href = '/checkout';
     },
 
     getCart() {
@@ -515,13 +479,13 @@
       }
     },
 
-    saveCart(cart) {
+    saveCart(cart, sync = true) {
       try {
         const json = JSON.stringify(cart);
         localStorage.setItem('genrage_cart', json);
         localStorage.setItem('genrage_cart_v1', json);
       } catch (e) {}
-      this.syncWithServer(cart);
+      if (sync) this.syncWithServer(cart);
       this.updateAllBadges();
       this.renderGlobalCart();
       if (window.CollectionEngine && typeof window.CollectionEngine.updateCartUi === 'function') {
@@ -843,6 +807,7 @@
     changeCartQty(idx, delta) {
       const cart = this.getCart();
       if (!cart[idx]) return;
+      if (delta > 0 && Number(cart[idx].quantity) + delta > cart[idx].stockLimit) return;
       cart[idx].quantity = (Number(cart[idx].quantity) || 1) + delta;
       if (cart[idx].quantity <= 0) {
         cart.splice(idx, 1);

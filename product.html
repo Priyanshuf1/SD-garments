@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Product Details | ALLYRICH Streetwear</title>
   <meta name="description" id="meta-description" content="Shop luxury streetwear, oversized boxy tees, and heavyweight garments at ALLYRICH. Handcrafted in India with complimentary express shipping.">
-  <link rel="canonical" id="canonical-link" href="https://allyrich.com/collections/shop">
+  <link rel="canonical" id="canonical-link" href="https://alleyrich.com/collections/shop">
   <meta property="og:type" content="product">
   <meta property="og:title" id="og-title" content="Product Details | ALLYRICH">
   <meta property="og:description" id="og-description" content="Explore luxury architectural silhouettes by ALLYRICH.">
@@ -13,7 +13,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="shortcut icon" href="/assets/ar-logo.png">
   <link rel="stylesheet" href="/assets/css/theme.css">
-  <link rel="stylesheet" href="/assets/css/custom.css?v=20261129_motion">
+  <link rel="stylesheet" href="/assets/css/custom.css?v=stock5">
   <style>
     body {
       background-color: #c4c4c4 !important;
@@ -180,7 +180,7 @@
       cursor: pointer;
       transition: all var(--transition-fast);
     }
-    .size-option-pill:hover, .size-option-pill.active {
+    .size-option-pill:enabled:hover, .size-option-pill.active {
       background: #000000 !important;
       color: #ffffff !important;
       border-color: #000000 !important;
@@ -810,20 +810,15 @@
       <div class="pdp-details">
         <span class="pdp-badge" id="product-save-badge">SALE</span>
         <h1 class="pdp-title" id="product-title">Loading Product...</h1>
-        <div class="product-rating" style="margin-bottom: 1.25rem;">
-          ★★★★★ <span class="count" id="product-reviews-count">(4.8 / 5.0 • 128 Reviews)</span>
-        </div>
+        <a id="rating-summary" href="/reviews" hidden></a>
+
 
         <div class="pdp-pricing">
           <span class="pdp-price" id="product-price">Rs. 0</span>
           <span class="pdp-compare" id="product-compare-price">Rs. 0</span>
         </div>
 
-        <!-- Stock Indicator -->
-        <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1.5rem; font-size: 0.8rem; font-weight: 700; color: #ff9500;">
-          <span>🔥</span> <span>Selling Fast — Limited quantities remaining</span>
-        </div>
-
+        <p id="size-stock-note" aria-live="polite" style="font-size:13px;margin-bottom:16px"></p>
         <!-- Size Selector -->
         <div style="margin-bottom: 1.75rem;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem;">
@@ -874,25 +869,10 @@
         </div>
 
         <!-- D2C Trust Badges -->
-        <div class="d2c-trust-badges" style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:2rem; padding:1rem; background:#ffffff; border:1px solid #ebebeb; border-radius:4px;">
-          <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.78rem; font-weight:700; color:#222;">
-            <span style="font-size:1.1rem; line-height:1;">🧵</span>
-            <span>380 GSM Heavyweight Cotton</span>
-          </div>
-          <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.78rem; font-weight:700; color:#222;">
-            <span style="font-size:1.1rem; line-height:1;">🔄</span>
-            <span>7-Day Easy Doorstep Exchange</span>
-          </div>
-          <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.78rem; font-weight:700; color:#222;">
-            <span style="font-size:1.1rem; line-height:1;">🚚</span>
-            <span>Ships within 24-48 Hours</span>
-          </div>
-          <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.78rem; font-weight:700; color:#222;">
-            <span style="font-size:1.1rem; line-height:1;">🛡️</span>
-            <span>100% Secure Checkout</span>
-          </div>
-        </div>
-
+        <nav aria-label="Shopping policies" style="display:flex;flex-wrap:wrap;gap:24px;padding:20px 0;font-size:13px;border-top:1px solid #aaa">
+          <a href="/pages/shipping-policy.html"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:6px" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 18H2V5h13v13H9m6-10h4l3 5v5h-1m-4 0h-2"/><circle cx="7" cy="18" r="2"/><circle cx="19" cy="18" r="2"/></svg>Shipping policy</a>
+          <a href="/pages/refund-policy.html"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:6px" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 3 3 9l6 6M3 9h12a6 6 0 0 1 0 12H9"/></svg>Returns &amp; exchanges</a>
+        </nav>
         <!-- Accordions -->
         <div class="accordion-item open">
           <div class="accordion-header" onclick="this.parentElement.classList.toggle('open')">
@@ -900,32 +880,7 @@
             <span>+</span>
           </div>
           <div class="accordion-body" id="pdp-description">
-            Crafted for endurance and unrestricted movement. Premium 380 GSM combed cotton with reinforced seams and signature boxy silhouette.
-          </div>
-        </div>
 
-        <div class="accordion-item">
-          <div class="accordion-header" onclick="this.parentElement.classList.toggle('open')">
-            <span>FABRIC & CARE INSTRUCTIONS</span>
-            <span>+</span>
-          </div>
-          <div class="accordion-body">
-            • 100% Premium Heavyweight Combed Cotton<br>
-            • Machine wash cold with similar colors<br>
-            • Wash inside out to preserve graphics<br>
-            • Do not tumble dry or iron directly over prints
-          </div>
-        </div>
-
-        <div class="accordion-item">
-          <div class="accordion-header" onclick="this.parentElement.classList.toggle('open')">
-            <span>SHIPPING & EASY 7-DAY RETURNS</span>
-            <span>+</span>
-          </div>
-          <div class="accordion-body">
-            • Free Pan-India Doorstep Delivery on prepaid orders.<br>
-            • Dispatched within 24–48 hours from our Mumbai studio.<br>
-            • 7-day hassle-free size exchange and return portal.
           </div>
         </div>
       </div>
@@ -1177,10 +1132,10 @@
   <div id="mobile-nav-backdrop" onclick="closeMobileNav()" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:99998; backdrop-filter:blur(2px);"></div>
 
 
-  <script src="/assets/js/app.js?v=20261222"></script>
+  <script src="/assets/js/app.js?v=stock4"></script>
   <script src="/assets/js/wishlist.js?v=20261129_motion"></script>
-  <script src="/assets/js/auth.js?v=20261222"></script>
-  <script src="/assets/js/quick-buy.js?v=20261222"></script>
+  <script src="/assets/js/auth.js?v=account7"></script>
+  <script src="/assets/js/quick-buy.js?v=account7"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       const params = new URLSearchParams(window.location.search);
@@ -1254,9 +1209,9 @@
       // Populate UI & Dynamic SEO Metadata
       document.title = `${currentProduct.title} | ALLYRICH`;
       const metaDesc = document.getElementById('meta-description');
-      if (metaDesc) metaDesc.content = `Buy ${currentProduct.title} online at ALLYRICH India. High-end architectural streetwear, 380 GSM combed cotton with free delivery.`;
+      if (metaDesc) metaDesc.content = `Buy ${currentProduct.title} online at ALLYRICH India.`;
       const canLink = document.getElementById('canonical-link');
-      if (canLink) canLink.href = `https://allyrich.com/products/${encodeURIComponent(currentProduct.handle || '')}`;
+      if (canLink) canLink.href = `https://alleyrich.com/products/${encodeURIComponent(currentProduct.handle || '')}`;
       const ogTitle = document.getElementById('og-title');
       if (ogTitle) ogTitle.content = `${currentProduct.title} | ALLYRICH`;
 
@@ -1280,7 +1235,7 @@
         },
         "offers": {
           "@type": "Offer",
-          "url": `https://allyrich.com/products/${currentProduct.handle}`,
+          "url": `https://alleyrich.com/products/${currentProduct.handle}`,
           "priceCurrency": "INR",
           "price": parseFloat(((currentProduct.variants && currentProduct.variants[0]) || {}).price ?? currentProduct.price ?? 1000),
           "availability": "https://schema.org/InStock"
@@ -1288,6 +1243,14 @@
       });
       document.getElementById('breadcrumb-title').textContent = currentProduct.title;
       document.getElementById('product-title').textContent = currentProduct.title;
+      fetch('/api/published-reviews?productId=' + encodeURIComponent(currentProduct.id))
+        .then(response => response.json()).then(({reviews}) => {
+          if (!reviews?.length) return;
+          const summary = document.getElementById('rating-summary');
+          const mean = reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length;
+          summary.textContent = mean.toFixed(1) + ' / 5 · ' + reviews.length + (reviews.length === 1 ? ' review' : ' reviews');
+          summary.hidden = false;
+        }).catch(() => {});
 
       const formatCurrency = (val) => '₹ ' + Number(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -1317,6 +1280,7 @@
 
       renderPricing(basePrice, baseComparePrice);
 
+      document.getElementById('pdp-description').closest('.accordion-item').hidden = !currentProduct.body_html;
       if (currentProduct.body_html) {
         const descEl = document.getElementById('pdp-description');
         const template = document.createElement('template');
@@ -1335,7 +1299,9 @@
       }
 
       // Images
-      const images = currentProduct.images || [];
+      const images = (currentProduct.images || []).map(image =>
+        typeof image === 'string' ? { src: image } : image
+      ).filter(image => image?.src);
       const mainImg = document.getElementById('main-product-img');
       const thumbsContainer = document.getElementById('product-thumbnails');
       const escPdp = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1354,12 +1320,22 @@
         mainImg.src = safePdpUrl(images[0].src);
         thumbsContainer.innerHTML = images.map((img, i) => {
           const sUrl = escPdp(safePdpUrl(img.src));
-          return `<img class="pdp-thumb-img ${i === 0 ? 'active' : ''}" src="${sUrl}" data-src="${sUrl}" alt="${escPdp(currentProduct.title || 'Product view')} thumbnail ${i + 1}">`;
+          return `<img class="pdp-thumb-img ${i === 0 ? 'active' : ''}" src="${sUrl}" data-src="${sUrl}" role="button" tabindex="0" aria-label="View ${i + 1}" aria-pressed="${i === 0}" alt="${escPdp(currentProduct.title || 'Product view')} thumbnail ${i + 1}">`;
         }).join('');
         thumbsContainer.querySelectorAll('.pdp-thumb-img').forEach(thumb => {
+          thumb.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              thumb.click();
+            }
+          });
           thumb.addEventListener('click', () => {
             mainImg.src = thumb.dataset.src;
-            thumbsContainer.querySelectorAll('.pdp-thumb-img').forEach(t => t.classList.remove('active'));
+            thumbsContainer.querySelectorAll('.pdp-thumb-img').forEach(t => {
+              t.classList.remove('active');
+              t.setAttribute('aria-pressed', 'false');
+            });
+            thumb.setAttribute('aria-pressed', 'true');
             thumb.classList.add('active');
           });
         });
@@ -1368,9 +1344,9 @@
       // Sizes & Variants
       const sizes = currentProduct.variants && currentProduct.variants.length > 0
         ? currentProduct.variants
-        : [{title: 'S'}, {title: 'M'}, {title: 'L'}, {title: 'XL'}, {title: 'XXL'}];
+        : [{title:'Default',available:false,inventory_quantity:0}];
 
-      const isVariantInStock = (v) => v && v.available !== false && Number(v.inventory_quantity ?? 100) > 0;
+      const isVariantInStock = (v) => v && v.available !== false && Number(v.inventory_quantity ?? 0) > 0;
       let defaultIdx = sizes.findIndex(isVariantInStock);
       const anyInStock = defaultIdx !== -1;
       if (defaultIdx === -1) defaultIdx = 0;
@@ -1384,9 +1360,11 @@
         renderPricing(selectedVariantPrice, vCompare);
       }
       const sizeContainer = document.getElementById('size-options-container');
+      const single = sizes.length === 1 && /^default( title)?$/i.test(selectedSize);
+      sizeContainer.parentElement.hidden = single;
       sizeContainer.innerHTML = sizes.map((s, i) => {
         const inStock = isVariantInStock(s);
-        return `<button type="button" class="size-option-pill ${i === defaultIdx ? 'active' : ''}" data-idx="${i}" ${!inStock ? 'disabled style="opacity:0.4;text-decoration:line-through;cursor:not-allowed;" title="Sold Out"' : ''}>${escPdp(s.title || 'Default')}${!inStock ? ' (Out)' : ''}</button>`;
+        return `<button type="button" class="size-option-pill ${inStock && i === defaultIdx ? 'active' : ''}" data-idx="${i}" ${inStock ? '' : 'disabled'}><span>${escPdp(s.title || 'Default')}</span><small>${inStock ? Number(s.inventory_quantity) + ' left' : 'Sold out'}</small></button>`;
       }).join('');
 
       sizeContainer.querySelectorAll('.size-option-pill').forEach((btn, idx) => {
@@ -1396,6 +1374,8 @@
           btn.classList.add('active');
           const variantObj = sizes[idx];
           selectedVariantObj = variantObj;
+          qty = 1;
+          refreshQuantity();
           selectedSize = variantObj.title || 'Default';
           const vPrice = parseFloat(variantObj.price ?? basePrice);
           selectedVariantPrice = vPrice;
@@ -1408,12 +1388,20 @@
       // Quantity
       let qty = 1;
       const qtyVal = document.getElementById('pdp-qty-val');
-      document.getElementById('pdp-qty-minus').onclick = () => {
-        if (qty > 1) { qty--; qtyVal.textContent = qty; }
-      };
-      document.getElementById('pdp-qty-plus').onclick = () => {
-        qty++; qtyVal.textContent = qty;
-      };
+      const plus = document.getElementById('pdp-qty-plus');
+      const minus = document.getElementById('pdp-qty-minus');
+      function refreshQuantity() {
+        const count = Number(selectedVariantObj.inventory_quantity);
+        qtyVal.textContent = qty;
+        plus.disabled = !anyInStock || qty >= count;
+        minus.disabled = qty <= 1;
+        const note = document.getElementById('size-stock-note');
+        note.hidden = !single;
+        note.textContent = single ? (anyInStock ? count + ' in stock' : 'Sold out') : '';
+      }
+      plus.onclick = () => { qty++; refreshQuantity(); };
+      minus.onclick = () => { qty--; refreshQuantity(); };
+      refreshQuantity();
 
       // Add to Cart & Sold Out state
       const addCartBtnEl = document.getElementById('pdp-add-cart-btn');
@@ -1452,7 +1440,7 @@
       if (pdpBuyNowBtn) {
         pdpBuyNowBtn.onclick = () => {
           if (!anyInStock || !isVariantInStock(selectedVariantObj)) return;
-          GenrageApp.addToCart(currentProduct, { ...selectedVariantObj, title: selectedSize, price: selectedVariantPrice }, qty);
+          if (GenrageApp.addToCart(currentProduct, { ...selectedVariantObj, title: selectedSize, price: selectedVariantPrice }, qty) === false) return;
           window.location.href = '/checkout';
         };
       }
@@ -1491,7 +1479,7 @@
       if (stickySize) {
         stickySize.title = 'Tap to switch size';
         stickySize.onclick = () => {
-          const pills = sizeContainer.querySelectorAll('.size-option-pill');
+          const pills = sizeContainer.querySelectorAll('.size-option-pill:enabled');
           if (pills.length > 1) {
             const activeIdx = Array.from(pills).findIndex(p => p.classList.contains('active'));
             const nextIdx = (activeIdx + 1) % pills.length;
@@ -1620,9 +1608,9 @@
   </div>
 
 <script src="/assets/js/allyrich-loader.js"></script>
-<script src="/assets/js/chat-widget.js"></script>
+<script src="/assets/js/chat-widget.js?v=store-support-1"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>
-  <script src="/assets/js/ai-support.js" defer></script>
+  <script src="/assets/js/ai-support.js?v=store-support-1" defer></script>
   <script src="/assets/js/alleyrich-motion.js?v=20261129_motion" defer></script>
 <script src="/assets/js/cookie-consent.js" defer></script>
 

@@ -310,6 +310,8 @@
             <span>Express Shipping</span>
             <span id="chk-shipping">FREE</span>
           </div>
+          <div id="quote-fees" hidden></div>
+          <div id="quote-notice" role="status"></div>
           <div id="row-discount" style="display:none; justify-content:space-between; color:#e50914; font-weight:700;">
             <span>Discount</span>
             <span id="chk-discount">- Rs. 0</span>
@@ -357,7 +359,7 @@
     </div>
   </div>
 
-  <script src="/assets/js/auth.js?v=20261222"></script>
+  <script src="/assets/js/auth.js?v=account7"></script>
   <script>
     let checkoutItems = [];
     let discountApplied = false;
@@ -370,7 +372,9 @@
     let checkoutVerificationToken = null;
 
     function selectPayment(mode) {
+      if (submitting) return;
       selectedPayment = mode;
+      if (checkoutItems.length) refreshQuote();
       document.getElementById('opt-cashfree').classList.toggle('active', mode === 'cashfree');
       document.getElementById('opt-cod').classList.toggle('active', mode === 'cod');
       document.getElementById('btn-submit-order').textContent = mode === 'cashfree' ? 'COMPLETE ORDER & PAY' : 'CONFIRM CASH ON DELIVERY ORDER';
@@ -378,7 +382,8 @@
 
     function loadCart() {
       try {
-        const raw = localStorage.getItem('genrage_cart');
+        const raw = localStorage.getItem('genrage_cart') || localStorage.getItem('genrage_cart_v1');
+        cartSnapshot = raw;
         if (raw) checkoutItems = JSON.parse(raw);
         if (!Array.isArray(checkoutItems)) checkoutItems = [];
       } catch (e) {
@@ -434,7 +439,44 @@
         selectPayment('cashfree');
       }
 
-      renderSummary();
+      if (!checkoutItems.length) renderSummary();
+      else if (!quoteVersion) refreshQuote();
+    }
+
+    let quote, cartSnapshot, quoteVersion = 0, submitting = false;
+    async function refreshQuote(code = appliedDiscountCode) {
+      const version = ++quoteVersion;
+      const notice = document.getElementById('quote-notice');
+      const button = document.getElementById('btn-submit-order');
+      button.disabled = true;
+      notice.textContent = 'Checking prices and availability…';
+      try {
+        const response = await fetch('/api/checkout/calculate', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({items:checkoutItems, code, email:document.getElementById('chk-email').value.trim(), paymentMethod:selectedPayment})
+        });
+        const next = await response.json();
+        if (version !== quoteVersion) return false;
+        if (!response.ok || !next.success) throw Error(next.message || 'Check your bag and try again.');
+        quote = next;
+        checkoutItems = next.items;
+        discountApplied = !!next.coupon;
+        appliedDiscountCode = next.coupon?.code || '';
+        appliedDiscountAmount = next.discount;
+        appliedFreeShipping = !!next.coupon?.freeShipping;
+        const fees = document.getElementById('quote-fees');
+        fees.hidden = !(next.tax || next.cod_fee);
+        fees.textContent = 'Tax and fees: Rs. ' + (next.tax + next.cod_fee).toLocaleString('en-IN');
+        notice.textContent = code && !next.coupon ? 'This code does not apply to your bag.' : '';
+        renderSummary();
+        return true;
+      } catch (error) {
+        if (version === quoteVersion) {
+          notice.textContent = error instanceof TypeError ? 'Could not check your bag. Refresh to retry.' : error.message;
+          document.getElementById('chk-total').textContent = 'Unavailable';
+        }
+        return false;
+      }
     }
 
     function renderSummary() {
@@ -497,8 +539,8 @@
         discount = Math.max(0, Math.min(subtotal, appliedDiscountAmount));
       }
 
-      const shippingFee = (subtotal === 0 || appliedFreeShipping || subtotal >= 1999) ? 0 : 99;
-      const total = Math.max(0, subtotal - discount + shippingFee);
+      const shippingFee = quote.shipping;
+      const total = quote.total;
 
       document.getElementById('chk-subtotal').textContent = `Rs. ${subtotal.toLocaleString('en-IN')}`;
       const shipEl = document.getElementById('chk-shipping');
@@ -529,56 +571,13 @@
         return;
       }
 
-      let subtotal = 0;
-      checkoutItems.forEach(i => subtotal += Number(i.price || i.variants?.[0]?.price || 1899) * (i.quantity || 1));
-
-      try {
-        const res = await fetch('/api/discounts/validate', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code, subtotal })
-        });
-        const data = await res.json();
-
-        if (data.success && data.valid) {
-          discountApplied = true;
-          appliedDiscountAmount = Number(data.discountAmount || 0);
-          appliedDiscountCode = data.discountRule?.code || code;
-          appliedFreeShipping = Boolean(data.freeShipping || data.discountRule?.type === 'shipping');
-          resetCheckoutIdempotency();
-          if (msgEl) {
-            msgEl.style.display = 'block';
-            msgEl.style.color = '#2e7d32';
-            msgEl.textContent = appliedFreeShipping
-              ? `✓ Code ${appliedDiscountCode} applied! Complimentary express delivery unlocked.`
-              : `✓ Code ${appliedDiscountCode} applied! Saved ₹${appliedDiscountAmount.toLocaleString('en-IN')}`;
-          }
-          renderSummary();
-        } else {
-          discountApplied = false;
-          appliedDiscountAmount = 0;
-          appliedDiscountCode = '';
-          appliedFreeShipping = false;
-          resetCheckoutIdempotency();
-          if (msgEl) {
-            msgEl.style.display = 'block';
-            msgEl.style.color = '#e50914';
-            msgEl.textContent = data.message || 'Invalid or expired coupon code.';
-          }
-          renderSummary();
-        }
-      } catch (err) {
-        discountApplied = false;
-        appliedDiscountAmount = 0;
-        appliedDiscountCode = '';
-        appliedFreeShipping = false;
-        if (msgEl) {
-          msgEl.style.display = 'block';
-          msgEl.style.color = '#e50914';
-          msgEl.textContent = 'Could not validate promo code. Please try again.';
-        }
-        renderSummary();
+      if (submitting || !checkoutItems.length) return;
+      resetCheckoutIdempotency();
+      if (msgEl) msgEl.style.display = 'none';
+      if (await refreshQuote(code) && discountApplied && msgEl) {
+        msgEl.style.display = 'block';
+        msgEl.style.color = '#2e7d32';
+        msgEl.textContent = appliedDiscountCode + ' applied';
       }
     }
 
@@ -596,6 +595,7 @@
 
     async function clearCartAfterOrder() {
       try {
+        localStorage.removeItem('bag_pending');
         localStorage.removeItem('genrage_cart');
         localStorage.removeItem('genrage_cart_v1');
         const userRaw = localStorage.getItem('genrage_user');
@@ -639,12 +639,19 @@
         return;
       }
 
-      let subtotal = 0;
-      checkoutItems.forEach(i => subtotal += Number(i.price || i.variants?.[0]?.price || 1899) * (i.quantity || 1));
-      const discount = discountApplied ? appliedDiscountAmount : 0;
-      const shippingFee = (subtotal === 0 || appliedFreeShipping || subtotal >= 1999) ? 0 : 99;
-      const total = Math.max(0, subtotal - discount + shippingFee);
-
+      if (submitting || !quote) return;
+      if (!state || !/^\d{6}$/.test(pincode) || !/^(?:91)?[6-9]\d{9}$/.test(phone.replace(/\D/g,'')) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+        return alert('Check your email, Indian mobile number, state and six-digit pincode.');
+      if (cartSnapshot !== (localStorage.getItem('genrage_cart') || localStorage.getItem('genrage_cart_v1'))) return location.reload();
+      const previous = quote;
+      submitting = true;
+      if (!await refreshQuote()) { submitting = false; return; }
+      if (previous.total_paise !== quote.total_paise || previous.coupon?.code !== quote.coupon?.code) {
+        submitting = false;
+        resetCheckoutIdempotency();
+        return alert('Your total changed. Review it before confirming.');
+      }
+      const {subtotal, discount, total} = quote;
       const orderPayload = {
         customer: { name, phone, email, address, city, state, pincode },
         items: checkoutItems.map(i => ({
@@ -664,22 +671,6 @@
         idempotencyKey: checkoutIdempotencyKey,
         paymentMethod: selectedPayment === 'cashfree' ? 'Cashfree 1-Click UPI' : 'Cash on Delivery (COD)'
       };
-
-      // Also persist user contact into localStorage for seamless /account access
-      try {
-        const existingUser = window.AuthEngine?.getUser() || {};
-        const mergedUser = {
-          ...existingUser,
-          name: name,
-          email: email,
-          phone: phone,
-          city: city,
-          state: state,
-          address: address,
-          pincode: pincode
-        };
-        localStorage.setItem('genrage_user', JSON.stringify(mergedUser));
-      } catch (e) {}
 
       const submitBtn = document.getElementById('btn-submit-order');
       submitBtn.disabled = true;
@@ -724,6 +715,7 @@
       } catch (err) {
         alert('Order processing error: ' + err.message);
       } finally {
+        submitting = false;
         submitBtn.disabled = false;
         selectPayment(selectedPayment);
       }
@@ -796,8 +788,11 @@
     }
 
     document.addEventListener('DOMContentLoaded', loadCart);
+    window.addEventListener('storage', event => {
+      if (event.key === 'genrage_cart' || event.key === 'genrage_token') location.reload();
+    });
   </script>
-  <script src="/assets/js/chat-widget.js"></script>
+  <script src="/assets/js/chat-widget.js?v=store-support-1"></script>
   <script src="/assets/js/alleyrich-motion.js?v=20261129_motion" defer></script>
   <script src="/assets/js/cookie-consent.js" defer></script>
 </body>

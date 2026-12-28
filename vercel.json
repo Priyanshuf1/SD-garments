@@ -16,7 +16,11 @@
         "includeFiles": [
           "*.html",
           "pages/**",
-          "data/**",
+          "data/products.json",
+          "data/collections.json",
+          "data/settings.json",
+          "data/reviews.json",
+          "data/discounts.json",
           "lib/**",
           "images/**",
           "*.mp3",

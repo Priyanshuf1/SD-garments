@@ -883,86 +883,40 @@
 /* ==========================================================================
    AllyRich 3D Interactive Hero Section
    ========================================================================== */
-#shopify-section-allyrich-3d-hero {
-  position: relative;
-  width: 100%;
-  height: 100vh;
-  min-height: 700px;
-  overflow: hidden;
-  background-color: #c4c4c4;
-}
-
+#shopify-section-allyrich-3d-hero { margin-block: 24px; }
 .allyrich-hero-page {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  background-color: #c4c4c4;
-  background-image: url('/assets/allyrich-hero-bg.png?v=4');
-  background-size: cover;
-  background-position: center center;
-  background-repeat: no-repeat;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  touch-action: pan-y;
+  position: relative; overflow: hidden; width: 100%;
+  height: clamp(320px, 80vh, 850px); height: clamp(320px, 80svh, 850px);
+  background: #c4c4c4 url('/assets/allyrich-hero-bg.png?v=4') center / cover no-repeat;
 }
-
-#allyrich-spline-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100% !important;
-  height: 100% !important;
-  display: block;
-  outline: none;
-  cursor: grab;
-  touch-action: pan-y !important;
-  background: transparent !important;
-  background-color: transparent !important;
+#spline-phone-poster, #allyrich-spline-canvas {
+  position: absolute; inset: 0; width: 100% !important; height: 100% !important;
+  touch-action: pan-y; object-fit: contain; object-position: center bottom; pointer-events: none !important;
 }
-
-#allyrich-spline-canvas:active {
-  cursor: grabbing;
-}
-
-@media (max-width: 900px), (hover: none) and (pointer: coarse) and (max-width: 1024px) {
-  #shopify-section-allyrich-3d-hero {
-    height: 75vh;
-    min-height: 520px;
-    max-height: 700px;
-    margin-top: 24px;
-    margin-bottom: 28px;
-    touch-action: pan-y !important;
-    pointer-events: none !important;
-  }
+#allyrich-spline-canvas { opacity: 0; background: transparent !important; }
+.scene-ready #allyrich-spline-canvas { opacity: 1; }
+.scene-ready #spline-phone-poster { visibility: hidden; }
+@media (max-width: 900px), (pointer: coarse) {
   .allyrich-hero-page {
-    background-image: url('/assets/allyrich-hero-bg-mobile.png') !important;
-    background-size: cover;
-    background-position: center center;
-    background-repeat: no-repeat;
-    touch-action: pan-y !important;
-    pointer-events: none !important;
-  }
-  #allyrich-spline-canvas {
-    pointer-events: none !important;
-    touch-action: pan-y !important;
-    cursor: default !important;
+    height: clamp(260px, 68vh, 640px); height: clamp(260px, 68svh, 640px);
+    background-size: min(112vw, 540px) auto;
+    background-position: center calc(20% - min(19vw, 92px));
   }
 }
-
-@media (max-width: 480px) {
-  #shopify-section-allyrich-3d-hero {
-    height: 72vh;
-    min-height: 480px;
-    max-height: 640px;
-    margin-top: 20px;
-    margin-bottom: 24px;
+/* Match the cropped render to the original scene camera on touch layouts. */
+@media (max-width: 900px), (pointer: coarse) {
+  #spline-phone-poster {
+    inset: auto auto 0 50%; width: auto !important; max-width: none;
+    height: 78.79% !important; transform: translateX(-50%);
   }
 }
-
-
-
-
+@media (orientation: portrait) and (max-width: 900px) {
+  .allyrich-hero-page { max-height: 120vw; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene-ready #spline-phone-poster { visibility: visible; }
+  .scene-ready #allyrich-spline-canvas { opacity: 0; }
+}
 
 /* ==========================================================================
    AllyRich Privacy & Cookie Consent Modal
@@ -2294,3 +2248,33 @@ body .product-card__title-row .product-card__quick-add-button {
   opacity: 1 !important;
   visibility: visible !important;
 }
+
+/* Seamless announcement band and restrained footer spacing. */
+.ar-ticker { overflow: hidden; width: 100%; mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); }
+.ar-ticker-track { display: flex; width: max-content; animation: ar-ticker-loop 70s linear infinite; }
+.ar-ticker-track > div { display: flex; min-width: 100vw; justify-content: space-around; align-items: center; gap: 48px; padding-right: 48px; flex-shrink: 0; }
+.ar-ticker span { font-size: 11px; font-weight: 500; letter-spacing: .16em; white-space: nowrap; }
+.ar-ticker i { color: #bba17a; font-size: 11px; font-style: normal; }
+@keyframes ar-ticker-loop { to { transform: translateX(-50%); } }
+.site-footer .site-footer__bg { opacity: .15; }
+.site-footer { background: #101110; }
+.site-footer .site-footer__content { max-width: 1320px; padding: 64px 48px 28px; gap: 44px; }
+.site-footer .site-footer__main-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(48px, 8vw, 120px); }
+.site-footer .site-footer__brand-block { gap: 28px; }
+.site-footer .site-footer__newsletter { gap: 12px; max-width: 440px; }
+.site-footer .site-footer__newsletter-sub { font-size: 14px; line-height: 1.7; }
+.site-footer .site-footer__columns { gap: 40px; }
+.site-footer .site-footer__column { gap: 15px; }
+.site-footer .site-footer__heading { color: #bda680; font-size: 11px; letter-spacing: .2em; margin-bottom: 12px; }
+.site-footer .site-footer__column a { font-size: 14px; }
+.site-footer .site-footer__newsletter-input { min-width: 0; height: 48px; letter-spacing: .08em; border-radius: 2px; }
+.site-footer .site-footer__newsletter-btn { min-height: 48px; border-radius: 2px; }
+.site-footer .site-footer__bottom { padding-top: 24px; }
+@media(max-width: 900px) {
+  .site-footer .site-footer__content { padding: 40px 24px calc(84px + env(safe-area-inset-bottom)); gap: 32px; }
+  .site-footer .site-footer__main-grid { grid-template-columns: 1fr; gap: 40px; }
+  .site-footer .site-footer__columns { gap: 20px; }
+  .site-footer .site-footer__newsletter-inputs { flex-direction: column; }
+  .site-footer .site-footer__newsletter-input { flex: auto; width: 100%; }
+}
+@media(prefers-reduced-motion: reduce) { .ar-ticker-track { animation: none; } }

@@ -9,4 +9,4 @@ Allow: /collections/
 Allow: /products/
 Allow: /pages/
 
-Sitemap: https://allyrich.com/sitemap.xml
+Sitemap: https://alleyrich.com/sitemap.xml

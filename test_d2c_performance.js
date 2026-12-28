@@ -135,29 +135,11 @@ async function runTests() {
     console.log('\n[2] Testing 3D Hero Performance Optimizations (assets/js/allyrich-3d-hero.js):');
     const heroCode = fs.readFileSync(path.join(__dirname, 'assets/js/allyrich-3d-hero.js'), 'utf8');
 
-    check('Clamps WebGL pixelRatio across ALL devices (not just mobile innerWidth)', 
-      heroCode.includes('setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))') &&
-      !heroCode.includes('window.innerWidth < 768 && splineApp._renderer && typeof splineApp._renderer.setPixelRatio')
-    );
-
-    check('Eliminated synchronous toDataURL main-thread startup freeze', 
-      !heroCode.includes("toDataURL('image/jpeg'") &&
-      heroCode.includes('layer.texture.image = arCanvas')
-    );
-
-    check('Removed duplicate pointermove listener on window', 
-      !heroCode.includes("window.addEventListener('pointermove', handlePointerMove") &&
-      !heroCode.includes("window.addEventListener('pointermove', handleMouseMove")
-    );
-
-    check('Throttles mouse movements to requestAnimationFrame', 
-      heroCode.includes('mouseRafPending') && heroCode.includes('requestAnimationFrame')
-    );
-
-    check('IntersectionObserver completely pauses Spline and cancels motion RAF on off-screen', 
-      heroCode.includes('splineApp.stop()') &&
-      heroCode.includes('cancelAnimationFrame(motionRafId)')
-    );
+    const home = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    check('Homepage does not preload the WebGL scene or runtime', !/<link[^>]+(?:runtime\.js|scene\.splinecode)/i.test(home));
+    check('Phone poster has a decodable WebP header', fs.readFileSync(path.join(__dirname, 'assets/hero-hand.webp')).toString('ascii', 8, 12) === 'WEBP');
+    check('3D resources load on demand', heroCode.includes('await import(') && heroCode.includes('IntersectionObserver'));
+    check('Renderer caps resolution and stops at rest', heroCode.includes('Math.min(devicePixelRatio') && heroCode.includes('app.stop()'));
 
     // -----------------------------------------------------------------
     // 3. review-fisheye.js Performance & GPU Optimization
@@ -219,11 +201,10 @@ async function runTests() {
       pdpHtml.includes('id="pdp-pincode-result"')
     );
 
-    check('PDP contains all 4 D2C trust badges', 
-      pdpHtml.includes('380 GSM Heavyweight Cotton') &&
-      pdpHtml.includes('7-Day Easy Doorstep Exchange') &&
-      pdpHtml.includes('Ships within 24-48 Hours') &&
-      pdpHtml.includes('100% Secure Checkout')
+    check('PDP links to policies and avoids invented claims',
+      pdpHtml.includes('aria-label="Shopping policies"') &&
+      pdpHtml.includes('/api/published-reviews?productId=') &&
+      !/380 GSM Heavyweight Cotton|128 Reviews|Selling Fast|100% Secure Checkout/.test(pdpHtml)
     );
 
     check('PDP includes scroll docking observer for sticky bottom bar', 
@@ -270,7 +251,7 @@ async function runTests() {
     const aiSupportCss = fs.readFileSync(path.join(__dirname, 'assets/css/ai-support.css'), 'utf8');
 
     check('3D Hero ResizeObserver preserves DPR clamping on resize', 
-      heroCode.includes('resizeObs') && heroCode.includes('setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))')
+      heroCode.includes('new ResizeObserver(layout)') && heroCode.includes('app._getPixelRatio')
     );
 
     check('PDP mobile sticky bar has z-index: 9999 and coordinates pdp-sticky-active on body', 

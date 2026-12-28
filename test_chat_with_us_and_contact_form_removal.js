@@ -63,7 +63,7 @@ async function run() {
 
   // Must have WhatsApp and Instagram links
   console.log('\n--- 2. Testing WhatsApp & Instagram Integration ---');
-  assert(contactHtml.includes('https://wa.me/919876543210'), 'contact.html contains direct WhatsApp link');
+  assert(contactHtml.includes('/contact/whatsapp'), 'contact.html contains direct WhatsApp link');
   assert(contactHtml.includes('https://ig.me/m/allyrich_') || contactHtml.includes('https://www.instagram.com/allyrich_'), 'contact.html contains direct Instagram link');
   assert(contactHtml.includes('delhivery-track-input'), 'contact.html preserves Delhivery express shipment tracking');
   assert(contactHtml.includes('care@allyrich.com'), 'contact.html contains care@allyrich.com support email');
@@ -75,7 +75,7 @@ async function run() {
   const widgetCode = fs.readFileSync(widgetPath, 'utf8');
   assert(widgetCode.includes('ar-chat-trigger'), 'chat-widget.js defines floating trigger pill');
   assert(widgetCode.includes('ar-chat-modal'), 'chat-widget.js defines chat modal dialog');
-  assert(widgetCode.includes('https://wa.me/') && widgetCode.includes('919876543210'), 'chat-widget.js includes WhatsApp action');
+  assert(widgetCode.includes('/contact/whatsapp'), 'chat-widget.js includes WhatsApp action');
   assert(widgetCode.includes('https://ig.me/m/allyrich_'), 'chat-widget.js includes Instagram action');
   assert(widgetCode.includes('window.openChatModal'), 'chat-widget.js exposes window.openChatModal API');
 
@@ -127,7 +127,7 @@ async function run() {
       assert(res.status === 200, `Route ${r} returned HTTP 200 OK`);
       assert(res.raw.includes('ALLEYRICH'), `Route ${r} returns ALLEYRICH branded page`);
       assert(res.raw.includes('CHAT WITH US'), `Route ${r} contains "CHAT WITH US" hero`);
-      assert(res.raw.includes('https://wa.me/919876543210'), `Route ${r} contains WhatsApp link`);
+      assert(res.raw.includes('/contact/whatsapp'), `Route ${r} contains WhatsApp link`);
     }
   } finally {
     await new Promise(resolve => testServer.close(resolve));

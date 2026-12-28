@@ -278,7 +278,7 @@ module.exports = defineSuite({
 
   // TC-P5-08: Reconciliation Auto-Cancel for Expired Unconfirmed COD Orders
   test('TC-P5-08', 'Reconciliation: Auto-Cancels Expired Unconfirmed COD Orders', async ({ client, assert }) => {
-    const adminKey = process.env.ADMIN_SECRET_KEY || 'genrage_super_admin_secret_key_2026';
+    const adminKey = process.env.ADMIN_SECRET_KEY || 'test-admin-secret-key-not-for-production-32';
     const ordersPath = path.join(__dirname, '..', '..', '..', 'data', 'orders.json');
 
     const expiredCodOrderId = `ORD-EXPIRED-COD-${Date.now()}`;

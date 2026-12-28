@@ -60,7 +60,7 @@ module.exports = defineSuite({
   });
 
   test('TC-P3-02', 'Admin Route Protection: X-Robots-Tag Noindex Header', async ({ client, env, assert }) => {
-    const adminKey = process.env.ADMIN_SECRET_KEY || 'genrage_super_admin_secret_key_2026';
+    const adminKey = process.env.ADMIN_SECRET_KEY || 'test-admin-secret-key-not-for-production-32';
 
     // 1. Check static /admin route
     const staticRes = await client.get('/admin');
@@ -76,7 +76,7 @@ module.exports = defineSuite({
   });
 
   test('TC-P3-03', 'Admin IP Allowlist: Rejects Unauthorized Remote IPs with HTTP 403', async ({ client, env, assert }) => {
-    const adminKey = process.env.ADMIN_SECRET_KEY || 'genrage_super_admin_secret_key_2026';
+    const adminKey = process.env.ADMIN_SECRET_KEY || 'test-admin-secret-key-not-for-production-32';
     const origAllowlist = process.env.ADMIN_IP_ALLOWLIST;
 
     try {
@@ -95,7 +95,7 @@ module.exports = defineSuite({
   });
 
   test('TC-P3-04', 'Cloudflare Access JWT Assertion Verification Guard', async ({ client, env, assert }) => {
-    const adminKey = process.env.ADMIN_SECRET_KEY || 'genrage_super_admin_secret_key_2026';
+    const adminKey = process.env.ADMIN_SECRET_KEY || 'test-admin-secret-key-not-for-production-32';
     const origCf = process.env.CF_ACCESS_ENABLED;
     const origAud = process.env.CF_ACCESS_AUD;
 
@@ -160,7 +160,7 @@ module.exports = defineSuite({
   });
 
   test('TC-P3-06', 'Sensitive Action TOTP Re-Authentication: Order Refund & Bulk Export', async ({ client, env, assert }) => {
-    const adminKey = process.env.ADMIN_SECRET_KEY || 'genrage_super_admin_secret_key_2026';
+    const adminKey = process.env.ADMIN_SECRET_KEY || 'test-admin-secret-key-not-for-production-32';
     const totpSecret = process.env.ADMIN_2FA_SECRET || 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 
     // 1. Bulk Export without TOTP re-auth must be rejected with HTTP 403
@@ -215,7 +215,7 @@ module.exports = defineSuite({
   });
 
   test('TC-P3-07', 'Append-Only Audit Log: Verifies Event Recording & PII Masking', async ({ client, env, assert }) => {
-    const adminKey = process.env.ADMIN_SECRET_KEY || 'genrage_super_admin_secret_key_2026';
+    const adminKey = process.env.ADMIN_SECRET_KEY || 'test-admin-secret-key-not-for-production-32';
 
     const auditRes = await client.get('/api/admin/audit-logs', {
       headers: { 'x-admin-key': adminKey }
@@ -240,7 +240,7 @@ module.exports = defineSuite({
   });
 
   test('TC-P3-08', 'Marketing Hub: Explicit Consent, Confirmation Step & Rate Limit', async ({ client, env, assert }) => {
-    const adminKey = process.env.ADMIN_SECRET_KEY || 'genrage_super_admin_secret_key_2026';
+    const adminKey = process.env.ADMIN_SECRET_KEY || 'test-admin-secret-key-not-for-production-32';
     const totpSecret = process.env.ADMIN_2FA_SECRET || 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
     const origBrevo = process.env.BREVO_API_KEY;
     const origResend = process.env.RESEND_API_KEY;

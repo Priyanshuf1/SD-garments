@@ -311,7 +311,7 @@ module.exports = defineSuite({
 
   // TC-P4-06: Reconciliation Job for Stuck Orders
   test('TC-P4-06', 'Reconciliation Job: Cancels Stuck Orders and Releases Stock Holds', async ({ client, env, assert }) => {
-    const adminKey = process.env.ADMIN_SECRET_KEY || 'genrage_super_admin_secret_key_2026';
+    const adminKey = process.env.ADMIN_SECRET_KEY || 'test-admin-secret-key-not-for-production-32';
     const ordersPath = path.join(__dirname, '..', '..', '..', 'data', 'orders.json');
 
     // Seed a stuck payment_pending order created 45 minutes ago

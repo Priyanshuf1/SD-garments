@@ -2353,9 +2353,10 @@
             </optgroup>
           </select>
         </div>
-        <div class="form-group">
-          <label class="form-label">Stock Quantity</label>
-          <input type="number" id="edit-prod-stock" value="100">
+        <div class="form-group"><label class="form-label" id="stock-label">Stock quantity</label>
+          <input type="number" id="edit-prod-stock" min="0" value="0">
+          <div id="size-stock"></div>
+          <button type="button" class="btn" onclick="Admin.addStockRow()">+ Add size</button>
         </div>
       </div>
 
@@ -3077,16 +3078,15 @@ _Limited archival drop • Ships under 48h • No restocks_
 (function() {
   const originalFetch = window.fetch;
   window.fetch = function(input, init = {}) {
-    const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-    if (
-      url.includes('/api/admin') ||
-      (url.includes('/api/products') && init.method && init.method !== 'GET') ||
-      (url.includes('/api/orders') && init.method && init.method !== 'GET')
-    ) {
-     const adminKey = sessionStorage.getItem('allyrich_admin_token') || '';
-      init.headers = Object.assign({}, init.headers || {}, {
-        'x-admin-key': adminKey
-      });
+    const url = new URL(input instanceof Request ? input.url : input, location.href);
+    const method = (init.method || input.method || 'GET').toUpperCase();
+    const adminRoute = /^\/api\/admin(?:\/|$)/.test(url.pathname);
+    const mutation = method !== 'GET' && /^\/api\/(products|orders)(?:\/|$)/.test(url.pathname);
+    if (url.origin === location.origin && (adminRoute || mutation)) {
+      const headers = new Headers(init.headers || input.headers);
+      const token = sessionStorage.getItem('allyrich_admin_token');
+      if (token && !headers.has('x-admin-key')) headers.set('x-admin-key', token);
+      init = { ...init, headers };
     }
     return originalFetch(input, init);
   };
@@ -3727,7 +3727,7 @@ const Admin = {
         (p.product_type && p.product_type.toLowerCase() === category.toLowerCase());
 
       let matchStock = true;
-      const q = p.variants?.[0]?.inventory_quantity ?? 100;
+      const q = (p.variants || []).reduce((sum,v) => sum + Number(v.inventory_quantity || 0), 0);
       if (stock === 'in_stock') matchStock = q > 10;
       else if (stock === 'low_stock') matchStock = q > 0 && q <= 10;
       else if (stock === 'out_of_stock') matchStock = q <= 0;
@@ -3770,7 +3770,7 @@ const Admin = {
     tbody.innerHTML = pageItems.map(p => {
       const price = p.variants?.[0]?.price || p.price || '1000';
       const comparePrice = p.variants?.[0]?.compare_at_price || p.compare_at_price || '';
-      const stock = p.variants?.[0]?.inventory_quantity ?? 100;
+      const stock = (p.variants || []).reduce((sum,v) => sum + Number(v.inventory_quantity || 0), 0);
       const img = p.images?.[0]?.src || '/images/photo_1.webp';
       const hoverImg = p.images?.[1]?.src || p.hoverImage || '';
       const cat = p.category || p.product_type || 'Streetwear';
@@ -3970,6 +3970,7 @@ const Admin = {
           canvas.width = width;
           canvas.height = height;
           const ctx = canvas.getContext('2d');
+          if (!ctx) return resolve(null);
           ctx.drawImage(img, 0, 0, width, height);
           const webpData = canvas.toDataURL('image/webp', quality);
           resolve({
@@ -3986,14 +3987,32 @@ const Admin = {
     });
   },
 
+  resetProductEditor() {
+    this.productUploads = new Set();
+    document.getElementById('btn-save-product').disabled = false;
+  },
+
   async handleProductFileUpload(e, target = 'primary') {
+    const uploads = this.productUploads;
+    if (uploads.has(target)) return this.showToast('This photo is still uploading.');
+    uploads.add(target);
+    try {
+      await this.uploadProductPhoto(e, target, uploads);
+    } finally {
+      uploads.delete(target);
+      e.target.value = '';
+    }
+  },
+
+  async uploadProductPhoto(e, target, uploads) {
     const file = e.target.files?.[0];
     if (!file) return;
 
     this.showToast('⚡ Auto-compressing photo to lightweight WebP...');
     const compressed = await this.compressImageToWebP(file);
     const uploadData = compressed ? compressed.data : null;
-    if (!uploadData) return;
+    if (uploads !== this.productUploads) return;
+    if (!uploadData) return this.showToast('Could not read the selected photo.');
 
     if (target === 'primary') {
       this.previewProductImage(uploadData);
@@ -4009,30 +4028,25 @@ const Admin = {
         body: JSON.stringify({ filename: `${cleanBaseName}.webp`, data: uploadData })
       });
       const json = await res.json();
-      if (json.success && json.url) {
-        const origKB = Math.round(file.size / 1024);
-        const compKB = Math.round((json.size || compressed.compressedSize) / 1024);
-        const savedPct = origKB > 0 ? Math.max(0, Math.round((1 - compKB / origKB) * 100)) : 0;
-        
-        if (target === 'primary') {
-          const input = document.getElementById('edit-prod-image');
-          if (input) input.value = json.url;
-          const img = document.getElementById('prod-preview-img');
-          if (img) img.src = json.url;
-          const text = document.getElementById('prod-preview-text');
-          if (text) text.textContent = `${json.filename} (${compKB} KB, saved ${savedPct}%)`;
-          Admin.showToast(`✅ Primary photo compressed & saved (${compKB} KB)!`);
-        } else {
-          const input = document.getElementById('edit-prod-hover-image');
-          if (input) input.value = json.url;
-          const img = document.getElementById('prod-hover-preview-img');
-          if (img) img.src = json.url;
-          const text = document.getElementById('prod-hover-preview-text');
-          if (text) text.textContent = `${json.filename} (${compKB} KB, saved ${savedPct}%)`;
-          Admin.showToast(`👗 Model hover photo compressed & saved (${compKB} KB)!`);
-        }
-      }
+      if (uploads !== this.productUploads) return;
+      if (!json.success || !json.url) throw new Error('Photo upload failed');
+      const origKB = Math.round(file.size / 1024);
+      const compKB = Math.round((json.size || compressed.compressedSize) / 1024);
+      const savedPct = origKB > 0 ? Math.max(0, Math.round((1 - compKB / origKB) * 100)) : 0;
+      const prefix = target === 'primary' ? '' : 'hover-';
+      const input = document.getElementById('edit-prod-' + prefix + 'image');
+      const img = document.getElementById('prod-' + prefix + 'preview-img');
+      const text = document.getElementById('prod-' + prefix + 'preview-text');
+      if (input) input.value = json.url;
+      if (img) img.src = json.url;
+      if (text) text.textContent = `${json.filename} (${compKB} KB, saved ${savedPct}%)`;
+      const label = target === 'primary' ? 'Primary' : 'Model hover';
+      this.showToast(`${label} photo saved (${compKB} KB).`);
     } catch (err) {
+      if (uploads !== this.productUploads) return;
+      const original = document.getElementById(target === 'primary' ? 'edit-prod-image' : 'edit-prod-hover-image').value;
+      if (target === 'primary') this.previewProductImage(original);
+      else this.previewProductHoverImage(original);
       console.error('File upload error:', err);
       Admin.showToast('❌ Error uploading photo to server');
     }
@@ -4065,13 +4079,14 @@ const Admin = {
   },
 
   openAddProductModal() {
+    this.resetProductEditor();
     document.getElementById('product-modal-title').textContent = 'Add New Product';
     document.getElementById('edit-prod-id').value = '';
     document.getElementById('edit-prod-title').value = '';
     document.getElementById('edit-prod-price').value = '1000';
     document.getElementById('edit-prod-compare').value = '2000';
     document.getElementById('edit-prod-category').value = 'Top Wear';
-    document.getElementById('edit-prod-stock').value = '100';
+    this.setupStock([]);
     document.getElementById('edit-prod-homepage-section').value = 'none';
     this.updateFeaturedBadge('none');
     
@@ -4100,6 +4115,7 @@ const Admin = {
   },
 
   openEditProductModal(id) {
+    this.resetProductEditor();
     const p = this.products.find(x => String(x.id) === String(id));
     if (!p) return;
 
@@ -4119,20 +4135,21 @@ const Admin = {
           break;
         }
       }
-      if (!matched) selectEl.value = 'Top Wear';
+      if (!matched) selectEl.add(new Option(catVal, catVal, false, true));
     }
-    document.getElementById('edit-prod-stock').value = p.variants?.[0]?.inventory_quantity ?? 100;
+    this.setupStock(p.variants || []);
     
     const hSection = p.homepage_section || 'none';
     document.getElementById('edit-prod-homepage-section').value = hSection;
     this.updateFeaturedBadge(hSection);
 
-    const primaryImg = p.images?.[0]?.src || p.image || '';
-    const hoverImg = p.images?.[1]?.src || p.hoverImage || '';
+    const imageSource = img => typeof img === 'string' ? img : img?.src;
+    const primaryImg = imageSource(p.images?.[0]) || p.image || '';
+    const hoverImg = imageSource(p.images?.[1]) || p.hoverImage || '';
     
     document.getElementById('edit-prod-image').value = primaryImg;
     document.getElementById('edit-prod-hover-image').value = hoverImg;
-    document.getElementById('edit-prod-tags').value = (p.tags || []).join(', ');
+    document.getElementById('edit-prod-tags').value = Array.isArray(p.tags) ? p.tags.join(', ') : (p.tags || '');
 
     this.switchPhotoTab('primary', 'link');
     this.switchPhotoTab('hover', 'link');
@@ -4186,9 +4203,11 @@ const Admin = {
   },
 
   async handleGalleryMultiUpload(e) {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-
+    const files = Array.from(e.target.files || []);
+    const uploads = this.productUploads;
+    if (!files.length || uploads.has('gallery')) return;
+    uploads.add('gallery');
+    let completed = 0;
     this.showToast(`📤 Uploading ${files.length} photo(s)...`);
     for (const file of files) {
       try {
@@ -4205,7 +4224,9 @@ const Admin = {
           body: JSON.stringify({ filename: file.name, data: base64 })
         });
         const data = await res.json();
+        if (uploads !== this.productUploads) return;
         if (data.success && data.url) {
+          completed++;
           if (!this.editingProductImages) this.editingProductImages = [];
           this.editingProductImages.push(data.url);
         }
@@ -4213,8 +4234,10 @@ const Admin = {
         console.error('Gallery upload error:', err);
       }
     }
+    uploads.delete('gallery');
+    if (uploads !== this.productUploads) return;
     this.renderProductGalleryList();
-    this.showToast('✅ Photos uploaded & added to product gallery!');
+    this.showToast(completed === files.length ? '✅ Photos uploaded & added to product gallery!' : `Uploaded ${completed} of ${files.length} photos. Retry the missing photos.`);
     e.target.value = '';
   },
 
@@ -4225,7 +4248,42 @@ const Admin = {
     this.showToast('Photo view removed.');
   },
 
+  setupStock(variants) {
+    const first = document.getElementById('edit-prod-stock');
+    first.value = variants[0]?.inventory_quantity ?? 0;
+    first.hidden = variants.length > 1 || (variants.length === 1 && !/^default( title)?$/i.test(variants[0].title));
+    document.getElementById('size-stock').replaceChildren();
+    document.getElementById('stock-label').textContent = first.hidden ? 'Stock by size' : 'Stock quantity';
+    if (first.hidden) variants.forEach(v => this.addStockRow(v));
+  },
+
+  addStockRow(v) {
+    const first = document.getElementById('edit-prod-stock');
+    const list = document.getElementById('size-stock');
+    if (!first.hidden) {
+      first.hidden = true;
+      document.getElementById('stock-label').textContent = 'Stock by size';
+    }
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:6px;margin:6px 0';
+    row.innerHTML = '<input placeholder="Size" maxlength="30" aria-label="Size"><input type="number" min="0" aria-label="Stock"><button type="button" aria-label="Remove new size">×</button>';
+    const [name, count, remove] = row.children;
+    name.value = v?.title || '';
+    name.readOnly = !!v;
+    count.value = v?.inventory_quantity ?? (list.children.length ? 0 : first.value);
+    if (v) {
+      row.dataset.id = v.id;
+      row.dataset.original = count.value;
+      remove.remove();
+    } else remove.onclick = () => { row.remove(); if (!list.children.length) this.setupStock([]); };
+    list.append(row);
+  },
+
   async saveProduct() {
+    const saveButton = document.getElementById('btn-save-product');
+    const uploads = this.productUploads;
+    if (saveButton.disabled) return;
+    if (uploads.size) return this.showToast('Wait for the photos to finish uploading.');
     const id = document.getElementById('edit-prod-id').value;
     const title = document.getElementById('edit-prod-title').value.trim();
     const price = document.getElementById('edit-prod-price').value.trim();
@@ -4241,6 +4299,12 @@ const Admin = {
       this.showToast('⚠️ Please enter a product title.');
       return;
     }
+
+    if (!Number.isFinite(Number(price)) || Number(price) <= 0 || (compare_at_price && Number(compare_at_price) < 0)) {
+      return this.showToast('Enter a positive selling price and a valid original price.');
+    }
+    if (!/^\d+$/.test(stock)) return this.showToast('Enter a whole stock quantity of zero or more.');
+    if (!image && (hoverImage || this.editingProductImages?.length)) return this.showToast('Choose the primary photo first.');
 
     const imagesList = [];
     if (image) imagesList.push({ id: 1, src: image, position: 1 });
@@ -4268,6 +4332,38 @@ const Admin = {
     };
 
     const isEdit = Boolean(id);
+    const previous = this.products.find(p => String(p.id) === id);
+    if (previous) {
+      // Avoid replacing per-size pricing or newly sold stock on unrelated edits.
+      const variant = previous.variants?.[0];
+      if (Number(stock) === Number(variant?.inventory_quantity ?? 0)) delete payload.stock;
+      if (Number(price) === Number(variant?.price ?? previous.price)) {
+        delete payload.price;
+        delete payload.selling_price;
+      }
+      if (compare_at_price === String(variant?.compare_at_price ?? previous.compare_at_price ?? '')) {
+        delete payload.compare_at_price;
+        delete payload.real_price;
+      }
+      if (category === (previous.category || previous.department || previous.sub_category || 'Top Wear')) {
+        delete payload.category;
+        delete payload.product_type;
+      }
+    }
+    const rows = [...document.getElementById('size-stock').children];
+    if (rows.length) {
+      delete payload.stock;
+      const sizes = rows.map(row => ({
+        id: row.dataset.id, title: row.children[0].value.trim(),
+        inventory_quantity: row.children[1].value, original: row.dataset.original
+      }));
+      if (sizes.some(v => !v.title || !/^\d+$/.test(v.inventory_quantity)) ||
+          new Set(sizes.map(v => v.title.toLowerCase())).size !== sizes.length)
+        return this.showToast('Enter unique sizes and whole stock quantities.');
+      if (!isEdit) payload.variants = sizes;
+      else payload.sizeChanges = sizes.filter(v => !v.id || v.inventory_quantity !== v.original);
+    }
+    saveButton.disabled = true;
     const url = isEdit ? `/api/admin/products/${id}` : '/api/admin/products';
     const method = isEdit ? 'PUT' : 'POST';
 
@@ -4297,13 +4393,15 @@ const Admin = {
           document.getElementById('prod-filter-homepage').value
         );
         this.renderDashboard();
-        closeModal('product-modal');
+        if (uploads === this.productUploads) closeModal('product-modal');
       } else {
         this.showToast('❌ Error: ' + (data.message || 'Could not save product.'));
       }
     } catch (err) {
       console.error('Error saving product:', err);
       this.showToast('❌ Network error while saving product.');
+    } finally {
+      if (uploads === this.productUploads) saveButton.disabled = false;
     }
   },
 
@@ -4348,7 +4446,6 @@ const Admin = {
           'none': 'Catalog Only (Removed from Homepage)',
           'just_dropped': '⭐ JUST DROPPED Carousel',
           'new_arrivals': '⭐ NEW ARRIVALS Carousel',
-          'alleyrich_basics': '⭐ ALLEYRICH BASICS Carousel',
           'alleyrich_basics': '⭐ ALLEYRICH BASICS Carousel'
         };
         this.showToast(`✅ Showcase updated: "${p?.title || id}" → ${labels[section] || section}`);

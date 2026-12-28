@@ -28,6 +28,12 @@ jobs:
       - name: Install Project Dependencies
         run: npm ci
 
+      - name: Initialize empty local data stores for tests
+        run: |
+          for file in orders customers subscribers; do
+            if [ ! -f "data/$file.json" ]; then printf '[]\n' > "data/$file.json"; fi
+          done
+
       - name: Test PostgreSQL Adapter, Security & E2E Fixes
         run: node tests/test_db_adapter_and_e2e_fixes.js
 
@@ -91,14 +97,11 @@ jobs:
           docker stop test-allyrich
 
       - name: Run Trivy Vulnerability Scan (DevSecOps)
-        # SECURITY TODO: Pin aquasecurity/trivy-action to a verified immutable 40-char commit SHA
-        # (avoid mutable tags/@master due to the March 2026 tag-compromise advisory) and switch
-        # exit-code to '1' once active construction stabilizes.
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: 'allyrich-app:${{ github.sha }}'
           format: 'table'
-          exit-code: '0' # Kept as warning during active construction; flip to '1' post-launch
+          exit-code: '1'
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH'
@@ -136,14 +139,22 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY }}
           envs: GEMINI_API_KEY,RESEND_API_KEY,BREVO_API_KEY,DB_NAME,DB_USER,DB_PASSWORD,CASHFREE_APP_ID,CASHFREE_SECRET_KEY,ADMIN_SECRET_KEY,ADMIN_USERNAME,ADMIN_PASSWORD,ADMIN_2FA_SECRET,AUTH_SESSION_SECRET,DELHIVERY_API_TOKEN
           script: |
+            set -e
+            : "${DB_PASSWORD:?Missing required deployment secret DB_PASSWORD}"
+            : "${ADMIN_SECRET_KEY:?Missing required deployment secret ADMIN_SECRET_KEY}"
+            : "${ADMIN_USERNAME:?Missing required deployment secret ADMIN_USERNAME}"
+            : "${ADMIN_PASSWORD:?Missing required deployment secret ADMIN_PASSWORD}"
+            : "${ADMIN_2FA_SECRET:?Missing required deployment secret ADMIN_2FA_SECRET}"
+            : "${AUTH_SESSION_SECRET:?Missing required deployment secret AUTH_SESSION_SECRET}"
             cd ~/SD-garments
             BACKUP_TS=$(date -u +"%Y%m%dT%H%M%SZ")
             BACKUP_DIR=~/SD-garments-data-backup/"$BACKUP_TS"
             mkdir -p "$BACKUP_DIR" ~/SD-garments-data-backup ~/SD-garments-uploads-backup assets/uploads
-            # Backup transactional user records into a timestamped snapshot + latest sync
-            for f in orders.json customers.json subscribers.json reviews.json discounts.json; do
+            chmod 700 "$BACKUP_DIR" ~/SD-garments-data-backup ~/SD-garments-uploads-backup
+            # Back up runtime records before synchronizing code.
+            for f in orders.json customers.json subscribers.json reviews.json discounts.json products.json collections.json settings.json; do
               if [ -f "data/$f" ]; then
-                cp -f "data/$f" "$BACKUP_DIR/$f" 2>/dev/null || true
+                cp -f "data/$f" "$BACKUP_DIR/$f"
                 cp -f "data/$f" ~/SD-garments-data-backup/"$f" 2>/dev/null || true
               fi
             done
@@ -151,16 +162,28 @@ jobs:
             ls -1dt ~/SD-garments-data-backup/*/ 2>/dev/null | tail -n +11 | xargs -r rm -rf || true
             cp -rn assets/uploads/* ~/SD-garments-uploads-backup/ 2>/dev/null || true
             git fetch origin main
+            # Preserve dashboard edits unless the same catalog file changed upstream.
+            for f in products.json collections.json settings.json; do
+              if ! git diff --quiet HEAD -- "data/$f"; then
+                if ! git diff --quiet HEAD origin/main -- "data/$f"; then
+                  echo "Both the store and repository edited data/$f. Resolve before deploying."
+                  exit 1
+                fi
+                touch "$BACKUP_DIR/restore-$f"
+              fi
+            done
             git reset --hard origin/main
-            # Intentionally do NOT restore/overwrite data/products.json or data/collections.json
-            # so teammates' newly pushed catalog updates on origin/main are preserved.
+            for f in products.json collections.json settings.json; do
+              if [ -f "$BACKUP_DIR/restore-$f" ]; then cp -f "$BACKUP_DIR/$f" "data/$f"; fi
+            done
             # Restore transactional user records & uploaded media from the timestamped snapshot
             for f in orders.json customers.json subscribers.json reviews.json discounts.json; do
-              [ -f "$BACKUP_DIR/$f" ] && cp -f "$BACKUP_DIR/$f" "data/$f" 2>/dev/null || true
+              if [ -f "$BACKUP_DIR/$f" ]; then cp -f "$BACKUP_DIR/$f" "data/$f"; fi
             done
             mkdir -p assets/uploads
             cp -rn ~/SD-garments-uploads-backup/* assets/uploads/ 2>/dev/null || true
             [ -f .env ] || touch .env
+            chmod 600 .env
             write_env() { sed -i "/^$1=/d" .env; printf '%s=%s\n' "$1" "$2" >> .env; }
             if [ -n "$GEMINI_API_KEY" ]; then
               write_env GEMINI_API_KEY "$GEMINI_API_KEY"
@@ -169,15 +192,15 @@ jobs:
             [ -z "$BREVO_API_KEY" ] || write_env BREVO_API_KEY "$BREVO_API_KEY"
             write_env DB_NAME "${DB_NAME:-alleyrich_production}"
             write_env DB_USER "${DB_USER:-alleyrich_admin}"
-            write_env DB_PASSWORD "${DB_PASSWORD:-AlleyRichSecurePass2026}"
+            write_env DB_PASSWORD "$DB_PASSWORD"
             [ -z "$CASHFREE_APP_ID" ] || write_env CASHFREE_APP_ID "$CASHFREE_APP_ID"
             [ -z "$CASHFREE_SECRET_KEY" ] || write_env CASHFREE_SECRET_KEY "$CASHFREE_SECRET_KEY"
-            write_env ADMIN_SECRET_KEY "${ADMIN_SECRET_KEY:-genrage_super_admin_secret_key_2026}"
-            write_env ADMIN_USERNAME "${ADMIN_USERNAME:-Deepak_is_admin}"
-            write_env ADMIN_PASSWORD "${ADMIN_PASSWORD:-#99882211@}"
-            write_env ADMIN_2FA_SECRET "${ADMIN_2FA_SECRET:-4I543GYJL7LAMAC7UPPL}"
-            write_env AUTH_SESSION_SECRET "${AUTH_SESSION_SECRET:-alleyrich_super_secret_auth_session_key_2026}"
-            write_env DELHIVERY_API_TOKEN "${DELHIVERY_API_TOKEN:-5b89b0734b0d4daa1655ea178e432c33f1964d80}"
+            write_env ADMIN_SECRET_KEY "$ADMIN_SECRET_KEY"
+            write_env ADMIN_USERNAME "$ADMIN_USERNAME"
+            write_env ADMIN_PASSWORD "$ADMIN_PASSWORD"
+            write_env ADMIN_2FA_SECRET "$ADMIN_2FA_SECRET"
+            write_env AUTH_SESSION_SECRET "$AUTH_SESSION_SECRET"
+            [ -z "$DELHIVERY_API_TOKEN" ] || write_env DELHIVERY_API_TOKEN "$DELHIVERY_API_TOKEN"
             write_env APP_DOMAIN "alleyrich.com"
             write_env ALLOW_JSON_FALLBACK "true"
             sed -i '/^DELHIVERY_WAREHOUSE_NAME=/d' .env
@@ -194,14 +217,10 @@ jobs:
             echo "BREVO_SENDER_EMAIL=alleyrich11@gmail.com" >> .env
             sed -i '/^BREVO_SENDER_NAME=/d' .env
             echo "BREVO_SENDER_NAME=ALLEYRICH" >> .env
-            # Cleanly stop and remove any old/orphan containers to prevent port collisions
-            sudo docker compose down --remove-orphans || true
-            sudo docker stop allyrich-web allyrich-db alleyrich-storefront alleyrich-db n8n 2>/dev/null || true
-            sudo docker rm allyrich-web allyrich-db alleyrich-storefront alleyrich-db n8n 2>/dev/null || true
-            sudo docker compose build --no-cache web
-            sudo docker compose up -d --remove-orphans
-            echo "Waiting for services to initialize..."
-            sleep 10
-            curl --fail http://localhost:3000/api/health || curl --fail http://localhost/api/health || exit 1
+            # Build before replacing the running storefront. Keep unrelated services running.
+            sudo docker compose config --quiet
+            sudo docker compose build web
+            sudo docker compose up -d
+            curl --fail --retry 10 --retry-delay 3 --retry-connrefused --max-time 8 http://localhost:3000/api/health
             curl --fail http://localhost:3000/pages/track-order.html || curl --fail http://localhost/pages/track-order.html || exit 1
             echo "🚀 Deployment successfully verified on AWS EC2!"

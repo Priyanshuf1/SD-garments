@@ -114,28 +114,24 @@
     </div>
   </div>
 
-  <main class="page-content-wrapper">
-
-  <div style="text-align: center; margin-bottom: 3rem;">
-    <h2 style="font-size: 2.5rem; color: #fff;">4.8 / 5.0 RATING</h2>
-    <p style="color: #ffb800; font-size: 1.25rem;">★★★★★</p>
-    <p style="color: #888;">Verified Buyer Feedback Across India</p>
-  </div>
-  <div class="reviews-slider" style="grid-template-columns: 1fr;">
-    <div class="review-card">
-      <div class="review-stars">★★★★★</div>
-      <div class="review-title">Unique design & insane quality!</div>
-      <p class="review-body">"ALLEYRICH has very unique collection of designs and prices are also affordable and worth buying. I bought the balloon pants and oversized tee and want to wear them every day."</p>
-      <div class="reviewer-meta"><span class="reviewer-name">Suhani Savaliya ✓ Verified</span><span class="review-date">October 2026</span></div>
-    </div>
-    <div class="review-card">
-      <div class="review-stars">★★★★★</div>
-      <div class="review-title">Best streetwear brand in India</div>
-      <p class="review-body">"Heavy 380 GSM fabric that holds its shape. No shrinking after wash. Corduroy pant is crazy good."</p>
-      <div class="reviewer-meta"><span class="reviewer-name">Aman Sharma ✓ Verified</span><span class="review-date">October 2026</span></div>
-    </div>
-  </div>
-
+  <main class="page-content-wrapper"><h1>Customer reviews</h1>
+    <div id="published-reviews"></div>
+    <script>
+      const list = document.getElementById('published-reviews');
+      fetch('/api/published-reviews').then(r => r.json()).then(({reviews}) => {
+        if (!reviews.length) list.textContent = 'There are no published reviews yet.';
+        for (const review of reviews) {
+          const entry = document.createElement('article');
+          entry.className = 'review-card';
+          const title = document.createElement('h3');
+          title.textContent = review.productTitle + ' · ' + review.rating + ' / 5';
+          const body = document.createElement('p');
+          body.textContent = review.comment;
+          entry.append(title, body);
+          list.append(entry);
+        }
+      }).catch(() => { list.textContent = 'Reviews are temporarily unavailable.'; });
+    </script>
   </main>
 
   <footer id="shopify-section-sections--footer" class="shopify-section shopify-section-group-footer-group site-footer-wrapper">
@@ -267,7 +263,7 @@
   <script src="/assets/js/auth.js"></script>
   <script src="/assets/js/quick-buy.js?v=20261129_motion"></script>
   <script src="/assets/js/app.js"></script>
-  <script src="/assets/js/chat-widget.js"></script>
+  <script src="/assets/js/chat-widget.js?v=store-support-1"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>
   <script src="/assets/js/alleyrich-motion.js?v=20261129_motion" defer></script>
   <script src="/assets/js/cookie-consent.js" defer></script>

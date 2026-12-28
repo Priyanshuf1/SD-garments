@@ -57,12 +57,12 @@ assert(contactContent.includes("Track Your Order"), 'Contact page has "Track You
 assert(contactContent.includes("Send us an Email"), 'Contact page has "Send us an Email"');
 
 console.log('--- 4. Testing Links and Integrations ---');
-assert(widgetContent.includes('919876543210') && widgetContent.includes('https://wa.me/'), 'Widget WhatsApp link is active');
+assert(widgetContent.includes('/contact/whatsapp'), 'Widget WhatsApp link is active');
 assert(widgetContent.includes('https://ig.me/m/allyrich_'), 'Widget Instagram link is active');
 assert(widgetContent.includes('/track'), 'Widget Track Order link points to /track');
 assert(widgetContent.includes('mailto:care@allyrich.com'), 'Widget email link points to mailto:care@allyrich.com');
 
-assert(contactContent.includes('https://wa.me/919876543210'), 'Contact page WhatsApp link is active');
+assert(contactContent.includes('/contact/whatsapp'), 'Contact page WhatsApp link is active');
 assert(contactContent.includes('https://ig.me/m/allyrich_'), 'Contact page Instagram link is active');
 assert(contactContent.includes('/track'), 'Contact page Track Order links to /track');
 assert(contactContent.includes('mailto:care@allyrich.com'), 'Contact page email links to care@allyrich.com');
