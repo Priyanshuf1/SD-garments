@@ -883,7 +883,7 @@
 /* ==========================================================================
    SD Garments 3D Interactive Storefront Showcase
    ========================================================================== */
-#sd-garments-showcase { margin-block: 24px; }
+#sd-garments-showcase { margin-block: 0; }
 
 /* ==========================================================================
    AllyRich Privacy & Cookie Consent Modal

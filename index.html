@@ -104,7 +104,7 @@
 
 
 <link href="/assets/css/storefront.css?v=store27" rel="stylesheet" type="text/css" media="all" />
-<link rel="stylesheet" href="/assets/css/custom.css?v=store3d1">
+<link rel="stylesheet" href="/assets/css/custom.css?v=store3d2">
 <style>
   /* 1:1 Streetwear Product Card Styles & Dual Image Hover */
   .product-card {
@@ -380,7 +380,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Barlow:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;1,300&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=store27">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=store3d2">
   
   <!-- Critical Render-Blocking Preloader (Frame 0 Display) -->
   <link rel="preload" as="image" href="/assets/ar-logo.png" fetchpriority="high">
@@ -699,15 +699,56 @@
 <div class="shelf-track" role="region" tabindex="0" aria-label="NEW ARRIVALS" data-order="girls-pastel-drop-shoulder-sweatshirt heavy-fleece-hoodie-short-coord-set artisanal-linen-mandarin-short-kurta merino-wool-ribbed-knit-sweater heavy-480-gsm-loopback-sweatshirt architectural-wide-leg-drape-trousers sartorial-double-pleated-formal-pants vintage-stonewash-straight-fit-jeans signature-raw-selvedge-straight-fit-jeans baby-silk-christening-celebration-dress baby-blossom-soft-lace-celebration-frock baby-animals-cotton-top-bloomer-coord infant-5-piece-organic-gifting-clothing-set newborn-welcome-essentials-jhabla-set infant-cozy-footed-jumpsuit organic-cotton-cloud-baby-romper girls-thermal-loungewear-winter-coord girls-fleece-pullover-hoodie girls-sherpa-lined-corduroy-jacket girls-cable-knit-woolen-sweater girls-velvet-holiday-celebration-dress girls-royal-embroidered-silk-lehenga-set girls-celestial-shimmer-ballroom-gown girls-princess-tulle-layered-frock girls-tiered-bohemian-midi-dress girls-utility-chic-chambray-jumpsuit girls-floral-linen-blend-coord-set girls-ribbed-pastel-graphic-tee girls-high-rise-wide-leg-denim boys-executive-tuxedo-three-piece-suit boys-sovereign-bandhgala-jodhpuri-set boys-royal-asymmetric-indo-western-set boys-festive-silk-kurta-pajama-set boys-organic-cotton-space-night-suit boys-streetwear-hoodie-short-coord-set boys-everyday-loopback-lowers boys-tactical-utility-cargo-joggers boys-comfort-stretch-relaxed-jeans boys-classic-oxford-button-down-shirt boys-urban-rebel-oversized-tee brocade-royal-gold-nehru-jacket textured-raw-silk-nehru-jacket ivory-lucknowi-chikankari-long-kurta heritage-chanderi-long-kurta mirrored-champagne-koti-kurta-set embroidered-raw-silk-koti-kurta-set onyx-fusion-indo-western-set draped-asymmetrical-indo-western-achkan navy-plaid-executive-three-piece-suit sovereign-three-piece-formal-suit emerald-satin-tuxedo-blazer milanese-double-breasted-structured-blazer imperial-black-crest-bandhgala-jodhpuri royal-midnight-velvet-jodhpuri-suit streatbear-hoodies vortex-acid-wash-box-tee cyberpunk-oversized-heavy-hoodie quill-black-tshirt witch-unisex-straight-fit-baggy-pants haven-unisex-straight-fit-baggy-pants leather-bagpack throne-brown-boxy-unisex-vest scripture-grey-unisex-straight-fit-baggy-pants rhino-black-full-sleeve-t-shirt atlas-grey-tshirt ignite-black-baggy-pants angel-white-vest signature-black-baggy-pants sacred-grey-vest curse-black-full-sleeves grey-haven-black-baggy-pants mortal-dark-grey-baggy-pants leather-duffle-bag cure-brown-vest burial-black-baggy-pants grey-nemesis-unisex-boxy-vest mia-blue-baggy-raw-denim mortis-black-vest grey-beast-baggy-pants stare-grey-vest forge-black-baggy-pants ruin-white-tshirt doomed-brown-vest dawn-melange-unisex-straight-fit-baggy-pants bruise-unisex-straight-fit-baggy-pants kyron-brown-boxy-unisex-vest forsaken-black-boxy-unisex-vest solace-grey-unisex-straight-fit-baggy-pants vixen-black-vest vigil-black-baggy-pants grind-leather-duffle-bag strain-black-vest moth-grey-baggy-pants strix-dark-grey-unisex-straight-fit-baggy-pants ivory-dark-brown-boxy-oversized-tshirt pain-grey-unisex-straight-fit-baggy-pants beast-unisex-straight-fit-baggy-pants"></div>
 <button type="button" data-step="1" aria-label="Next products">›</button></div>
 <a class="browse-all" href="/collections/shop">VIEW ALL</a></section>
-<section id="sd-garments-showcase" class="store-section" style="margin-block: 24px;">
+<section id="sd-garments-showcase" class="store-section">
   <iframe
-    src="/sd-garments-3d/index.html"
+    id="sd-garments-iframe"
+    src="/sd-garments-3d/index.html?v=store3d2"
     title="SD Garments 3D Storefront"
-    style="width:100%; height:560px; border:0; border-radius:16px; display:block;"
     loading="lazy"
     allow="fullscreen"
   ></iframe>
-</section><section id="client-voices" aria-label="Customer reviews">
+  <button type="button" id="sd3d-theme-proxy" class="sd3d-btn sd3d-theme-btn" aria-label="Toggle day and night lighting" hidden>Night</button>
+  <button type="button" id="sd3d-interact-toggle" class="sd3d-btn sd3d-interact-btn" aria-pressed="false" hidden>Tap to Explore 3D</button>
+</section>
+<script>
+(() => {
+  const wrap = document.getElementById('sd-garments-showcase');
+  const frame = document.getElementById('sd-garments-iframe');
+  const toggleBtn = document.getElementById('sd3d-interact-toggle');
+  const themeBtn = document.getElementById('sd3d-theme-proxy');
+  if (!wrap || !frame || !toggleBtn || !themeBtn) return;
+  const touchMq = window.matchMedia('(pointer: coarse), (hover: none)');
+  function syncTouchUi() {
+    const isTouch = touchMq.matches;
+    toggleBtn.hidden = !isTouch;
+    themeBtn.hidden = !isTouch;
+    if (!isTouch) {
+      wrap.classList.remove('is-interactive');
+      toggleBtn.setAttribute('aria-pressed', 'false');
+      toggleBtn.textContent = 'Tap to Explore 3D';
+    }
+  }
+  toggleBtn.addEventListener('click', () => {
+    const active = wrap.classList.toggle('is-interactive');
+    toggleBtn.setAttribute('aria-pressed', String(active));
+    toggleBtn.textContent = active ? 'Done · Scroll Page' : 'Tap to Explore 3D';
+  });
+  themeBtn.addEventListener('click', () => {
+    frame.contentWindow?.postMessage({ type: 'sd3d-toggle-theme' }, window.location.origin);
+  });
+  frame.addEventListener('load', () => {
+    frame.contentWindow?.postMessage({ type: 'sd3d-sync' }, window.location.origin);
+  });
+  window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin || event.source !== frame.contentWindow) return;
+    if (event.data?.type === 'sd3d-theme') {
+      themeBtn.textContent = event.data.mode === 'night' ? 'Day' : 'Night';
+    }
+  });
+  touchMq.addEventListener('change', syncTouchUi);
+  syncTouchUi();
+})();
+</script><section id="client-voices" aria-label="Customer reviews">
   <div class="review-hero-header-wrap">
     <h2 class="review-hero-title"><a href="/reviews">Let Clients Speak For Us</a></h2>
     <div class="review-actions">

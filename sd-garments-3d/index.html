@@ -104,7 +104,9 @@
     controls.autoRotate = shouldAutoRotate;
     controls.autoRotateSpeed = 1.15;
     let resumeTimer = null;
+    let userMoved = false;
     controls.addEventListener('start', () => {
+      userMoved = true;
       if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
       controls.autoRotate = false;
     });
@@ -199,8 +201,17 @@
       for (const s of storeLights) s.l.intensity = isNight ? s.night : s.day;
       if (storeAPI) storeAPI.applyMode(mode);
       themeBtn.textContent = isNight ? 'Day' : 'Night';
+      if (window.parent !== window) {
+        window.parent.postMessage({ type: 'sd3d-theme', mode }, window.location.origin);
+      }
       renderer.render(scene, camera);
     }
+
+    const touchEmbedMq = window.matchMedia('(pointer: coarse), (hover: none)');
+    const syncEmbeddedThemeBtn = () => {
+      if (window.parent !== window) themeBtn.hidden = touchEmbedMq.matches;
+    };
+    syncEmbeddedThemeBtn();
 
     [envDayRT, envNightRT, storeAPI] = await Promise.all([
       loadEnv('env_day_sky.png'),
@@ -218,12 +229,19 @@
     themeBtn.addEventListener('click', () => {
       applyEnvironment(currentMode === 'day' ? 'night' : 'day');
     }, { signal });
+    window.addEventListener('message', (event) => {
+      if (event.origin !== window.location.origin || event.source !== window.parent) return;
+      if (event.data?.type === 'sd3d-toggle-theme') applyEnvironment(currentMode === 'day' ? 'night' : 'day');
+      else if (event.data?.type === 'sd3d-sync') window.parent.postMessage({ type: 'sd3d-theme', mode: currentMode }, window.location.origin);
+    }, { signal });
+    touchEmbedMq.addEventListener('change', syncEmbeddedThemeBtn, { signal });
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      if (!userMoved) frameInitialView();
     }, { signal, passive: true });
 
     let rafId = null;
