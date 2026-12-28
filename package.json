@@ -7,6 +7,8 @@
     "audit:branding": "node scripts/audit-branding.cjs && node tests/brand-storage.cjs",
     "start": "node server.js",
     "dev": "node server.js",
+    "preview:orders": "node tests/checkout_lab.cjs",
+    "test:orders": "node tests/storefront_payment.cjs",
     "test": "node test_legal_policies.js && node test_security_abuse_controls.js && node test_marketing_broadcast.js && node test_master_bot_audit.js"
   },
   "author": "Priyanshu (SD Garments / ALLEYRICH)",

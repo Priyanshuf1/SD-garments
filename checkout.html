@@ -327,38 +327,15 @@
 
   </main>
 
-  <!-- Cashfree Payment Processing Modal -->
-  <div id="cashfree-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); backdrop-filter:blur(5px); z-index:999999; align-items:center; justify-content:center; padding:1.5rem;">
-    <div style="background:#fff; width:min(450px, 100%); border-radius:8px; padding:2rem; box-shadow:0 25px 50px rgba(0,0,0,0.4); text-align:center;">
-      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #eee; padding-bottom:1rem; margin-bottom:1.5rem;">
-        <span style="font-weight:800; font-size:0.85rem; color:#444; letter-spacing:0.04em; text-transform:uppercase;">⚡ Cashfree Payment Gateway</span>
-        <span style="background:#e8f5e9; color:#2e7d32; font-weight:800; font-size:0.7rem; padding:2px 8px; border-radius:99px;">SECURE 256-BIT</span>
-      </div>
-
-      <div style="margin-bottom:1.5rem;">
-        <div style="font-size:0.8rem; color:#666;">Payable Amount</div>
-        <div id="modal-pay-amount" style="font-size:2rem; font-weight:900; color:#111; margin:4px 0;">Rs. 1,899</div>
-        <div id="modal-order-id" style="font-size:0.75rem; color:#888;">Order ID: GR-XXXX</div>
-      </div>
-
-      <div style="background:#f9f9f9; border:1px solid #eee; border-radius:6px; padding:1.25rem; margin-bottom:1.5rem;">
-        <div style="font-size:0.8rem; font-weight:700; margin-bottom:8px; text-transform:uppercase;">Pay with UPI QR / App</div>
-        <div style="width:140px; height:140px; background:#fff; border:1px solid #ccc; margin:0 auto 10px; display:flex; align-items:center; justify-content:center; font-size:0.7rem; color:#666; border-radius:4px;">
-          <img src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=upi://pay?pa=alleyrich@cashfree" alt="UPI QR" style="width:100%; height:100%; object-fit:contain;">
-        </div>
-        <div style="display:flex; justify-content:center; gap:8px; font-size:0.75rem; font-weight:700; color:#333;">
-          <span>GPay</span> • <span>PhonePe</span> • <span>Paytm</span> • <span>Cards</span>
-        </div>
-      </div>
-
-      <button type="button" onclick="confirmCashfreePayment()" style="width:100%; background:#2e7d32; color:#fff; border:none; padding:14px; font-weight:800; font-size:0.9rem; text-transform:uppercase; border-radius:4px; cursor:pointer;">
-        ✓ Confirm & Complete Payment
-      </button>
-      <button type="button" onclick="document.getElementById('cashfree-modal').style.display='none'" style="margin-top:10px; background:none; border:none; color:#777; font-size:0.8rem; cursor:pointer;">
-        Cancel Payment
-      </button>
-    </div>
-  </div>
+  <dialog id="cashfree-modal" aria-labelledby="modal-order-id" style="margin:auto;width:min(410px,92vw);padding:32px;border:0;background:#fff;color:#151515;text-align:center;box-shadow:0 18px 90px #0003">
+    <div style="font-size:11px;letter-spacing:.25em;text-transform:uppercase">ALLEYRICH</div>
+    <h2 id="modal-pay-amount" style="font-size:2rem;margin:20px 0 6px"></h2>
+    <div id="modal-order-id" style="font-size:12px;overflow-wrap:anywhere"></div>
+    <p id="pay-message" role="status" style="margin:20px 0;font-size:14px;line-height:1.6"></p>
+    <button type="button" id="open-gateway" class="btn-complete" onclick="confirmCashfreePayment()">Continue to Cashfree</button>
+    <button type="button" id="close-gateway" onclick="document.getElementById('cashfree-modal').close()" style="background:none;border:0;padding:14px 0 0;cursor:pointer">Back to checkout</button>
+  </dialog>
+  <style>#cashfree-modal::backdrop {background:rgba(0,0,0,.55)}</style>
 
   <script src="/assets/js/auth.js?v=bag29"></script>
   <script>
@@ -367,14 +344,24 @@
     let appliedDiscountAmount = 0;
     let appliedDiscountCode = "";
     let appliedFreeShipping = false;
-    let selectedPayment = 'cashfree';
+    const gatewayMode = document.querySelector('meta[name="cashfree-mode"]')?.content || 'disabled';
+    const onlineEnabled = ['production','sandbox'].includes(gatewayMode);
+    let selectedPayment = onlineEnabled ? 'cashfree' : 'cod';
+    let paymentBusy = false;
+    let lastRequest = '';
+    const paymentDialog = document.getElementById('cashfree-modal');
+    const payMessage = document.getElementById('pay-message');
+    paymentDialog.addEventListener('cancel',event => { if (paymentBusy) event.preventDefault(); });
     let cashfreePaymentSessionId = null;
     let currentCreatedOrderId = null;
     let checkoutVerificationToken = null;
 
     function selectPayment(mode) {
-      if (submitting) return;
+      if (submitting || paymentBusy) return;
+      if (!onlineEnabled) mode = 'cod';
+      if (mode !== selectedPayment) resetCheckoutIdempotency();
       selectedPayment = mode;
+      document.getElementById('pay-' + mode + '-input').checked = true;
       if (checkoutItems.length) refreshQuote();
       document.getElementById('opt-cashfree').classList.toggle('active', mode === 'cashfree');
       document.getElementById('opt-cod').classList.toggle('active', mode === 'cod');
@@ -434,7 +421,15 @@
       // Check URL params for express checkout payment method
       const urlParams = new URLSearchParams(window.location.search);
       const methodParam = (urlParams.get('method') || '').toLowerCase();
-      if (methodParam === 'cod') {
+      if (!onlineEnabled) {
+        document.getElementById('opt-cashfree').style.display = 'none';
+        if (methodParam === 'upi' || methodParam === 'cashfree') {
+          const info = document.createElement('p');
+          info.textContent = 'Online payments are unavailable. You can choose cash on delivery.';
+          document.getElementById('opt-cod').before(info);
+        }
+      }
+      if (!onlineEnabled || methodParam === 'cod') {
         selectPayment('cod');
       } else if (methodParam === 'upi' || methodParam === 'cashfree') {
         selectPayment('cashfree');
@@ -599,10 +594,12 @@
     let checkoutIdempotencyKey = generateIdempKey();
     function resetCheckoutIdempotency() {
       checkoutIdempotencyKey = generateIdempKey();
+      currentCreatedOrderId = cashfreePaymentSessionId = checkoutVerificationToken = null;
     }
 
     async function clearCartAfterOrder() {
       try {
+        if (cartSnapshot !== (localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1'))) return;
         localStorage.removeItem('bag_pending');
         localStorage.removeItem('alleyrich_cart');
         localStorage.removeItem('alleyrich_cart_v1');
@@ -647,10 +644,18 @@
         return;
       }
 
-      if (submitting || !quote) return;
+      if (submitting || paymentBusy || (!quote && !cashfreePaymentSessionId)) return;
       if (!state || !/^\d{6}$/.test(pincode) || !/^(?:91)?[6-9]\d{9}$/.test(phone.replace(/\D/g,'')) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
         return alert('Check your email, Indian mobile number, state and six-digit pincode.');
       if (cartSnapshot !== (localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1'))) return location.reload();
+      const request = JSON.stringify([name,phone,email,address,city,state,pincode,cartSnapshot,selectedPayment,appliedDiscountCode]);
+      if (lastRequest && lastRequest !== request) resetCheckoutIdempotency();
+      lastRequest = request;
+      if (selectedPayment === 'cashfree' && currentCreatedOrderId && cashfreePaymentSessionId) {
+        paymentDialog.showModal();
+        return;
+      }
+      if (!quote) return;
       const previous = quote;
       submitting = true;
       if (!await refreshQuote()) { submitting = false; return; }
@@ -667,8 +672,8 @@
           handle: i.handle || undefined,
           variantId: i.variantId || undefined,
           title: i.title,
-          size: i.size || 'M',
-          price: Number(i.price || i.variants?.[0]?.price || 1899),
+          size: i.size,
+          price: Number(i.price),
           quantity: i.quantity || 1,
           image: i.image || i.images?.[0]?.src || ''
         })),
@@ -699,6 +704,7 @@
         const data = await res.json();
 
         if (data.success && data.order) {
+          if (/cashfree/i.test(data.order.paymentMethod) !== (selectedPayment === 'cashfree')) throw Error('Payment method changed. Please check your orders.');
           currentCreatedOrderId = data.order.id;
           if (data.order.paymentSessionId) cashfreePaymentSessionId = data.order.paymentSessionId;
           else if (!data.idempotentReplay) cashfreePaymentSessionId = null;
@@ -710,14 +716,22 @@
             const authoritativeTotal = data.order.total ?? total;
             document.getElementById('modal-pay-amount').textContent = `Rs. ${authoritativeTotal.toLocaleString('en-IN')}`;
             document.getElementById('modal-order-id').textContent = `Order ID: ${currentCreatedOrderId}`;
-            document.getElementById('cashfree-modal').style.display = 'flex';
+            if (data.order.paymentStatus === 'Paid') {
+              await clearCartAfterOrder();
+              location.assign('/order-success?orderId=' + encodeURIComponent(currentCreatedOrderId));
+              return;
+            }
+            if (!checkoutVerificationToken || !cashfreePaymentSessionId) throw Error('Check order ' + currentCreatedOrderId + ' before retrying.');
+            payMessage.textContent = 'Choose UPI, card or net banking in the Cashfree checkout window.';
+            document.getElementById('open-gateway').textContent = 'Continue to Cashfree';
+            paymentDialog.showModal();
           } else {
             // COD - clear local & cloud cart before redirect
             await clearCartAfterOrder();
             window.location.href = `/order-success?orderId=${currentCreatedOrderId}`;
           }
         } else {
-          resetCheckoutIdempotency();
+          if (!data.retrySameKey && res.status < 500) resetCheckoutIdempotency();
           alert('Failed to create order: ' + (data.message || 'Unknown error'));
         }
       } catch (err) {
@@ -725,46 +739,51 @@
       } finally {
         submitting = false;
         submitBtn.disabled = false;
-        selectPayment(selectedPayment);
+        submitBtn.textContent = selectedPayment === 'cashfree' ? 'COMPLETE ORDER & PAY' : 'CONFIRM CASH ON DELIVERY ORDER';
       }
     }
 
     async function confirmCashfreePayment() {
-      if (!currentCreatedOrderId || !cashfreePaymentSessionId || !window.Cashfree) {
-        alert('Online payment is not ready. Please try again or choose COD.');
+      if (paymentBusy || !currentCreatedOrderId || !cashfreePaymentSessionId) return;
+      const button = document.getElementById('open-gateway');
+      const close = document.getElementById('close-gateway');
+      const id = currentCreatedOrderId;
+      if (!window.Cashfree) {
+        payMessage.textContent = 'The payment window could not load. Check your connection and retry.';
         return;
       }
+      paymentBusy = button.disabled = close.disabled = true;
       try {
         try {
-          if (checkoutVerificationToken) {
-            sessionStorage.setItem('cf_verify_' + currentCreatedOrderId, checkoutVerificationToken);
-          }
+          sessionStorage.setItem('cf_verify_' + id,checkoutVerificationToken);
+          sessionStorage.setItem('cf_bag_' + id,cartSnapshot);
         } catch (_) {}
-        const cashfree = window.Cashfree({ mode: window.location.hostname === 'alleyrich.com' || window.location.hostname === 'www.alleyrich.com' ? 'production' : 'sandbox' });
-        const cfResult = await cashfree.checkout({ paymentSessionId: cashfreePaymentSessionId, redirectTarget: '_modal' });
-        if (cfResult && cfResult.error) {
-          throw new Error(cfResult.error.message || 'Payment window was closed before completing payment.');
+        if (button.dataset.verify !== id) {
+          paymentDialog.close();
+          const result = await window.Cashfree({mode:gatewayMode}).checkout({paymentSessionId:cashfreePaymentSessionId,redirectTarget:'_modal'});
+          if (result?.error) throw Error(result.error.message || 'Payment window closed. You can retry this order.');
+          button.dataset.verify = id;
         }
+        payMessage.textContent = 'Checking your payment…';
+        if (!paymentDialog.open) paymentDialog.showModal();
         const res = await fetch('/api/checkout/verify-payment', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            orderId: currentCreatedOrderId,
-            checkoutToken: checkoutVerificationToken
-          })
+          method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({orderId:id,checkoutToken:checkoutVerificationToken})
         });
         const data = await res.json();
-        if (!res.ok || !data.success) throw new Error(data.message || 'Payment was not confirmed');
-        try { sessionStorage.removeItem('cf_verify_' + currentCreatedOrderId); } catch (_) {}
+        if (!res.ok || !data.success || data.order?.paymentStatus !== 'Paid') throw Error('Payment unconfirmed. Check again before making another payment.');
+        try { sessionStorage.removeItem('cf_verify_'+id); sessionStorage.removeItem('cf_bag_'+id); } catch (_) {}
         await clearCartAfterOrder();
-        window.location.href = `/order-success?orderId=${currentCreatedOrderId}&cashfree=paid`;
+        location.assign('/order-success?orderId='+encodeURIComponent(id));
       } catch (err) {
-        alert('Payment verification error: ' + err.message);
+        payMessage.textContent = err.message;
+        button.textContent = button.dataset.verify === id ? 'Check payment status' : 'Retry payment';
+        if (!paymentDialog.open) paymentDialog.showModal();
+      } finally {
+        paymentBusy = button.disabled = close.disabled = false;
       }
     }
 
-    
     let pincodeDebounce = null;
     async function checkPincodeDelivery(pin) {
       const badge = document.getElementById('pincode-status-badge');

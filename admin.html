@@ -1156,23 +1156,30 @@
       text-align: right;
     }
 
-    /* Invoice Printable Styles */
+    /* Keep the dark dashboard and modal layout out of the printed bill. */
     @media print {
-      body * {
-        visibility: hidden;
+      html, body {
+        background: #fff !important;
+        display: block !important;
+        height: auto !important;
+        min-height: 0 !important;
+        overflow: visible !important;
+      }
+      body > :not(#invoice-print-area) { display: none !important; }
+      #invoice-print-area {
+        position: static;
+        width: 100%;
+        padding: 1.5rem;
+        overflow-wrap: anywhere;
       }
       #invoice-print-area, #invoice-print-area * {
-        visibility: visible;
-      }
-      #invoice-print-area {
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: 100%;
         background: #fff !important;
-        color: #000 !important;
-        padding: 2rem;
+        color: #111 !important;
+        box-shadow: none !important;
       }
+      #invoice-print-area tr, #invoice-print-area tfoot { break-inside: avoid; }
+      #invoice-print-area tfoot { display: table-row-group; }
+      #invoice-print-area tfoot tr:last-child { border-top: 2px solid #111; }
     }
 
     /* Responsive Header & Layout System */
@@ -5177,17 +5184,23 @@ const Admin = {
     if (!order) return;
 
     const area = document.getElementById('invoice-print-area');
+    const rupees = value => Number(value).toLocaleString('en-IN',{style:'currency',currency:'INR'});
+    const unit = item => item.price ?? (item.price_paise != null ? item.price_paise/100 : null);
+    const lines = [
+      ['Subtotal',order.subtotal ?? order.subtotal_paise/100],['Shipping',order.shipping ?? order.shipping_paise/100],['Discount',-Number(order.discount ?? order.discount_paise/100)],
+      ['COD fee',order.codFee ?? order.cod_fee_paise/100],['Tax',order.tax ?? order.tax_paise/100]
+    ].filter(([name,value]) => Number.isFinite(Number(value)) && (Number(value) || name === 'Shipping'));
     area.innerHTML = `
       <div style="max-width:800px;margin:auto;font-family:sans-serif;color:#000;">
         <div style="display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:1rem;margin-bottom:1.5rem;">
           <div>
             <h1 style="font-family:'Shippori Mincho B1', serif;font-size:2rem;letter-spacing:0.2em;margin:0;">ALLEYRICH</h1>
-            <p style="margin:2px 0;font-size:0.85rem;">Official High-End Streetwear Brand</p>
-            <p style="margin:2px 0;font-size:0.85rem;">GSTIN: 27AABCG9182C1Z4 | Mumbai, MH</p>
+            <p style="margin:2px 0;font-size:0.85rem;">SD Garments</p>
+            <p style="margin:2px 0;font-size:0.85rem;">${this.esc(order.orderStatus || '')}</p>
           </div>
           <div style="text-align:right;">
-            <h2 style="margin:0;font-size:1.4rem;">TAX INVOICE</h2>
-            <p style="margin:2px 0;"><strong>Invoice #:</strong> ${this.esc(order.id)}</p>
+            <h2 style="margin:0;font-size:1.4rem;">ORDER BILL</h2>
+            <p style="margin:2px 0;"><strong>Order #:</strong> ${this.esc(order.id)}</p>
             <p style="margin:2px 0;"><strong>Date:</strong> ${this.esc(new Date(order.createdAt).toLocaleDateString('en-IN'))}</p>
           </div>
         </div>
@@ -5197,7 +5210,7 @@ const Admin = {
             <h4 style="margin:0 0 4px 0;text-transform:uppercase;font-size:0.85rem;">Billed / Shipped To:</h4>
             <p style="margin:2px 0;font-weight:bold;">${this.esc(order.customer?.name || 'Valued Customer')}</p>
             <p style="margin:2px 0;">${this.esc(order.customer?.address || 'India')}</p>
-            <p style="margin:2px 0;">${this.esc(order.customer?.city || '')} ${order.customer?.pincode ? '- ' + this.esc(order.customer?.pincode) : ''}</p>
+            <p style="margin:2px 0;">${this.esc([order.customer?.locality,order.customer?.city,order.customer?.state].filter(Boolean).join(', '))} ${order.customer?.pincode ? '- ' + this.esc(order.customer?.pincode) : ''}</p>
             <p style="margin:2px 0;">Phone: ${this.esc(order.customer?.phone || '-')}</p>
           </div>
           <div style="text-align:right;">
@@ -5223,21 +5236,22 @@ const Admin = {
                 <td style="padding:8px;color:#000;">${this.esc(item.title)}</td>
                 <td style="padding:8px;color:#000;">${this.esc(item.size || '—')}</td>
                 <td style="padding:8px;text-align:right;color:#000;">${Number(item.qty || item.quantity || 1)}</td>
-                <td style="padding:8px;text-align:right;color:#000;">₹${Number(item.price || order.total).toLocaleString('en-IN')}</td>
-                <td style="padding:8px;text-align:right;font-weight:bold;color:#000;">₹${Number((item.price || order.total) * (item.qty || item.quantity || 1)).toLocaleString('en-IN')}</td>
+                <td style="padding:8px;text-align:right;color:#000;">${unit(item) == null ? '—' : rupees(unit(item))}</td>
+                <td style="padding:8px;text-align:right;font-weight:bold;color:#000;">${unit(item) == null ? '—' : rupees(unit(item) * Number(item.quantity || item.qty || 1))}</td>
               </tr>
             `).join('')}
           </tbody>
           <tfoot>
+            ${lines.map(([name,value])=>`<tr><td colspan="4" style="text-align:right;padding:4px 8px">${name}</td><td style="text-align:right;padding:4px 8px">${rupees(value)}</td></tr>`).join('')}
             <tr>
               <td colspan="4" style="text-align:right;padding:8px;font-weight:bold;">Grand Total:</td>
-              <td style="text-align:right;padding:8px;font-weight:bold;font-size:1.1rem;">₹${Number(order.total).toLocaleString('en-IN')}</td>
+              <td style="text-align:right;padding:8px;font-weight:bold;font-size:1.1rem;">${rupees(order.total)}</td>
             </tr>
           </tfoot>
         </table>
 
         <div style="border-top:1px solid #eee;padding-top:1rem;font-size:13px;text-align:center;color:#666;">
-          Thank you for choosing ALLEYRICH. For queries, contact support@allyrich.com.
+          Thank you for choosing ALLEYRICH. For support, visit alleyrich.com.
         </div>
       </div>
     `;

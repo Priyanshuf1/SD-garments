@@ -19,6 +19,7 @@ yarn-error.log*
 
 # Test Suites & Scratch Files
 test_*.js
+tests/
 *.log
 .system_generated
 coverage

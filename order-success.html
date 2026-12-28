@@ -61,26 +61,27 @@
 
   <main style="padding: 0 1.5rem;">
     <div class="success-card">
-      <div class="check-circle">✓</div>
-      <h1 style="font-family:'Shippori Mincho B1', serif; font-size:1.75rem; font-weight:600; letter-spacing:0.18em; text-transform:uppercase; margin:0 0 8px;">Order Confirmed!</h1>
-      <p style="color:#666; font-size:0.95rem; margin:0 0 1.5rem;">Thank you for shopping with ALLEYRICH. We're packing your drop.</p>
+      <div class="check-circle" hidden style="display:none">✓</div>
+      <h1 style="font-family:'Shippori Mincho B1', serif; font-size:1.75rem; font-weight:600; letter-spacing:0.18em; text-transform:uppercase; margin:0 0 8px;">Checking order</h1>
+      <p style="color:#666; font-size:0.95rem; margin:0 0 1.5rem;">Please wait while we check your order.</p>
 
       <div style="background:#f9f9f9; border:1px solid #eee; border-radius:4px; padding:1.25rem; margin-bottom:1.75rem; text-align:left;">
         <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
           <span style="color:#666; font-size:0.85rem;">Order Number</span>
-          <strong id="display-order-id" style="font-family:'Instrument Sans', sans-serif; font-size:1rem;">GR-XXXX</strong>
+          <strong id="display-order-id" style="font-family:'Instrument Sans', sans-serif; font-size:1rem;">—</strong>
         </div>
         <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
-          <span style="color:#666; font-size:0.85rem;">Carrier & Dispatch</span>
-          <strong style="color:#2e7d32; font-size:0.85rem;">Delhivery Express Air Delivery</strong>
+          <span style="color:#666; font-size:0.85rem;">Payment status</span>
+          <strong id="payment-state" style="font-size:0.85rem;">Checking…</strong>
         </div>
         <div style="display:flex; justify-content:space-between;">
-          <span style="color:#666; font-size:0.85rem;">Estimated Arrival</span>
-          <span style="font-size:0.85rem; font-weight:700;">2 - 4 Business Days</span>
+          <span style="color:#666; font-size:0.85rem;">Order total</span>
+          <span id="order-total" style="font-size:0.85rem; font-weight:700;">—</span>
         </div>
       </div>
 
       <div style="display:flex; flex-direction:column; gap:10px; margin-bottom: 0.5rem;">
+        <button id="check-again" type="button" hidden style="padding:12px;background:white;color:#111;border:1px solid;cursor:pointer">Check status again</button>
         <a id="btn-track-delhivery" href="/pages/track-order.html" style="background:#000; color:#fff; text-decoration:none; padding:13px; font-weight:800; font-size:0.85rem; letter-spacing:0.05em; text-transform:uppercase; border-radius:3px; display:block; text-align:center;">TRACK SHIPMENT LIVE ➔</a>
         <a id="btn-whatsapp-updates" href="/contact/whatsapp?text=Hi%20ALLEYRICH,%20please%20send%20live%20WhatsApp%20updates" target="_blank" rel="noopener" style="background:#25D366; color:#000; text-decoration:none; padding:13px; font-weight:800; font-size:0.85rem; letter-spacing:0.05em; text-transform:uppercase; border-radius:3px; display:flex; align-items:center; justify-content:center; gap:8px;">
           <span>💬 GET LIVE UPDATES ON WHATSAPP</span>
@@ -95,7 +96,7 @@
 
   <script>
     const params = new URLSearchParams(window.location.search);
-    const orderId = params.get('orderId') || 'GR-1001';
+    const orderId = params.get('orderId') || '';
     document.getElementById('display-order-id').textContent = orderId;
     const trackBtn = document.getElementById('btn-track-delhivery');
     if (trackBtn && orderId) {
@@ -106,57 +107,62 @@
       waBtn.href = '/contact/whatsapp?text=' + encodeURIComponent('Hi ALLEYRICH, please send live WhatsApp delivery updates for order #' + orderId + '.');
     }
 
-    // Handle Cashfree return_url full-page redirect fallback cleanly
-    (async function verifyRedirectedCashfreePayment() {
+    const title = document.querySelector('.success-card h1');
+    const description = document.querySelector('.success-card p');
+    const again = document.getElementById('check-again');
+    const payment = document.getElementById('payment-state');
+    const check = document.querySelector('.check-circle');
+    async function checkOrder() {
+      again.hidden = true;
       try {
-        if (params.get('cashfree') === 'paid' && orderId) {
-          const pendingToken = sessionStorage.getItem('cf_verify_' + orderId);
-          if (!pendingToken) return;
-          const res = await fetch('/api/checkout/verify-payment', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ orderId, checkoutToken: pendingToken })
-          });
-          const data = await res.json().catch(() => ({}));
-          if (res.ok && data.success) {
-            sessionStorage.removeItem('cf_verify_' + orderId);
-            localStorage.removeItem('alleyrich_cart');
-            localStorage.removeItem('alleyrich_cart_v1');
-            const userRaw = localStorage.getItem('alleyrich_user');
-            const user = userRaw ? JSON.parse(userRaw) : null;
-            if (user) {
-              user.cart = [];
-              localStorage.setItem('alleyrich_user', JSON.stringify(user));
-            }
-            const token = localStorage.getItem('alleyrich_token');
-            if (token || user?.email || user?.id) {
-              fetch('/api/cart/sync', {
-                method: 'POST',
-                credentials: 'same-origin',
-                keepalive: true,
-                headers: {
-                  'Content-Type': 'application/json',
-                  ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-                },
-                body: JSON.stringify({ cart: [] })
-              }).catch(() => {});
-            }
-          } else if (res.status === 400) {
-            const title = document.querySelector('.success-card h1');
-            const subtitle = document.querySelector('.success-card p');
-            const checkCircle = document.querySelector('.check-circle');
-            if (title) title.textContent = 'Payment Pending / Unconfirmed';
-            if (subtitle) subtitle.textContent = 'We could not confirm payment for this order yet. If any amount was deducted, it will update automatically or you can retry at checkout.';
-            if (checkCircle) {
-              checkCircle.textContent = '!';
-              checkCircle.style.background = '#fff3cd';
-              checkCircle.style.color = '#856404';
-            }
-          }
+        if (!orderId) throw Error('No order number provided.');
+        let token;
+        try { token = sessionStorage.getItem('cf_verify_' + orderId); } catch (_) {}
+        if (token) {
+          await fetch('/api/checkout/verify-payment', {
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({orderId,checkoutToken:token})
+          }).catch(()=>{});
         }
-      } catch (_) {}
-    })();
+        const res = await fetch('/api/orders/track?id='+encodeURIComponent(orderId),{cache:'no-store'});
+        const {order} = await res.json();
+        if (!res.ok || !order || order.id !== orderId) throw Error('Order unavailable.');
+        const closed = /^(cancelled|refunded|returned)$/i.test(order.orderStatus);
+        const paid = order.paymentStatus === 'Paid';
+        const cod = /cash on delivery|\bcod\b/i.test(order.paymentMethod) && order.paymentStatus === 'Pending COD';
+        const confirmed = !closed && (paid || cod);
+        check.style.display = confirmed ? 'flex' : 'none';
+        check.hidden = !confirmed;
+        title.textContent = closed ? order.orderStatus : confirmed ? 'Order confirmed' : 'Confirmation pending';
+        description.textContent = closed ? 'Contact support if you need help with this order.' :
+          confirmed ? 'Thank you for shopping with ALLEYRICH. Track your order below.' :
+          'We haven’t confirmed this order yet. Check its status before paying again.';
+        payment.textContent = order.paymentStatus;
+        document.getElementById('order-total').textContent = Number(order.total).toLocaleString('en-IN',{style:'currency',currency:'INR'});
+        again.hidden = closed || confirmed;
+        if (token && paid && !closed) {
+          const snapshot = sessionStorage.getItem('cf_bag_' + orderId);
+          sessionStorage.removeItem('cf_verify_' + orderId);
+          sessionStorage.removeItem('cf_bag_' + orderId);
+          if (!snapshot || snapshot !== (localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1'))) return;
+          for (const key of ['alleyrich_cart','alleyrich_cart_v1','bag_pending']) localStorage.removeItem(key);
+          const user = JSON.parse(localStorage.getItem('alleyrich_user') || 'null');
+          if (user) localStorage.setItem('alleyrich_user',JSON.stringify({...user,cart:[]}));
+          const auth = localStorage.getItem('alleyrich_token');
+          if (auth || user) fetch('/api/cart/sync',{method:'POST',keepalive:true,
+            headers:{'Content-Type':'application/json',...(auth ? {Authorization:'Bearer '+auth} : {})},
+            body:JSON.stringify({cart:[]})}).catch(()=>{});
+        }
+      } catch (_) {
+        if (!check.hidden) return;
+        title.textContent = 'Order not verified';
+        description.textContent = 'Check your order number or contact support before placing another order.';
+        payment.textContent = 'Unconfirmed';
+        again.hidden = !orderId;
+      }
+    }
+    again.addEventListener('click',checkOrder);
+    checkOrder();
   </script>
   <script src="/assets/js/alleyrich-motion.js?v=20261129_motion" defer></script>
 </body>

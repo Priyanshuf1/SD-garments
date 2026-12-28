@@ -115,7 +115,6 @@ async function withReviewWriter(res, mutate) {
   return sendJson(res,503,{success:false,message:'Reviews are busy. Please retry shortly.'});
 }
 const otpCache = new Map();
-const cashfreeWebhookEvents = new Map();
 let orderMutationQueue = Promise.resolve();
 const FREE_SHIPPING_THRESHOLD = 1999;
 const DEFAULT_SHIPPING_FEE = Number.isFinite(Number(process.env.SHIPPING_FEE_INR)) ? Math.max(0, Number(process.env.SHIPPING_FEE_INR)) : 99;
@@ -147,6 +146,12 @@ function storefrontHtml(filePath) {
   let html = fs.readFileSync(filePath, 'utf8')
     .replace(/<head>/i, '<head><meta name="shipping-threshold" content="' + amount + '">')
     .replace(/(ON ORDERS OF ₹|Add Rs\. )1,999/g, '$1' + amount.toLocaleString('en-IN'));
+  if (path.basename(filePath) === 'checkout.html') {
+    const config = getCashfreeConfig();
+    const mode = !config ? 'disabled' : config.baseUrl.includes('sandbox.') ? 'sandbox' : 'production';
+    html = html.replace('<head>', '<head><meta name="cashfree-mode" content="' + mode + '">');
+    if (!config) html = html.replace(/<script[^>]+src="https:\/\/sdk\.cashfree\.com[^"]+"[^>]*><\/script>/,'');
+  }
   if (path.basename(filePath) === 'index.html' && Array.isArray(settings.homeTicker)) {
     const messages = settings.homeTicker.map(text => escapeHtml(String(text).trim())).filter(Boolean);
     if (!messages.length) html = html.replace(/<div class="news-band">[^\n]*/, '');
@@ -403,6 +408,11 @@ function customerOrderView(order) {
   if (!order || typeof order !== 'object') return order;
   const safe = { ...order, customer: publicCustomer(order.customer) };
   delete safe.checkoutTokenHash;
+  delete safe.raw_data;
+  delete safe.checkoutToken;
+  delete safe.paymentSessionId;
+  delete safe.idempotency_key;
+  delete safe.checkoutFingerprint;
   delete safe.cashfreeOrderId;
   delete safe.cashfreePaymentId;
   delete safe.inventoryReservedAt;
@@ -486,9 +496,7 @@ async function reserveInventory(items) {
   } else {
     success = await reserveLocalInventory(items);
   }
-  if (success) {
-    await redis.cacheDel('alleyrich:catalog:products:*');
-  }
+  if (success) await refreshStockCaches();
   return success;
 }
 
@@ -524,7 +532,14 @@ async function releaseInventory(items) {
       await releaseLocalInventory(items);
     }
   }
+  await refreshStockCaches();
+}
+
+async function refreshStockCaches() {
+  memoryProducts = null;
+  memoryProductsLastFetch = 0;
   await redis.cacheDel('alleyrich:catalog:products:*');
+  if (cluster.isWorker && process.connected) process.send({type:'catalog-updated'});
 }
 
 function parseRawBody(req, maxBytes = 1024 * 1024) {
@@ -1093,8 +1108,8 @@ async function getAllOrders() {
   return await inFlightOrdersPromise;
 }
 
-async function syncOrderToSupabase(order) {
-  if (db && db.isConfigured) {
+async function syncOrderToSupabase(order, skipPrimary = false) {
+  if (!skipPrimary && db && db.isConfigured) {
     try {
       await db.orders.create(order);
     } catch (e) {
@@ -1107,7 +1122,7 @@ async function syncOrderToSupabase(order) {
     const subtotalPaise = Math.round((Number(order.subtotal) || Number(order.total) || 0) * 100);
     const discountPaise = Math.round((Number(order.discount) || 0) * 100);
     const totalPaise = Math.round((Number(order.total) || 0) * 100);
-    const taxPaise = Math.round(totalPaise * 0.12);
+    const taxPaise = order.tax_paise ?? Math.round(Number(order.tax || 0) * 100);
 
     let status = (order.orderStatus || 'processing').toLowerCase();
     if (status === 'delivered') status = 'delivered';
@@ -1140,7 +1155,7 @@ async function syncOrderToSupabase(order) {
       guest_phone: order.customer?.phone || '',
       subtotal_paise: subtotalPaise,
       discount_paise: discountPaise,
-      shipping_paise: 0,
+      shipping_paise: order.shipping_paise ?? Math.round(Number(order.shipping || 0)*100),
       tax_paise: taxPaise,
       total_paise: totalPaise,
       status: status,
@@ -1561,7 +1576,7 @@ async function sendOrderConfirmationEmail(order) {
               <td style="color: #ffffff; text-align: right; padding: 4px 0;">₹${(order.subtotal || 0).toLocaleString('en-IN')}</td>
             </tr>
             <tr>
-              <td style="color: #888888; padding: 4px 0;">Express Shipping (19,000+ PIN Codes)</td>
+              <td style="color: #888888; padding: 4px 0;">Shipping</td>
               <td style="color: #4caf50; text-align: right; padding: 4px 0; font-weight: 700;">${Number(order.shipping || 0) > 0 ? '₹' + Number(order.shipping).toLocaleString('en-IN') : 'FREE'}</td>
             </tr>
             ${Number(order.discount || 0) > 0 ? `
@@ -1584,8 +1599,10 @@ async function sendOrderConfirmationEmail(order) {
               <td style="color: #ffffff; text-align: right; padding: 4px 0; font-weight: 700;">${escapeHtml(order.delhiveryWaybill)}</td>
             </tr>
             ` : ''}
+            ${[['COD fee',order.codFee],['Tax',order.tax]].filter(([,amount])=>Number(amount)>0).map(([name,amount])=>
+              `<tr><td>${name}</td><td style="text-align:right">₹${Number(amount).toLocaleString('en-IN')}</td></tr>`).join('')}
             <tr style="border-top: 1px solid #262626;">
-              <td style="color: #ffffff; font-weight: 800; font-size: 16px; padding: 12px 0 4px;">Total Bill (Incl. GST)</td>
+              <td style="color: #ffffff; font-weight: 800; font-size: 16px; padding: 12px 0 4px;">Order total</td>
               <td style="color: #ffffff; font-weight: 800; font-size: 16px; text-align: right; padding: 12px 0 4px;">₹${(order.total || 0).toLocaleString('en-IN')}</td>
             </tr>
           </table>
@@ -1596,7 +1613,7 @@ async function sendOrderConfirmationEmail(order) {
           <div style="color: #ffffff; font-weight: 700;">${escapeHtml(order.customer?.name || 'Valued Client')}</div>
           <div style="color: #cccccc;">
             ${escapeHtml(order.customer?.address || '')}${order.customer?.locality ? ', ' + escapeHtml(order.customer.locality) : ''}<br>
-            ${escapeHtml(order.customer?.city || 'Mumbai')}, ${escapeHtml(order.customer?.state || 'Maharashtra')} ${escapeHtml(order.customer?.pincode || '')}<br>
+            ${escapeHtml(order.customer?.city || '')}, ${escapeHtml(order.customer?.state || '')} ${escapeHtml(order.customer?.pincode || '')}<br>
             Phone: ${escapeHtml(order.customer?.phone || '+91 99999 99999')}
           </div>
         </div>
@@ -1612,7 +1629,7 @@ async function sendOrderConfirmationEmail(order) {
       </div>
 
       <div style="background: #000000; border-top: 1px solid #1a1a1a; padding: 20px 24px; text-align: center; font-size: 11px; color: #666666; line-height: 1.6;">
-        7-Day Doorstep Exchange Guarantee &bull; 100% Cotton Bio-Washed Apparel<br>
+        ALLEYRICH &bull; Order support<br>
         Need assistance? Reply directly to this email or chat with our 24/7 AI Concierge.<br>
         &copy; ${new Date().getFullYear()} ALLEYRICH India. All rights reserved.
       </div>
@@ -2438,10 +2455,11 @@ async function handleGetOrders(req, res, parsedUrl) {
 }
 
 function getCashfreeConfig() {
-  const appId = process.env.CASHFREE_APP_ID;
-  const secret = process.env.CASHFREE_SECRET_KEY;
+  const appId = process.env.CASHFREE_APP_ID?.trim();
+  const secret = process.env.CASHFREE_SECRET_KEY?.trim();
   if (!appId || !secret) return null;
-  const environment = String(process.env.CASHFREE_ENV || 'TEST').toUpperCase();
+  const environment = String(process.env.CASHFREE_ENV || 'TEST').trim().toUpperCase();
+  if (!['TEST','SANDBOX','PROD','PRODUCTION'].includes(environment)) return null;
   return {
     appId,
     secret,
@@ -2481,6 +2499,7 @@ async function createCashfreeOrder(req, order) {
       order_id: order.id,
       order_amount: order.total,
       order_currency: 'INR',
+      order_expiry_time: new Date(Date.now()+30*60*1000).toISOString(),
       customer_details: {
         customer_id: String(order.customer.email || order.customer.phone).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 50),
         customer_name: order.customer.name,
@@ -2488,7 +2507,7 @@ async function createCashfreeOrder(req, order) {
         customer_phone: order.customer.phone
       },
       order_meta: {
-        return_url: `${origin}/order-success?orderId={order_id}&cashfree=paid`
+        return_url: `${origin}/order-success?orderId={order_id}&cashfree=return`
       }
     })
   });
@@ -2505,22 +2524,161 @@ async function createCashfreeOrder(req, order) {
   };
 }
 
-async function verifyCashfreeOrder(order) {
-  const config = getCashfreeConfig();
-  if (!config) return { configured: false, verified: false };
-  const response = await cashfreeFetch(config, `/orders/${encodeURIComponent(order.id)}/payments`);
-  const payments = await response.json().catch(() => []);
-  if (!response.ok || !Array.isArray(payments)) return { configured: true, verified: false };
-  const successfulPayment = payments.find(payment =>
-    String(payment.payment_status).toUpperCase() === 'SUCCESS' &&
-    Math.abs(Number(payment.payment_amount) - Number(order.total)) < 0.01 &&
-    String(payment.payment_currency || 'INR').toUpperCase() === 'INR'
-  );
-  return {
-    configured: true,
-    verified: Boolean(successfulPayment),
-    paymentId: successfulPayment?.cf_payment_id || null
+// The browser, admin and signed webhook all settle against the same locked order.
+function paymentMatches(order, payment) {
+  const amount = Number(payment?.payment_amount);
+  return String(payment?.payment_status).toUpperCase() === 'SUCCESS' &&
+    !!payment.cf_payment_id && (!payment.order_id || String(payment.order_id) === String(order.id)) &&
+    payment.payment_currency === 'INR' && Number.isFinite(amount) && amount > 0 &&
+    Math.round(amount * 100) === Number(order.total_paise ?? Math.round(Number(order.total) * 100));
+}
+
+function closedForPayment(order) {
+  return order.inventoryReleasedAt || [order.status,order.orderStatus,order.paymentStatus].some(status =>
+    /^(cancelled|canceled|refunded|returned|failed)$/i.test(status));
+}
+
+async function loadPaymentOrder(id, client) {
+  if (db?.isConfigured) return db.orders.getById(id,client);
+  return readJsonFile('orders.json',[]).find(o => String(o.id) === String(id));
+}
+
+async function settleCashfree(res, id, payment, webhook) {
+  const save = async client => {
+    const order = await loadPaymentOrder(id,client);
+    if (!order) return {error:webhook ? 500 : 404,message:'Order unavailable.'};
+    if (!/cashfree/i.test(order.paymentMethod) || !paymentMatches(order,payment))
+      return {error:400,message:'Payment does not match this order.'};
+    if (closedForPayment(order)) return {error:409,message:'Order closed. Check payment with support.'};
+    if (order.paymentStatus === 'Paid') {
+      if (String(order.cashfreePaymentId) !== String(payment.cf_payment_id)) {
+        console.warn('Payment reconciliation required for order',id);
+        return {error:409,message:'A different payment is already recorded.'};
+      }
+      return {order,duplicate:true};
+    }
+    const paidAt = new Date().toISOString();
+    const patch = {paymentStatus:'Paid',status:'paid',cashfreePaymentId:String(payment.cf_payment_id),paidAt,updatedAt:paidAt};
+    if (client) {
+      const result = await client.query(
+        "UPDATE orders SET payment_status='Paid', status='paid', raw_data=COALESCE(raw_data,'{}'::jsonb) || $1::jsonb, updated_at=NOW() WHERE id=$2 RETURNING id",
+        [JSON.stringify(patch),id]);
+      if (!result.rowCount) throw Error('Missing order');
+      await db.payments.create({orderId:id,provider:'cashfree',providerOrderId:order.cashfreeOrderId || id,
+        providerPaymentId:patch.cashfreePaymentId,amountPaise:Math.round(Number(order.total)*100),status:'paid'},client);
+    } else {
+      const orders = readJsonFile('orders.json',[]);
+      const target = orders.find(o => String(o.id) === String(id));
+      if (!target) throw Error('Missing order');
+      Object.assign(target,patch);
+      if (!writeJsonFile('orders.json',orders)) throw Error('Failed payment save');
+    }
+    return {order:{...order,...patch},duplicate:false};
   };
+  const result = db?.isConfigured ? await db.runInTransaction(save) : await serializeOrderMutation(()=>save(null));
+  if (result.error) {
+    if (!res) throw Error(result.message);
+    if (webhook && result.error === 409) {
+      console.warn('Late payment requires reconciliation for order',id);
+      return sendJson(res,200,{success:true,processed:false,reason:result.message});
+    }
+    return sendJson(res,result.error,{success:false,message:result.message});
+  }
+  const {order,duplicate} = result;
+  if (!duplicate) {
+    memoryOrders = null;
+    memoryOrdersLastFetch = 0;
+    if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
+    if (order.idempotency_key) await redis.cacheSet('idempotency:'+order.idempotency_key,{id:order.id},86400).catch(()=>{});
+    if (supabase.isConfigured) await syncOrderToSupabase(order,true);
+    sendOrderConfirmationEmail(order).catch(()=>console.warn('Receipt delivery failed for order',id));
+  }
+  if (!res) return;
+  return sendJson(res,200,webhook ? {success:true,processed:!duplicate,duplicate} :
+    {success:true,message:'Payment confirmed.',order:customerOrderView(order)});
+}
+
+function releaseLocalCoupon(order) {
+  if (!order.discountCode) return;
+  const discounts = readJsonFile('discounts.json',[]);
+  const coupon = discounts.find(d=>String(d.code).toUpperCase()===String(order.discountCode).toUpperCase());
+  if (coupon) {
+    coupon.usageCount = Math.max(0,Number(coupon.usageCount || 0)-1);
+    writeJsonFile('discounts.json',discounts);
+  }
+}
+
+async function cancelUnpaidReservation(order) {
+  const changed = await db.runInTransaction(async client=>{
+    const current = await db.orders.getById(order.id,client);
+    if (!current || current.status !== 'payment_pending' || current.paymentStatus !== 'Pending' ||
+        current.inventoryReleasedAt || current.trackingNumber) return false;
+    for (const item of current.items) {
+      if (item.variantId && !await db.variants.incrementStock(item.variantId,item.quantity,client))
+        throw Error('Unable to restore reserved stock');
+    }
+    if (current.discountCode) {
+      await client.query(`WITH removed AS (DELETE FROM coupon_usages WHERE order_id=$1 RETURNING coupon_code)
+        UPDATE coupons SET usage_count=GREATEST(0,usage_count-1) WHERE code IN (SELECT coupon_code FROM removed)`,[current.id]);
+    }
+    const patch = {status:'cancelled',orderStatus:'Cancelled',paymentStatus:'Failed',inventoryReleasedAt:new Date().toISOString()};
+    await client.query("UPDATE orders SET status='cancelled', fulfillment_status='Cancelled', payment_status='Failed', raw_data=COALESCE(raw_data,'{}'::jsonb) || $1::jsonb, updated_at=NOW() WHERE id=$2",
+      [JSON.stringify(patch),current.id]);
+    return true;
+  });
+  if (changed) {
+    memoryOrders = null;
+    memoryOrdersLastFetch = 0;
+    if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
+    await refreshStockCaches();
+  }
+  return changed;
+}
+
+// Only expire a hold after checking the gateway. An active session can still be paid.
+async function mayReleasePaymentHold(order) {
+  if (!/cashfree/i.test(order.paymentMethod)) return true;
+  const config = getCashfreeConfig();
+  if (!config) return false;
+  const path = '/orders/'+encodeURIComponent(order.id);
+  const response = await cashfreeFetch(config,path);
+  if (!response.ok) return false;
+  const remote = await response.json();
+  if (String(remote.order_id) !== String(order.id)) return false;
+  const history = await cashfreeFetch(config,path+'/payments');
+  if (!history.ok) return false;
+  const attempts = await history.json();
+  if (!Array.isArray(attempts)) return false;
+  const paid = attempts.find(p => paymentMatches(order,p));
+  if (paid) {
+    await settleCashfree(null,order.id,paid,false);
+    return false;
+  }
+  return ['EXPIRED','TERMINATED'].includes(remote.order_status) &&
+    attempts.every(p=>['FAILED','USER_DROPPED','CANCELLED','VOID'].includes(p.payment_status));
+}
+
+async function handleCashfreeVerify(req,res,id,checkoutToken = null) {
+  try {
+    const order = await loadPaymentOrder(id);
+    if (!order) return sendJson(res,404,{success:false,message:'Order not found.'});
+    if (checkoutToken !== null && !isCheckoutTokenValid(order,checkoutToken))
+      return sendJson(res,401,{success:false,message:'Invalid checkout verification credential.'});
+    if (!/cashfree/i.test(order.paymentMethod)) return sendJson(res,400,{success:false,message:'This is not a Cashfree order.'});
+    if (closedForPayment(order)) return sendJson(res,409,{success:false,message:'Order closed. Check with support.'});
+    if (order.paymentStatus === 'Paid') return sendJson(res,200,{success:true,order:customerOrderView(order)});
+    const config = getCashfreeConfig();
+    if (!config) return sendJson(res,503,{success:false,message:'Online payments are not configured.'});
+    const response = await cashfreeFetch(config,'/orders/'+encodeURIComponent(order.id)+'/payments');
+    const attempts = await response.json();
+    if (!response.ok || !Array.isArray(attempts)) throw Error('Payment lookup failed');
+    const payment = attempts.find(attempt => paymentMatches(order,attempt));
+    if (!payment) return sendJson(res,400,{success:false,message:'Payment has not been confirmed yet.'});
+    return await settleCashfree(res,order.id,payment,false);
+  } catch (err) {
+    console.warn('Payment verification unavailable for order',id,err.name);
+    return sendJson(res,502,{success:false,message:'Payment verification unavailable. Check the same order again before paying.'});
+  }
 }
 
 
@@ -2770,7 +2928,19 @@ async function calculateAuthoritativeCart(cartData, client = null) {
   };
 }
 
-async function handleCreateOrder(req, res, isCheckout = false, manual = false) {
+const checkoutWrites = new Set();
+async function handleCreateOrder(req,res,isCheckout = false,manual = false) {
+  const key = cleanText(req.headers['idempotency-key'] || req.headers['x-idempotency-key'] || '',128);
+  if (key && checkoutWrites.has(key)) return sendJson(res,409,{success:false,retrySameKey:true,message:'Your order is being saved. Retry shortly.'});
+  if (key) checkoutWrites.add(key);
+  try {
+    return await createOrderOnce(req,res,isCheckout,manual,key);
+  } finally {
+    if (key) checkoutWrites.delete(key);
+  }
+}
+
+async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
   const clientIp = security.getClientIp(req);
   const turnstileCheck = await security.verifyTurnstileToken(req.headers['cf-turnstile-response'] || '', clientIp);
   if (!turnstileCheck.success) {
@@ -2782,54 +2952,36 @@ async function handleCreateOrder(req, res, isCheckout = false, manual = false) {
   }
 
   // Idempotency check
-  const idempotencyKey = cleanText(req.headers['idempotency-key'] || req.headers['x-idempotency-key'] || '', 128);
   if (IDEMPOTENCY_REQUIRED && !idempotencyKey && isCheckout) {
     return sendJson(res, 400, { success: false, message: 'Idempotency-Key header is required for checkout.' });
   }
 
-  if (idempotencyKey) {
-    // 1. Check Redis idempotency cache (scoped strictly to this idempotency key)
-    try {
-      const cachedOrder = await redis.cacheGet(`idempotency:${idempotencyKey}`);
-      if (cachedOrder) {
-        const orderObj = typeof cachedOrder === 'string' ? JSON.parse(cachedOrder) : cachedOrder;
-        const safeReplay = customerOrderView(orderObj);
-        const replayStatus = String(orderObj.status || '').toLowerCase();
-        if (orderObj.paymentSessionId && (replayStatus === 'payment_pending' || orderObj.paymentStatus === 'Pending')) {
-          safeReplay.paymentSessionId = orderObj.paymentSessionId;
-        }
-        return sendJson(res, 200, {
-          success: true,
-          orderId: orderObj.id,
-          order: safeReplay,
-          idempotentReplay: true
-        }, { 'X-Cache-Lookup': 'HIT-IDEMPOTENCY' });
-      }
-    } catch (_) {}
-
-    // 2. Check Database idempotency
-    if (db && db.isConfigured && db.orders && typeof db.orders.getByIdempotencyKey === 'function') {
-      try {
-        const existing = await db.orders.getByIdempotencyKey(idempotencyKey);
-        if (existing) {
-          await redis.cacheSet(`idempotency:${idempotencyKey}`, existing, 86400).catch(() => {});
-          const safeReplay = customerOrderView(existing);
-          const replayStatus = String(existing.status || '').toLowerCase();
-          if (existing.paymentSessionId && (replayStatus === 'payment_pending' || existing.paymentStatus === 'Pending')) {
-            safeReplay.paymentSessionId = existing.paymentSessionId;
-          }
-          return sendJson(res, 200, {
-            success: true,
-            orderId: existing.id,
-            order: safeReplay,
-            idempotentReplay: true
-          }, { 'X-Cache-Lookup': 'HIT-IDEMPOTENCY' });
-        }
-      } catch (_) {}
-    }
-  }
-
   const payload = await parseBody(req);
+  const checkoutFingerprint = hashSecret(JSON.stringify([manual,isCheckout,payload]));
+  async function replayOrder() {
+    const cached = await redis.cacheGet('idempotency:'+idempotencyKey).catch(()=>null);
+    const record = typeof cached === 'string' ? JSON.parse(cached) : cached;
+    const found = db?.isConfigured ? await db.orders.getByIdempotencyKey(idempotencyKey)
+      : readJsonFile('orders.json',[]).find(row=>row.idempotency_key===idempotencyKey);
+    if (!found && !record) return false;
+    const order = found && db?.isConfigured ? await db.orders.getById(found.id) : found;
+    if (!order || order.checkoutFingerprint !== checkoutFingerprint || closedForPayment(order)) {
+      sendJson(res,409,{success:false,message:'This checkout has changed or closed. Review your order before trying again.'});
+      return true;
+    }
+    const view = customerOrderView(order);
+    if (order.paymentStatus === 'Pending' && /cashfree/i.test(order.paymentMethod)) {
+      if (record?.id !== order.id || !record.paymentSessionId || !isCheckoutTokenValid(order,record.checkoutToken)) {
+        sendJson(res,409,{success:false,retrySameKey:true,message:'Payment session unavailable for '+order.id+'. Check its status before placing another order.'});
+        return true;
+      }
+      view.paymentSessionId = record.paymentSessionId;
+      view.checkoutToken = record.checkoutToken;
+    }
+    sendJson(res,200,{success:true,idempotentReplay:true,orderId:order.id,order:view});
+    return true;
+  }
+  if (idempotencyKey && await replayOrder()) return;
   const rawCustomer = payload.customer && typeof payload.customer === 'object' ? payload.customer : {};
   const customer = {
     name: cleanText(rawCustomer.name, 120),
@@ -2872,6 +3024,12 @@ async function handleCreateOrder(req, res, isCheckout = false, manual = false) {
     }
   }
   const isCashfree = String(payload.paymentMethod || '').toLowerCase().includes('cashfree');
+  if (isCashfree && (!customer.state || !customer.city)) return sendJson(res,400,{success:false,message:'Enter delivery city and state.'});
+  if (isCashfree && !getCashfreeConfig()) {
+    return sendJson(res,503,{success:false,message:'Online payments are not available yet. Please choose COD.'});
+  }
+  if (isCheckout && payload.total != null && Math.round(Number(payload.total)*100) !== cart.total_paise)
+    return sendJson(res,409,{success:false,message:'Your total changed. Review it before continuing.'});
   const orderId = generateOrderId();
   const checkoutToken = crypto.randomBytes(32).toString('base64url');
   const identity = await getAuthenticatedIdentity(req);
@@ -2894,6 +3052,7 @@ async function handleCreateOrder(req, res, isCheckout = false, manual = false) {
     tax_paise: cart.tax_paise,
     total_paise: cart.total_paise,
     idempotency_key: idempotencyKey || null,
+    checkoutFingerprint,
     discountCode: cart.coupon?.code || null,
     paymentMethod: isCashfree ? 'Cashfree Online Payment' : 'Cash on Delivery (COD)',
     paymentStatus: isCashfree ? 'Pending' : 'Pending COD',
@@ -3005,49 +3164,12 @@ async function handleCreateOrder(req, res, isCheckout = false, manual = false) {
         String(txErr.constraint || '').toLowerCase().includes('idempotency')
       );
       if (isUniqueViolation) {
-        if (idempotencyKey && db.orders && typeof db.orders.getByIdempotencyKey === 'function') {
-          try {
-            const existing = await db.orders.getByIdempotencyKey(idempotencyKey);
-            if (existing) {
-              const safeReplay = customerOrderView(existing);
-              const cachedReplay = await redis.cacheGet(`idempotency:${idempotencyKey}`).catch(() => null);
-              const cachedObj = typeof cachedReplay === 'string' ? (() => { try { return JSON.parse(cachedReplay); } catch (_) { return null; } })() : cachedReplay;
-              const replayStatus = String(existing.status || '').toLowerCase();
-              const retrySessionId = cachedObj?.paymentSessionId || existing.paymentSessionId;
-              if (retrySessionId && (replayStatus === 'payment_pending' || existing.paymentStatus === 'Pending')) {
-                safeReplay.paymentSessionId = retrySessionId;
-              }
-              return sendJson(res, 200, {
-                success: true,
-                orderId: existing.id,
-                order: safeReplay,
-                idempotentReplay: true
-              }, { 'X-Cache-Lookup': 'HIT-IDEMPOTENCY-23505' });
-            }
-          } catch (_) {}
-        }
+        if (idempotencyKey && await replayOrder()) return;
         return sendJson(res, 409, { success: false, message: 'Duplicate order submission detected. Please refresh your orders.' });
       }
-      console.warn('DB transactional order creation error:', txErr.message);
-      if (process.env.ALLOW_JSON_FALLBACK === 'false') {
-        return sendJson(res, txErr.statusCode || 500, {
-          success: false,
-          message: txErr.message || 'Unable to process order transaction. Please try again.'
-        });
-      }
-      // Graceful fallback to local memory/disk reservation
-      const inventoryReserved = await reserveInventory(cart.items);
-      if (!inventoryReserved) {
-        return sendJson(res, 409, { success: false, message: 'One or more items became unavailable. Please refresh your bag and try again.' });
-      }
-      if (cart.coupon) {
-        const discounts = readJsonFile('discounts.json', []);
-        const d = discounts.find(x => String(x.code).toUpperCase() === cart.coupon.code);
-        if (d) {
-          d.usageCount = (Number(d.usageCount) || 0) + 1;
-          writeJsonFile('discounts.json', discounts);
-        }
-      }
+      console.warn('DB transactional order creation error:', txErr.name);
+      // Never reserve an alternative inventory after a failed database transaction.
+      return sendJson(res,503,{success:false,message:'Could not save this order. Please retry shortly.'});
     }
   } else {
     // Fallback / Local mode
@@ -3076,24 +3198,21 @@ async function handleCreateOrder(req, res, isCheckout = false, manual = false) {
     }
   }
 
+  if (dbTxSucceeded) await refreshStockCaches();
+
   // Handle gateway if online payment
   if (isCashfree) {
     let gatewayOrder;
     try {
       gatewayOrder = await createCashfreeOrder(req, newOrder);
+      if (!gatewayOrder.configured) throw Error('Payment unavailable');
     } catch (error) {
-      await releaseInventory(cart.items).catch(() => {});
-      if (dbTxSucceeded && db && db.isConfigured && db.orders) {
-        await db.orders.updateStatus(orderId, { status: 'cancelled', payment_status: 'Failed', fulfillment_status: 'Cancelled' }).catch(() => {});
+      if (dbTxSucceeded) await cancelUnpaidReservation(newOrder);
+      else {
+        await releaseInventory(cart.items);
+        releaseLocalCoupon(newOrder);
       }
-      return sendJson(res, error.statusCode || 502, { success: false, message: 'Unable to initialise the payment gateway. Please try again.' });
-    }
-    if (!gatewayOrder.configured) {
-      await releaseInventory(cart.items).catch(() => {});
-      if (dbTxSucceeded && db && db.isConfigured && db.orders) {
-        await db.orders.updateStatus(orderId, { status: 'cancelled', payment_status: 'Failed', fulfillment_status: 'Cancelled' }).catch(() => {});
-      }
-      return sendJson(res, 503, { success: false, message: 'Online payments are temporarily unavailable. Please choose COD.' });
+      return sendJson(res,error.statusCode || 502,{success:false,message:'Unable to initialise the payment gateway. Please try again.'});
     }
     newOrder.cashfreeOrderId = gatewayOrder.cashfreeOrderId;
     paymentSessionId = gatewayOrder.paymentSessionId;
@@ -3105,17 +3224,23 @@ async function handleCreateOrder(req, res, isCheckout = false, manual = false) {
   }
 
   // Persist order in JSON/memory for instant reads & fallback sync
-  const orders = await getAllOrders();
+  const orders = (await getAllOrders()).filter(o => String(o.id) !== String(newOrder.id));
   orders.unshift(newOrder);
   memoryOrders = orders;
   memoryOrdersLastFetch = Date.now();
   if (process.env.ALLOW_JSON_FALLBACK !== 'false' || !dbTxSucceeded) {
-    writeJsonFile('orders.json', orders);
+    if (!writeJsonFile('orders.json', orders) && !dbTxSucceeded) {
+      memoryOrders = null;
+      await releaseInventory(cart.items);
+      releaseLocalCoupon(newOrder);
+      return sendJson(res,503,{success:false,message:'Order could not be saved. No payment was taken.'});
+    }
   }
-  await syncOrderToSupabase(newOrder);
+  if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
+  await syncOrderToSupabase(newOrder,dbTxSucceeded);
 
   if (idempotencyKey) {
-    const idempRecord = paymentSessionId ? { ...newOrder, paymentSessionId } : newOrder;
+    const idempRecord = paymentSessionId ? {id:orderId,paymentSessionId,checkoutToken} : {id:orderId};
     await redis.cacheSet(`idempotency:${idempotencyKey}`, idempRecord, 86400).catch(() => {});
   }
 
@@ -3167,8 +3292,8 @@ async function handleCreateOrder(req, res, isCheckout = false, manual = false) {
     }
   } catch (_) {}
 
-  // Asynchronous confirmation email
-  sendOrderConfirmationEmail(newOrder).catch(err => {
+  // Online orders receive their confirmation only after durable settlement.
+  if (!isCashfree) sendOrderConfirmationEmail(newOrder).catch(err => {
     console.warn('⚠️ [ASYNC ORDER EMAIL WARNING]:', err.message);
   });
 
@@ -3195,6 +3320,12 @@ async function handleUpdateOrder(req, res, id) {
   if (activeAwb && ((payload.trackingNumber !== undefined && String(payload.trackingNumber) !== String(activeAwb)) ||
       ['Processing','Pending','Cancelled'].includes(payload.orderStatus))) {
     return sendJson(res,409,{success:false,message:'Cancel the active Delhivery shipment before changing its waybill or resetting the order.'});
+  }
+
+  if (/cashfree/i.test(order.paymentMethod) && (payload.paymentMethod ||
+      (payload.paymentStatus && payload.paymentStatus !== order.paymentStatus && payload.paymentStatus !== 'Refunded') ||
+      (['Shipped','Delivered'].includes(payload.orderStatus) && order.paymentStatus !== 'Paid'))) {
+    return sendJson(res,409,{success:false,message:'Verify payment through Cashfree before fulfillment.'});
   }
 
   // Phase 3: Sensitive Action Re-Authentication for Refunds
@@ -3397,16 +3528,16 @@ async function handleShipment(res, id, action) {
 function generatePrintablePackingSlip(order, waybill) {
   const cust = order.customer || {};
   const items = Array.isArray(order.items) ? order.items : [];
-  const isCod = String(order.paymentMethod || '').toLowerCase().includes('cod');
+  const isCod = /\bcod\b|cash on delivery/i.test(order.paymentMethod) && order.paymentStatus !== 'Paid';
   const paymentMode = isCod ? 'COD' : 'PREPAID';
   const codAmount = isCod ? (order.total || 0) : 0;
-  const pin = cust.pincode || '209721';
+  const pin = cust.pincode || '—';
   const orderDate = new Date(order.createdAt || Date.now()).toLocaleDateString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric'
   });
 
   // Generate high-contrast SVG barcode for thermal sticker printing
-  const cleanWbn = String(waybill).replace(/\D/g, '') || '140924077629';
+  const cleanWbn = String(waybill).replace(/\D/g, '');
   const bars = cleanWbn.split('').map((digit, i) => {
     const w = (parseInt(digit, 10) % 3) + 1;
     const gap = ((parseInt(digit, 10) + 1) % 2) + 1;
@@ -3537,6 +3668,7 @@ function generatePrintablePackingSlip(order, waybill) {
     <button class="btn-print" onclick="window.print()">🖨️ Print Delhivery Shipping Sticker</button>
   </div>
   <div class="label-box">
+    <strong>TEST ONLY · NOT FOR DISPATCH</strong>
     <div class="header">
       <div>
         <div class="brand-title">ALLEYRICH</div>
@@ -3552,7 +3684,7 @@ function generatePrintablePackingSlip(order, waybill) {
       <svg width="260" height="48" style="margin: 0 auto; display: block;">
         ${bars}
       </svg>
-      <div class="awb-text">AWB: ${cleanWbn}</div>
+      <div class="awb-text">AWB: ${escapeHtml(waybill)}</div>
     </div>
 
     <div class="routing-banner">
@@ -3583,7 +3715,7 @@ function generatePrintablePackingSlip(order, waybill) {
         ${items.map(it => `
           <tr>
             <td>${escapeHtml(it.title || 'ALLEYRICH Apparel')}</td>
-            <td style="text-align: center; font-weight: 700;">${escapeHtml(it.size || 'M')}</td>
+            <td style="text-align: center; font-weight: 700;">${escapeHtml(it.size || '—')}</td>
             <td style="text-align: center; font-weight: 700;">${Number(it.quantity || 1)}</td>
           </tr>
         `).join('')}
@@ -3596,7 +3728,7 @@ function generatePrintablePackingSlip(order, waybill) {
     </div>
 
     <div class="seller-section">
-      <strong>RETURN & SHIPPED BY:</strong> SD Garments, 1 Nagar Palika Road, Chhibramau, Kannauj, Uttar Pradesh - 209721. GSTIN: 09AAECS1234F1Z5
+      <strong>RETURN & SHIPPED BY:</strong> ${escapeHtml(process.env.DELHIVERY_WAREHOUSE_ADDRESS || 'SD Garments, Chhibramau, Kannauj, Uttar Pradesh')} - ${escapeHtml(process.env.DELHIVERY_WAREHOUSE_PINCODE || '209721')}
     </div>
   </div>
 </body>
@@ -3655,13 +3787,13 @@ async function handleShippingLabel(req, res, id) {
     return sendJson(res, 404, { success: false, message: 'AWB tracking number not generated for this order yet' });
   }
 
-  if (process.env.ALLOW_SYNTHETIC_AWB !== 'true') {
+  if (process.env.NODE_ENV === 'production' || process.env.ALLOW_SYNTHETIC_AWB !== 'true') {
     try {
       const slip = await delhivery.fetchPackingSlipBuffer(waybill);
-      if (slip && slip.ok && slip.buffer) {
+      if (slip?.ok && Buffer.isBuffer(slip.buffer) && slip.buffer.subarray(0,5).toString() === '%PDF-') {
         const safeWaybill = String(waybill).replace(/[^a-zA-Z0-9_-]/g, '');
         res.writeHead(200, {
-          'Content-Type': slip.contentType || 'application/pdf',
+          'Content-Type': 'application/pdf',
           'Content-Disposition': `inline; filename="delhivery-label-${safeWaybill}.pdf"`,
           'Cache-Control': 'no-cache, no-store, must-revalidate'
         });
@@ -3679,8 +3811,10 @@ async function handleShippingLabel(req, res, id) {
     return sendJson(res, 404, { success: false, message: 'Delhivery packing slip not found for waybill ' + waybill });
   }
 
-  // Fallback: If Delhivery API returns packages_found: 0 (e.g. simulated waybill during testing/staging),
-  // render an official high-fidelity printable Delhivery Express barcode packing sticker with zero errors.
+  if (process.env.NODE_ENV === 'production') {
+    return sendJson(res,502,{success:false,message:'Official label unavailable. Recheck Delhivery before dispatch.'});
+  }
+  // A test printout must never be mistaken for a carrier label.
   const htmlSlip = generatePrintablePackingSlip(order, waybill);
   res.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
@@ -3719,215 +3853,15 @@ async function handleCashfreeWebhook(req, res) {
     return sendJson(res, 400, { success: false, message: 'Invalid webhook JSON.' });
   }
 
-  const eventId = String(req.headers['x-idempotency-key'] || event.event_id || hashSecret(rawBody.toString('utf8')));
-
-  const data = event.data || {};
-  const payment = data.payment || {};
-  const gatewayOrderId = String(data.order?.order_id || data.order?.cf_order_id || '');
-  const paymentStatus = String(payment.payment_status || data.order?.order_status || '').toUpperCase();
-  if (!gatewayOrderId || !['SUCCESS', 'PAID'].includes(paymentStatus)) {
-    return sendJson(res, 200, { success: true, processed: false });
-  }
-
-  // Look up order directly from authoritative DB first (bypassing stale 5s memoryOrders)
-  let order = null;
-  let orders = [];
-  if (db && db.isConfigured && db.orders) {
-    try {
-      if (typeof db.orders.getById === 'function') {
-        order = await db.orders.getById(gatewayOrderId);
-      }
-      if (!order && typeof db.orders.getAll === 'function') {
-        const dbOrders = await db.orders.getAll();
-        if (Array.isArray(dbOrders)) {
-          orders = dbOrders;
-          order = dbOrders.find(candidate => String(candidate.id) === gatewayOrderId || String(candidate.cashfreeOrderId || '') === gatewayOrderId) || null;
-        }
-      }
-    } catch (dbErr) {
-      console.error('[CASHFREE WEBHOOK] DB lookup error (returning 500 for retry):', dbErr.message);
-      return sendJson(res, 500, { success: false, message: 'Temporary database error while looking up order.' });
-    }
-  }
-  if (!order && process.env.ALLOW_JSON_FALLBACK !== 'false') {
-    const freshOrders = readJsonFile('orders.json', []);
-    orders = freshOrders;
-    order = freshOrders.find(candidate => String(candidate.id) === gatewayOrderId || String(candidate.cashfreeOrderId || '') === gatewayOrderId) || null;
-  }
-  if (!order) {
-    // Do NOT lock eventId in Redis for transient miss so Cashfree retries cleanly
-    return sendJson(res, 500, { success: false, message: 'Order not yet available for webhook processing.' });
-  }
-  if (Math.abs(Number(payment.payment_amount || data.order?.order_amount || 0) - Number(order.total)) >= 0.01 || String(payment.payment_currency || 'INR').toUpperCase() !== 'INR') {
-    return sendJson(res, 400, { success: false, message: 'Webhook amount or currency does not match the order.' });
-  }
-
-  // Fast duplicate check once order is verified
-  if (cashfreeWebhookEvents.has(eventId) && order.paymentStatus === 'Paid') {
-    return sendJson(res, 200, { success: true, duplicate: true });
-  }
-
-  // Enforce monotonic state transition: never overwrite cancelled/refunded back to paid
-  const currentStatus = String(order.status || '').toLowerCase();
-  const currentLegacyStatus = String(order.orderStatus || '').toLowerCase();
-  if (['cancelled', 'refunded'].includes(currentStatus) || ['cancelled', 'refunded'].includes(currentLegacyStatus)) {
-    console.warn(`[CASHFREE WEBHOOK] Refusing to regress terminal order ${order.id} (${currentStatus || currentLegacyStatus}) back to paid.`);
-    return sendJson(res, 200, { success: true, processed: false, reason: 'Order is already in a terminal state.' });
-  }
-
-  if (order.paymentStatus !== 'Paid') {
-    const isNew = await redis.checkWebhookIdempotency(eventId, 86400);
-    if (!isNew) return sendJson(res, 200, { success: true, duplicate: true });
-
-    const prevPaymentStatus = order.paymentStatus;
-    const prevStatus = order.status;
-    const prevCfPaymentId = order.cashfreePaymentId;
-    order.paymentStatus = 'Paid';
-    order.status = 'paid';
-    order.cashfreePaymentId = payment.cf_payment_id || null;
-    order.updatedAt = new Date().toISOString();
-
-    if (db && db.isConfigured && db.orders && typeof db.orders.create === 'function') {
-      try {
-        await db.orders.create(order);
-        if (db.payments && typeof db.payments.create === 'function') {
-          await db.payments.create({
-            orderId: order.id,
-            provider: 'cashfree',
-            providerOrderId: order.cashfreeOrderId || gatewayOrderId,
-            providerPaymentId: order.cashfreePaymentId,
-            amountPaise: order.total_paise || Math.round(Number(order.total || 0) * 100),
-            status: 'paid',
-            rawResponse: payment
-          });
-        }
-      } catch (dbErr) {
-        order.paymentStatus = prevPaymentStatus;
-        order.status = prevStatus;
-        order.cashfreePaymentId = prevCfPaymentId;
-        await redis.cacheDel(`webhook_idempotency:${eventId}`).catch(() => {});
-        console.error('[CASHFREE WEBHOOK] DB persist failed (returning 500 for retry):', dbErr.message);
-        return sendJson(res, 500, { success: false, message: 'Unable to persist payment confirmation.' });
-      }
-    }
-
-    if (process.env.ALLOW_JSON_FALLBACK !== 'false') {
-      if (!orders.length) orders = readJsonFile('orders.json', []);
-      const idx = orders.findIndex(o => String(o.id) === String(order.id));
-      if (idx >= 0) orders[idx] = order;
-      else orders.unshift(order);
-      if (!writeJsonFile('orders.json', orders) && !db?.isConfigured) {
-        await redis.cacheDel(`webhook_idempotency:${eventId}`).catch(() => {});
-        return sendJson(res, 500, { success: false, message: 'Unable to persist payment webhook.' });
-      }
-      memoryOrders = orders;
-      memoryOrdersLastFetch = Date.now();
-    } else {
-      memoryOrders = null;
-      memoryOrdersLastFetch = 0;
-    }
-
-    cashfreeWebhookEvents.set(eventId, Date.now());
-    await syncOrderToSupabase(order);
-    sendOrderConfirmationEmail(order).catch(() => {});
-  }
-  return sendJson(res, 200, { success: true, processed: true });
-}
-
-async function handleCashfreeVerify(req, res, id) {
-  let order = null;
-  let orders = [];
-  if (db && db.isConfigured && db.orders && typeof db.orders.getById === 'function') {
-    try {
-      order = await db.orders.getById(id);
-    } catch (dbErr) {
-      if (process.env.ALLOW_JSON_FALLBACK === 'false') {
-        console.error('[CASHFREE VERIFY] DB lookup error:', dbErr.message);
-        return sendJson(res, 500, { success: false, message: 'Temporary database error.' });
-      }
-      console.warn('[CASHFREE VERIFY] DB lookup warning (falling back to orders.json):', dbErr.message);
-    }
-  }
-  if (!order && process.env.ALLOW_JSON_FALLBACK !== 'false') {
-    orders = readJsonFile('orders.json', []);
-    order = orders.find(o => String(o.id) === String(id)) || null;
-  }
-  if (!order) {
-    return sendJson(res, 404, { success: false, message: 'Order not found' });
-  }
-
-  let verification;
+  const {order,payment} = event?.data || {};
+  if (!order?.order_id || payment?.payment_status !== 'SUCCESS')
+    return sendJson(res,200,{success:true,processed:false});
   try {
-    verification = await verifyCashfreeOrder(order);
-  } catch (_) {
-    return sendJson(res, 502, { success: false, message: 'Cashfree verification is temporarily unavailable.' });
+    return await settleCashfree(res,String(order.order_id),payment,true);
+  } catch (err) {
+    console.warn('Webhook persistence failed for order',order.order_id,err.name);
+    return sendJson(res,500,{success:false,message:'Payment could not be saved. Retry delivery.'});
   }
-  if (!verification.configured) {
-    return sendJson(res, 503, { success: false, message: 'Cashfree verification is not configured.' });
-  }
-  if (!verification.verified) {
-    return sendJson(res, 400, { success: false, message: 'No successful Cashfree payment matching this order was found.' });
-  }
-
-  if (order.paymentStatus === 'Paid') {
-    return sendJson(res, 200, { success: true, message: 'Cashfree payment was already verified.', order: customerOrderView(order) });
-  }
-
-  const currentStatus = String(order.status || '').toLowerCase();
-  const currentLegacyStatus = String(order.orderStatus || '').toLowerCase();
-  if (['cancelled', 'refunded'].includes(currentStatus) || ['cancelled', 'refunded'].includes(currentLegacyStatus)) {
-    return sendJson(res, 409, { success: false, message: 'Order is in a terminal state and cannot be marked Paid automatically.' });
-  }
-
-  order.paymentStatus = 'Paid';
-  order.status = 'paid';
-  order.paymentMethod = order.paymentMethod || 'Cashfree Online Payment';
-  order.cashfreePaymentId = verification.paymentId;
-  order.updatedAt = new Date().toISOString();
-
-  if (db && db.isConfigured && db.orders && typeof db.orders.create === 'function') {
-    try {
-      await db.orders.create(order);
-      if (db.payments && typeof db.payments.create === 'function') {
-        await db.payments.create({
-          orderId: order.id,
-          provider: 'cashfree',
-          providerOrderId: order.cashfreeOrderId || order.id,
-          providerPaymentId: verification.paymentId,
-          amountPaise: order.total_paise || Math.round(Number(order.total || 0) * 100),
-          status: 'paid'
-        });
-      }
-    } catch (dbErr) {
-      console.error('[CASHFREE VERIFY] DB persist failed:', dbErr.message);
-      return sendJson(res, 500, { success: false, message: 'Unable to save payment confirmation to database.' });
-    }
-  }
-
-  if (process.env.ALLOW_JSON_FALLBACK !== 'false') {
-    if (!orders.length) orders = readJsonFile('orders.json', []);
-    const idx = orders.findIndex(o => String(o.id) === String(order.id));
-    if (idx >= 0) orders[idx] = order;
-    else orders.unshift(order);
-    if (!writeJsonFile('orders.json', orders) && !db?.isConfigured) {
-      return sendJson(res, 500, { success: false, message: 'Unable to save payment confirmation.' });
-    }
-    memoryOrders = orders;
-    memoryOrdersLastFetch = Date.now();
-  } else {
-    memoryOrders = null;
-    memoryOrdersLastFetch = 0;
-  }
-  await syncOrderToSupabase(order);
-
-  // Send paid order confirmation email & optional webhook
-  sendOrderConfirmationEmail(order).catch(() => {});
-
-  return sendJson(res, 200, {
-    success: true,
-    message: 'Cashfree payment verified and confirmed.',
-    order: customerOrderView(order)
-  });
 }
 
 async function handleGenericWebhook(req, res, providerName = 'razorpay') {
@@ -4871,6 +4805,7 @@ async function appHandler(req, res) {
       const payload = await parseBody(req);
       const maxAgeMinutes = Math.max(1, Math.min(1440, Number(payload.maxAgeMinutes) || 30));
       const result = await reconciliation.reconcileStuckOrders({
+        mayReleasePaymentHold, cancelUnpaidReservation, releaseLocalCoupon,
         maxAgeMinutes,
         releaseInventoryFn: releaseInventory,
         getAllOrdersFn: getAllOrders,
@@ -7403,88 +7338,7 @@ async function appHandler(req, res) {
         return sendJson(res, 400, { success: false, message: 'Order ID is required' });
       }
 
-      let order = null;
-      let orders = [];
-      if (db && db.isConfigured && db.orders && typeof db.orders.getById === 'function') {
-        try {
-          order = await db.orders.getById(orderId);
-        } catch (dbErr) {
-          console.error('[VERIFY-PAYMENT] DB lookup error:', dbErr.message);
-          return sendJson(res, 500, { success: false, message: 'Temporary database error.' });
-        }
-      }
-      if (!order && process.env.ALLOW_JSON_FALLBACK !== 'false') {
-        const freshOrders = readJsonFile('orders.json', []);
-        orders = freshOrders;
-        order = freshOrders.find(o => String(o.id) === String(orderId)) || null;
-      }
-      if (!order) return sendJson(res, 404, { success: false, message: 'Order not found' });
-      if (!isCheckoutTokenValid(order, checkoutToken)) {
-        return sendJson(res, 401, { success: false, message: 'Invalid checkout verification credential.' });
-      }
-
-      let verification;
-      try {
-        verification = await verifyCashfreeOrder(order);
-      } catch (_) {
-        return sendJson(res, 502, { success: false, message: 'Payment verification is temporarily unavailable.' });
-      }
-      if (!verification.configured) {
-        return sendJson(res, 503, { success: false, message: 'Online payments are not configured.' });
-      }
-      if (!verification.verified) {
-        return sendJson(res, 400, { success: false, message: 'Payment verification failed.' });
-      }
-
-      if (order.paymentStatus === 'Paid') {
-        return sendJson(res, 200, { success: true, message: 'Payment already confirmed', order: customerOrderView(order) });
-      }
-
-      const currentStatus = String(order.status || '').toLowerCase();
-      const currentLegacyStatus = String(order.orderStatus || '').toLowerCase();
-      if (['cancelled', 'refunded'].includes(currentStatus) || ['cancelled', 'refunded'].includes(currentLegacyStatus)) {
-        return sendJson(res, 409, { success: false, message: 'Order is in a terminal state and cannot be marked Paid.' });
-      }
-
-      order.paymentStatus = 'Paid';
-      order.status = 'paid';
-      order.cashfreePaymentId = verification.paymentId;
-      order.updatedAt = new Date().toISOString();
-
-      if (db && db.isConfigured && db.orders && typeof db.orders.create === 'function') {
-        try {
-          await db.orders.create(order);
-          if (db.payments && typeof db.payments.create === 'function') {
-            await db.payments.create({
-              orderId: order.id,
-              provider: 'cashfree',
-              providerOrderId: order.cashfreeOrderId || order.id,
-              providerPaymentId: verification.paymentId,
-              amountPaise: order.total_paise || Math.round(Number(order.total || 0) * 100),
-              status: 'paid'
-            });
-          }
-        } catch (dbErr) {
-          console.error('[VERIFY-PAYMENT] DB persist error:', dbErr.message);
-          return sendJson(res, 500, { success: false, message: 'Unable to save payment confirmation to database.' });
-        }
-      }
-
-      if (process.env.ALLOW_JSON_FALLBACK !== 'false') {
-        if (!orders.length) orders = readJsonFile('orders.json', []);
-        const idx = orders.findIndex(o => String(o.id) === String(order.id));
-        if (idx >= 0) orders[idx] = order;
-        else orders.unshift(order);
-        if (!writeJsonFile('orders.json', orders) && !db?.isConfigured) return sendJson(res, 500, { success: false, message: 'Unable to save payment confirmation.' });
-        memoryOrders = orders;
-        memoryOrdersLastFetch = Date.now();
-      } else {
-        memoryOrders = null;
-        memoryOrdersLastFetch = 0;
-      }
-      await syncOrderToSupabase(order);
-      sendOrderConfirmationEmail(order).catch(() => {});
-      return sendJson(res, 200, { success: true, message: 'Payment confirmed & order marked Paid', order: customerOrderView(order) });
+      return await handleCashfreeVerify(req,res,orderId,checkoutToken);
     }
 
     return sendJson(res, 404, { success: false, message: 'Checkout API route not found' });
@@ -8185,6 +8039,7 @@ if (!process.env.VERCEL && require.main === module) {
       const reconTimer = setInterval(async () => {
         try {
           const r = await reconciliation.reconcileStuckOrders({
+            mayReleasePaymentHold, cancelUnpaidReservation, releaseLocalCoupon,
             maxAgeMinutes: 30,
             releaseInventoryFn: releaseInventory,
             getAllOrdersFn: getAllOrders,
