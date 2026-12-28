@@ -79,7 +79,7 @@ async function runTests() {
 
     // Shipping Policy
     const shipping = fs.readFileSync(path.join(__dirname, 'pages', 'shipping-policy.html'), 'utf8');
-    assert(shipping.includes('19,000+ PIN CODES SERVICED ACROSS INDIA'), 'Shipping Policy includes Pan-India 19,000+ PIN code coverage');
+    assert(shipping.includes('CHECK DELIVERY AVAILABILITY WITH YOUR PINCODE') && !shipping.includes('19,000+ PIN CODES SERVICED ACROSS INDIA'), 'Shipping policy asks customers to verify their PIN code without promising an unverified coverage count');
     assert(shipping.includes('ESTIMATED DELIVERY TIMELINES'), 'Shipping Policy includes metro vs non-metro timeline table');
     assert(shipping.toLowerCase().includes('free express doorstep delivery'), 'Shipping Policy includes free prepaid delivery');
     assert(shipping.includes('TAMPER-PROOF PACKAGING NOTICE'), 'Shipping Policy contains security polybag tamper notice');
