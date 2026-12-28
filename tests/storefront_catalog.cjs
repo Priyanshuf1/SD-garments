@@ -29,6 +29,18 @@ server.listen(0,'127.0.0.1',async()=>{
       return res.json();
     }
     const base = '/api/admin/products';
+    await call(base,'POST',{title:'Test',variants:[{title:'XL'},{title:'xl'}]},admin,400);
+    const single = (await call(base,'POST',{title:'Single',price:900,stock:4},admin,201)).product;
+    await call(base+'/'+single.id,'PUT',{originalStock:4,stock:3},admin);
+    await call(base+'/'+single.id,'PUT',{originalStock:4,stock:2},admin,409);
+    const coupon = {code:'SAVE',type:'percentage',value:20};
+    await call('/api/admin/discounts','POST',{...coupon,value:101},admin,400);
+    await call('/api/admin/discounts','POST',coupon,admin,201);
+    await call('/api/admin/discounts','POST',{...coupon,code:' save '},admin,409);
+    await call('/api/admin/settings','POST',{shippingThreshold:-1},admin,400);
+    await call('/api/admin/settings','POST',{shippingThreshold:1000},admin);
+    assert.equal((await call('/api/admin/settings','GET',null,admin)).settings.shippingThreshold,1000);
+    console.log('PASS size validation, stale stock, discount and settings checks');
     const {product} = await call(base,'POST',{
       title:'Party jumpsuit',category:'New Born',price:800,
       images:[{src:'/front.jpg'},{src:'/back.jpg'}],

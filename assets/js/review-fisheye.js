@@ -3853,10 +3853,7 @@ void main() {
   }
 
   setupUnlock() {
-    const tryUnlock = (e) => {
-      if (!this.ctx || this.ctx.state !== 'running') {
-        if (e?.target?.closest?.('.reel-sound-btn')) this._unlockedByBtnAt = performance.now();
-      }
+    const tryUnlock = () => {
       this.init();
       if (this.ctx && this.ctx.state === 'running') {
         ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'click', 'keydown'].forEach(evt => {
@@ -3953,7 +3950,7 @@ class yc {
     this.lastDetent = 0;
     this.autoScrollSpeed = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 0.48;
     this.isMuted = false;
-    this.setupSoundButton();
+
     this.isHovered = false;
     this.lastInteractionTime = 0;
     this.lastFrameTime = performance.now();
@@ -3989,37 +3986,6 @@ class yc {
       this.isInViewport = true;
       this.rafId = requestAnimationFrame(this.animate);
     }
-  }
-
-  setupSoundButton() {
-    if (!this.container || this.container.querySelector('.reel-sound-btn')) return;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'reel-sound-btn';
-    const sync = () => {
-      const running = this.audio?.ctx?.state === 'running';
-      if (this.isMuted) { btn.textContent = '🔇 Sound Off'; btn.classList.remove('is-on'); btn.setAttribute('aria-pressed', 'false'); }
-      else if (running) { btn.textContent = '🔊 Sound On'; btn.classList.add('is-on'); btn.setAttribute('aria-pressed', 'true'); }
-      else { btn.textContent = '🔊 Tap for Sound'; btn.classList.remove('is-on'); btn.setAttribute('aria-pressed', 'false'); }
-    };
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const justUnlocked = (performance.now() - (this.audio?._unlockedByBtnAt || 0)) < 800;
-      if (justUnlocked || !this.audio?.ctx || this.audio.ctx.state !== 'running') {
-        if (this.audio) this.audio._unlockedByBtnAt = 0;
-        this.isMuted = false;
-        this.audio.init();
-        setTimeout(() => { this.audio.playTick(0.95); sync(); }, 80);
-      } else {
-        this.isMuted = !this.isMuted;
-        if (!this.isMuted) this.audio.playTick(0.95);
-        sync();
-      }
-    });
-    window.addEventListener('pointerdown', () => setTimeout(sync, 120), { passive: true });
-    window.addEventListener('keydown', () => setTimeout(sync, 120), { passive: true });
-    sync();
-    this.container.appendChild(btn);
   }
 
   setupObserver() {
@@ -4193,9 +4159,7 @@ class yc {
 
   bindEvents() {
     window.addEventListener("resize", () => this.onResize(), { passive: true });
-    ["pointerdown", "touchstart", "keydown"].forEach((evt) => {
-      window.addEventListener(evt, () => this.audio.init(), { passive: true });
-    });
+
 
     // -------------------------------------------------------------------------
     // 1. MOBILE TOUCH NAVIGATION: Directional Disambiguation & Butter-Smooth Fling
@@ -4443,7 +4407,16 @@ class yc {
     // -------------------------------------------------------------------------
     // 4. KEYBOARD ARROW CONTROLS
     // -------------------------------------------------------------------------
-    window.addEventListener("keydown", (e) => {
+    this.container.tabIndex = 0;
+    this.container.setAttribute('aria-label','Review photos. Arrow keys to browse, Space to pause or resume.');
+    this.container.addEventListener("keydown", (e) => {
+      if (e.target !== this.container || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === ' ') {
+        e.preventDefault();
+        if (!e.repeat) this.paused = !this.paused;
+        return;
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.preventDefault();
       if (!this.isInViewport || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
       if (e.key === "ArrowRight") {
         this.audio.init();
@@ -4585,7 +4558,7 @@ class yc {
 
     // Automatic continuous smooth auto-scrolling on Phone & PC view
     // Pauses when user is actively dragging or hovering on desktop, resumes after 1.2s grace period
-    const canAutoScroll = !this.isDragging && !this.isHovered && (now - this.lastInteractionTime > 1200);
+    const canAutoScroll = !this.paused && !this.isDragging && !this.isHovered && (now - this.lastInteractionTime > 1200);
     if (canAutoScroll) {
       this.targetPos += this.autoScrollSpeed * dt;
     }
@@ -4603,7 +4576,7 @@ class yc {
     const currentCard = Math.round(this.pos);
     if (currentCard !== this.lastIntPos) {
       this.lastIntPos = currentCard;
-      if (!this.isMuted && this.isInViewport && !document.hidden) {
+      if (!canAutoScroll && !this.isMuted && this.isInViewport && !document.hidden) {
         this.audio.playTick(this.isDragging ? 0.88 : 0.72);
       }
     }

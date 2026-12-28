@@ -4292,7 +4292,7 @@ const Admin = {
       row.dataset.id = v.id;
       row.dataset.original = count.value;
       remove.remove();
-    } else remove.onclick = () => { row.remove(); if (!list.children.length) this.setupStock([]); };
+    } else remove.onclick = () => { row.remove(); if (!list.children.length) { first.hidden = false; document.getElementById('stock-label').textContent = 'Stock quantity'; } };
     list.append(row);
   },
 
@@ -4359,6 +4359,7 @@ const Admin = {
       // Avoid replacing per-size pricing or newly sold stock on unrelated edits.
       const variant = previous.variants?.[0];
       if (Number(stock) === Number(variant?.inventory_quantity ?? 0)) delete payload.stock;
+      else if (!document.getElementById('edit-prod-stock').hidden) payload.originalStock = Number(variant?.inventory_quantity ?? 0);
       if (Number(price) === Number(variant?.price ?? previous.price)) {
         delete payload.price;
         delete payload.selling_price;
@@ -5723,6 +5724,8 @@ const Admin = {
 
   async saveDiscount() {
     const code = document.getElementById('disc-code').value.trim();
+    const button = document.getElementById('btn-save-discount');
+    if (button.disabled) return;
     const type = document.getElementById('disc-type').value;
     const value = document.getElementById('disc-value').value;
     const minOrderValue = document.getElementById('disc-min').value;
@@ -5734,6 +5737,7 @@ const Admin = {
       return;
     }
 
+    button.disabled = true;
     try {
       const res = await fetch('/api/admin/discounts', {
         method: 'POST',
@@ -5747,11 +5751,11 @@ const Admin = {
         this.showToast('✅ Promo discount created!');
         closeModal('discount-modal');
       } else {
-        this.showToast('❌ Error creating discount.');
+        this.showToast(data.message || 'Could not create discount.');
       }
     } catch (err) {
       this.showToast('❌ Error creating discount.');
-    }
+    } finally { button.disabled = false; }
   },
 
   async deleteDiscount(id) {
@@ -6013,7 +6017,7 @@ const Admin = {
       if (data.success) {
         this.settings = data.settings;
         this.showToast('✅ Brand settings saved to disk successfully!');
-      }
+      } else this.showToast(data.message || 'Settings were not saved.');
     } catch (err) {
       this.showToast('❌ Error saving brand settings.');
     }

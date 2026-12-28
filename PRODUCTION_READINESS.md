@@ -1,0 +1,28 @@
+# ALLEYRICH release checkpoint
+
+**Conditionally ready for staging. Hold production rollout.** Based on ee6cff0 plus the changes in this commit. No production writes, external payment or KYC tests.
+
+## Verified locally
+
+- The review reel has no sound button. It accepts keyboard focus, arrows and Space to pause. Passive sliding no longer triggers automatic ticks. Interaction sounds remain.
+- Browser checks covered 130 placements, drawer, XL Quick Buy, checkout quote, simulated tilt, reduced motion, cursor, scrolling announcements and failed model loading. No horizontal page overflow at 320, 360, 390, 414, 768, 808, 1024, 1280, 1440 and 1920 on the home, account entry, shop, product, checkout entry, reviews, tracking and cookie pages. This measures layout only.
+- 56 collection destinations and 73 counts matched. The isolated admin stock form kept 8 units after removing a new row. Existing sizes rendered independently.
+- Temporary-store API tests covered product creation, stock conflicts, duplicate sizes, gallery removal, discounts, settings, customer bags, addresses, wishlist, checkout calculations, logout and review moderation. Collection, settings and discount saves now report storage failures.
+- Repeat with node tests/storefront_catalog.cjs, node tests/storefront_reviews.cjs, node tests/storefront_account_bag.cjs and npm run audit:branding. Run test_mobile_hero_gyro.js against a local preview using STOREFRONT_URL.
+
+## Recovery
+
+The previous dump pipeline could report a successful compression after a failed dump. The replacement requires a successful dump, readable archive and matching checksums before publication.
+
+Run bash tests/backup.sh from the repository root. A deliberately corrupted fixture prints FAILED before the final PASS. The drill checks dump failure, isolated extraction, byte comparisons and overwrite refusal.
+
+On a Compose host use a private encrypted backup directory outside the checkout. Quiesce writes for a consistent file and database snapshot. Set BACKUP_DIR and optionally DB_CONTAINER (default alleyrich-db). Run bash scripts/backup_db.sh for PostgreSQL plus data, uploads and videos. The files-only argument omits PostgreSQL. Capture exit status and logs. Check disk space and investigate failed .partial directories and orphaned .running locks. Retention is off by default. PRUNE_BACKUPS=yes opts into pruning matching generations older than seven days after successful publication. Earlier SQL archives are untouched.
+
+Use trusted archives only. Run bash scripts/backup_db.sh restore-files /absolute/backup-generation /new/empty-path with a destination that does not exist. For full archives Docker must be available. In a separate disposable PostgreSQL environment restore postgres.dump with pg_restore --exit-on-error --single-transaction --no-owner -d NEW_EMPTY_TEST_DATABASE postgres.dump. Compare record counts, sizes and order totals with the snapshot and verify photo links before considering recovery successful. Keep off-host copies and rehearse restores. The script does not back up external providers, Redis or secrets.
+
+## Outstanding checks
+
+- High — Docker daemon unavailable locally. Full PostgreSQL dump, restore, scheduled runs, off-host retention and multi-worker storage durability are unverified. No production backup was created.
+- High — Exercise concurrent inventory edits and checkout against staging PostgreSQL. Local stale checks do not guarantee atomicity across workers. Coupon file and SQL writes are separate and may need reconciliation after an outage.
+- High — Verify OTP delivery, authenticated admin sessions, order operations and cross-device persistence with staging identities. Admin checks covered selected workflows only.
+- Medium — Verify real phones, production latency, browser compatibility, and remaining admin screens. No full performance benchmark or independent security assessment was performed.

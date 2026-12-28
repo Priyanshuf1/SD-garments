@@ -2136,6 +2136,11 @@ async function handleCreateProduct(payload, res) {
   const handle = String(payload.handle || title).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'prod-' + crypto.randomUUID();
   const conflict = () => sendJson(res, 409, { success: false, message: 'This product handle already exists. Edit the existing product or choose a different name.' });
   if (products.some(p => p.handle?.toLowerCase() === handle)) return conflict();
+  if (payload.variants?.length) {
+    const sizes = payload.variants.map(v => String(v.title || v.size || 'Default').trim().toLowerCase());
+    if (sizes.some(size => !size || size.length > 30) || new Set(sizes).size !== sizes.length)
+      return sendJson(res,400,{success:false,message:'Enter unique size names.'});
+  }
   const productId = Date.now();
   const newProduct = {
     id: productId,
@@ -2158,7 +2163,7 @@ async function handleCreateProduct(payload, res) {
     variants: (Array.isArray(payload.variants) && payload.variants.length > 0)
       ? payload.variants.map((v, i) => ({
           id: v.id || productId + i + 1,
-          title: v.title || payload.size || 'Default',
+          title: String(v.title || v.size || payload.size || 'Default').trim(),
           price: String(v.price ?? sellingPrice).trim(),
           compare_at_price: String(v.compare_at_price ?? realPrice).trim(),
           sku: v.sku || payload.sku || ('AR-' + crypto.randomUUID()),
@@ -2266,6 +2271,8 @@ async function handleUpdateProduct(payload, res, id) {
     }
   }
   if (payload.stock !== undefined && current.variants?.[0]) {
+    if (payload.originalStock !== undefined && Number(payload.originalStock) !== Number(current.variants[0].inventory_quantity ?? 0))
+      return sendJson(res,409,{success:false,message:'Stock changed. Reload before editing.'});
     current.variants[0].inventory_quantity = Number(payload.stock);
     current.variants[0].available = Number(payload.stock) > 0;
   }
@@ -4997,7 +5004,7 @@ async function appHandler(req, res) {
           products_count: Number(payload.products_count) || 0
         };
         collections.unshift(newCollection);
-        writeJsonFile('collections.json', { collections });
+        if (!writeJsonFile('collections.json', { collections })) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
         await redis.cacheDel('alleyrich:catalog:collections:*');
         return sendJson(res, 201, { success: true, collection: newCollection });
       }
@@ -5016,7 +5023,7 @@ async function appHandler(req, res) {
         if (payload.products_count !== undefined) col.products_count = Number(payload.products_count);
         col.updated_at = new Date().toISOString();
 
-        writeJsonFile('collections.json', { collections });
+        if (!writeJsonFile('collections.json', { collections })) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
         await redis.cacheDel('alleyrich:catalog:collections:*');
         return sendJson(res, 200, { success: true, collection: col });
       }
@@ -5028,7 +5035,7 @@ async function appHandler(req, res) {
         if (filtered.length === collections.length) {
           return sendJson(res, 404, { success: false, message: 'Collection not found' });
         }
-        writeJsonFile('collections.json', { collections: filtered });
+        if (!writeJsonFile('collections.json', { collections: filtered })) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
         await redis.cacheDel('alleyrich:catalog:collections:*');
         return sendJson(res, 200, { success: true, message: 'Collection deleted' });
       }
@@ -5111,11 +5118,20 @@ async function appHandler(req, res) {
 
       if (req.method === 'POST' && apiRoute === 'discounts') {
         const payload = await parseBody(req);
+        const code = String(payload.code || '').trim().toUpperCase();
+        if (!code || !['percentage','fixed'].includes(payload.type) ||
+            !Number.isFinite(Number(payload.value)) || Number(payload.value) <= 0 ||
+            (payload.type === 'percentage' && Number(payload.value) > 100) ||
+            [payload.minOrderValue,payload.maxDiscount].some(n => n != null && (!Number.isFinite(Number(n)) || Number(n)<0)))
+          return sendJson(res,400,{success:false,message:'Check the code, discount and order limits.'});
+        if (discounts.some(d => String(d.code).trim().toUpperCase() === code) ||
+            (db?.isConfigured && db.coupons && await db.coupons.get(code)))
+          return sendJson(res,409,{success:false,message:'This discount code already exists.'});
         const newDiscount = {
           id: `dsc_${Date.now()}`,
-          code: (payload.code || 'SALE10').toUpperCase(),
+          code,
           type: payload.type || 'percentage',
-          value: Number(payload.value) || 10,
+          value: Number(payload.value),
           minOrderValue: payload.minOrderValue !== undefined ? Number(payload.minOrderValue) : 999,
           maxDiscount: payload.maxDiscount !== undefined ? Number(payload.maxDiscount) : 500,
           usageCount: 0,
@@ -5127,9 +5143,9 @@ async function appHandler(req, res) {
           createdAt: new Date().toISOString()
         };
         discounts.unshift(newDiscount);
-        writeJsonFile('discounts.json', discounts);
+        if (!writeJsonFile('discounts.json', discounts)) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
         if (db && db.isConfigured && db.coupons) {
-          await db.coupons.upsert(newDiscount).catch(() => {});
+          await db.coupons.upsert(newDiscount).catch(() => { throw Error('Discount database sync failed'); });
         }
         return sendJson(res, 201, { success: true, discount: newDiscount });
       }
@@ -5146,9 +5162,9 @@ async function appHandler(req, res) {
         if (payload.maxDiscount !== undefined) discount.maxDiscount = Number(payload.maxDiscount);
         if (payload.expiresAt !== undefined) discount.expiresAt = payload.expiresAt || null;
         if (payload.code) discount.code = payload.code.toUpperCase();
-        writeJsonFile('discounts.json', discounts);
+        if (!writeJsonFile('discounts.json', discounts)) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
         if (db && db.isConfigured && db.coupons) {
-          await db.coupons.upsert(discount).catch(() => {});
+          await db.coupons.upsert(discount).catch(() => { throw Error('Discount database sync failed'); });
         }
         return sendJson(res, 200, { success: true, discount });
       }
@@ -5157,9 +5173,9 @@ async function appHandler(req, res) {
         const id = apiRoute.replace('discounts/', '');
         const target = discounts.find(d => String(d.id) === String(id) || String(d.code || '').toUpperCase() === id.toUpperCase());
         const filtered = discounts.filter(d => String(d.id) !== String(id) && String(d.code || '').toUpperCase() !== id.toUpperCase());
-        writeJsonFile('discounts.json', filtered);
+        if (!writeJsonFile('discounts.json', filtered)) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
         if (db && db.isConfigured && db.coupons) {
-          await db.coupons.delete(target ? target.code : id.replace(/^dsc_/i, '')).catch(() => {});
+          await db.coupons.delete(target ? target.code : id.replace(/^dsc_/i, '')).catch(() => { throw Error('Discount database sync failed'); });
         }
         return sendJson(res, 200, { success: true, message: 'Discount deleted' });
       }
@@ -5175,8 +5191,9 @@ async function appHandler(req, res) {
 
       if (req.method === 'POST') {
         const payload = await parseBody(req);
-        settings = { ...settings, ...payload };
-        writeJsonFile('settings.json', settings);
+        if (payload.shippingThreshold != null && (!Number.isFinite(Number(payload.shippingThreshold)) || Number(payload.shippingThreshold)<0)) return sendJson(res,400,{success:false,message:'Invalid shipping threshold.'});
+        settings = { ...readJsonFile('settings.json', {}), ...payload };
+        if (!writeJsonFile('settings.json', settings)) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
         return sendJson(res, 200, { success: true, settings });
       }
     }

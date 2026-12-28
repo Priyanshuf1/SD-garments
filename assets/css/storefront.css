@@ -138,9 +138,6 @@ html:has(#sidebar-menu[open]) {overflow:hidden}
 
 @media(max-width:768px){.site-footer__bottom{padding-bottom:84px}}
 
-.reel-sound-btn {position:absolute;bottom:20px;left:50%;transform:translateX(-50%);z-index:20;display:inline-flex;align-items:center;gap:8px;padding:9px 18px;border-radius:999px;background:#0f0f0fe6;border:1px solid #ffffff40;color:#fff;font:600 11px/1 'Instrument Sans',Nunito,sans-serif;letter-spacing:.12em;text-transform:uppercase;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:background .2s,border-color .2s}
-.reel-sound-btn:hover {background:#1f1f1f;border-color:#d5bb8d}
-.reel-sound-btn.is-on {border-color:#d5bb8d;color:#d5bb8d}
 @media(max-width:480px){
   #store-header .header {grid-template-columns:28px minmax(0,1fr) auto;gap:8px}
   #store-header .header__secondary-nav {gap:4px!important}
@@ -149,3 +146,5 @@ html:has(#sidebar-menu[open]) {overflow:hidden}
 @media(max-width:359px){
   #store-header .header .allyrich-header-brand-name {font-size:13px!important;letter-spacing:.04em!important}
 }
+
+#review-canvas-container:focus-visible {outline:2px solid #ae905c;outline-offset:-3px}
