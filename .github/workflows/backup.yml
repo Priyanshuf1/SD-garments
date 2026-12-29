@@ -76,8 +76,22 @@ jobs:
             fi
 
             if ! command -v aws >/dev/null 2>&1; then
-              echo "::error::AWS CLI is not installed on EC2. Install awscli to enable S3/R2 off-site backups."
-              exit 1
+              echo "AWS CLI not found on EC2 — installing AWS CLI v2..."
+              ARCH=$(uname -m)
+              case "$ARCH" in
+                x86_64) AWS_ARCH="x86_64" ;;
+                aarch64|arm64) AWS_ARCH="aarch64" ;;
+                *) echo "::error::Unsupported architecture for AWS CLI v2: $ARCH"; exit 1 ;;
+              esac
+              AWS_TMP=$(mktemp -d /tmp/awscli.XXXXXXXX)
+              if ! command -v unzip >/dev/null 2>&1; then
+                sudo -n apt-get update -qq && sudo -n apt-get install -y -qq unzip
+              fi
+              curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${AWS_ARCH}.zip" -o "$AWS_TMP/awscliv2.zip"
+              unzip -qo "$AWS_TMP/awscliv2.zip" -d "$AWS_TMP"
+              sudo -n "$AWS_TMP/aws/install" --update
+              rm -rf -- "$AWS_TMP"
+              aws --version
             fi
 
             GEN_NAME=$(basename "$LATEST_DIR")
@@ -120,4 +134,18 @@ jobs:
             fi
 
             echo "Off-site backup uploaded and listed: $S3_DEST (encrypted=$ENCRYPTED)"
+
+            # Daily BuildKit cache cleanup so EC2 disk stays healthy even between deploys.
+            if [ "$USE_SUDO_DOCKER" = "yes" ]; then
+              sudo -n docker builder prune -af --filter "until=24h" >/dev/null 2>&1 || true
+            else
+              docker builder prune -af --filter "until=24h" >/dev/null 2>&1 || true
+            fi
+
             df -h "$BACKUP_ROOT"
+            USED_PCT=$(df -P "$BACKUP_ROOT" | awk 'NR==2 {gsub(/%/,"",$5); print $5}')
+            if [ "${USED_PCT:-0}" -ge 90 ]; then
+              echo "::error::EC2 disk usage is CRITICAL (${USED_PCT}%). Immediate cleanup needed."
+            elif [ "${USED_PCT:-0}" -ge 80 ]; then
+              echo "::warning::EC2 disk usage is high (${USED_PCT}%)."
+            fi
