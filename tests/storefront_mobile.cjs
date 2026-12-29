@@ -1,0 +1,122 @@
+// Run against a local storefront using Node 22+ and Chrome (set CHROME_PATH on other platforms).
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {spawn} = require('node:child_process');
+const {setTimeout: sleep} = require('node:timers/promises');
+
+async function verify() {
+  const site = new URL(process.env.STOREFRONT_URL || 'http://127.0.0.1:3000');
+  assert.ok(['localhost', '127.0.0.1'].includes(site.hostname), 'Use a local test storefront');
+  const chrome = process.env.CHROME_PATH || (process.platform === 'win32'
+    ? path.join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe')
+    : process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'alleyrich-hero-'));
+  const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', '--no-first-run',
+    '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-networking',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
+    '--user-data-dir=' + profile, 'about:blank'], {stdio: 'ignore', windowsHide: true});
+  let socket;
+  try {
+    await new Promise((resolve, reject) => { browser.once('spawn',resolve); browser.once('error',reject); });
+    const portFile = path.join(profile,'DevToolsActivePort');
+    for (let i=0; !fs.existsSync(portFile) && i<100; i++) await sleep(100);
+    const port = fs.readFileSync(portFile,'utf8').split('\n')[0];
+    const pages = await (await fetch('http://127.0.0.1:'+port+'/json')).json();
+    socket = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
+    await new Promise((resolve,reject) => { socket.onopen=resolve; socket.onerror=reject; });
+    let sequence=0;
+    const pending = new Map();
+    socket.onmessage = ({data}) => {
+      const message = JSON.parse(data);
+      if (!pending.has(message.id)) return;
+      pending.get(message.id)(message);
+      pending.delete(message.id);
+    };
+    function send(method,params={}) {
+      return new Promise((resolve,reject) => {
+        const id=++sequence;
+        pending.set(id, message => message.error ? reject(Error(message.error.message)) : resolve(message.result));
+        socket.send(JSON.stringify({id,method,params}));
+      });
+    }
+    async function evaluate(expression) {
+      const value=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+      if (value.exceptionDetails) throw Error(value.exceptionDetails.exception?.description || expression);
+      return value.result.value;
+    }
+    async function until(expression) {
+      for(let i=0;i<150;i++){ if(await evaluate(expression))return; await sleep(150); }
+      throw Error('Browser timed out waiting for '+expression);
+    }
+    await send('Page.enable');
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:"localStorage.setItem('allyrich_cookie_consent','essential')"});
+    await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+    const size = width => send('Emulation.setDeviceMetricsOverride',{width,height:812,deviceScaleFactor:1,mobile:true});
+    async function open(route, ready) {
+      await send('Page.navigate',{url:new URL(route,site).href});
+      await until("document.readyState !== 'loading' && ("+ready+")");
+    }
+    async function layout(label) {
+      for (const width of [320,360,390,430,768]) {
+        await size(width);
+        await sleep(110);
+        const result = await evaluate(`(() => {
+          const bounds = element => element.getBoundingClientRect();
+          const controls = [...document.querySelectorAll('header .header-actions>*, header .header-actions-group>*, #store-header .header__secondary-nav a')].filter(el=>el.offsetWidth);
+          const logo = document.querySelector('header .allyrich-header-brand, #store-header .header__logo');
+          const footer = document.querySelector('.site-footer__columns');
+          const newsletter = document.querySelector('.site-footer__newsletter-btn');
+          const links = [...footer.querySelectorAll('a')].filter(el=>el.offsetWidth);
+          const fits = el => bounds(el).left >= -1 && bounds(el).right <= innerWidth + 1;
+          return {
+            width: document.documentElement.scrollWidth,
+            header: controls.every(el=>fits(el) && (!logo || bounds(logo).right <= bounds(el).left+1)),
+            footer: !!links.length && links.every(fits) && fits(newsletter) && bounds(newsletter).bottom <= bounds(footer).top+1
+          };
+        })()`);
+        assert.deepEqual(result,{width,header:true,footer:true},label+' '+width+' '+JSON.stringify(result));
+      }
+      console.log('PASS mobile layout',label);
+    }
+    await size(390);
+    await open('/collections/all',"!!document.querySelector('.site-footer__columns')");
+    await layout('collection');
+    const product = await evaluate("document.querySelector('a[href^=\"/products/\"]')?.pathname");
+    if (product) {
+      await open(product,"!!document.querySelector('#size-options-container>*')");
+      await layout('product');
+      await size(320);
+      await evaluate("window.scrollTo({top:document.body.scrollHeight,behavior:'instant'})");
+      await sleep(550);
+      assert.ok(await evaluate(`(() => {
+        const bottom = document.querySelector('.site-footer__copyright').getBoundingClientRect().bottom;
+        return [...document.querySelectorAll('#ar-chat-trigger-btn,#ar-ai-launcher,.pdp-mobile-sticky-bar.visible')]
+          .filter(el => el.offsetWidth).every(el => el.getBoundingClientRect().top >= bottom);
+      })()`), 'Fixed shopping controls must clear the copyright');
+    }
+    await open('/',"!!document.querySelector('#sd-garments-iframe')");
+    await layout('home');
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:812,deviceScaleFactor:3,mobile:true});
+    assert.equal(await evaluate("document.querySelector('.review-hero-title').textContent.trim()"),'Customer Reviews');
+    const frame = "document.querySelector('#sd-garments-iframe')";
+    await evaluate(frame+".scrollIntoView({block:'center',behavior:'instant'})");
+    const viewer = frame+'.contentDocument';
+    await until(viewer+"?.querySelector('.loading.done') !== null && !!"+viewer+"?.querySelector('#btn-theme:not([hidden])')");
+    assert.equal(await evaluate("getComputedStyle("+viewer+".querySelector('#stage')).touchAction"),'pan-y');
+    const density = await evaluate("((stage)=>stage.width / stage.clientWidth)("+viewer+".querySelector('#stage'))");
+    assert.ok(density > 1 && density <= 1.5, 'mobile render density '+density);
+    await evaluate(viewer+".querySelector('#btn-theme').click()");
+    assert.equal(await evaluate(viewer+".querySelector('#btn-theme').textContent"),'Day');
+    await evaluate(viewer+".querySelector('#stage').dispatchEvent(new KeyboardEvent('keydown',{key:'Home'}))");
+    console.log('PASS storefront model, mobile scroll policy, lighting and review title');
+  } finally {
+    socket?.close();
+    if (browser.pid && browser.exitCode===null) {
+      const closed=new Promise(resolve=>browser.once('close',resolve));browser.kill();await closed;
+    }
+    fs.rmSync(profile,{recursive:true,force:true,maxRetries:4,retryDelay:150});
+  }
+}
+verify().catch(error=>{console.error(error.message);process.exitCode=1});

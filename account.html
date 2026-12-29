@@ -388,7 +388,7 @@
           resContainer.innerHTML = `
             <div style="background:#fff; border:1px solid #e5e5e5; border-radius:4px; padding:1.75rem; text-align:center;">
               <h4 style="margin:0 0 8px; text-transform:uppercase;">Sign In Required for Email / Phone Lookup</h4>
-              <p style="font-size:0.85rem; color:#555; margin:0 0 14px;">For privacy protection, viewing all orders by email or phone requires quick Instant OTP verification — or enter your <strong>Order ID (e.g. GR-...)</strong> or <strong>Delhivery AWB</strong> above.</p>
+              <p style="font-size:0.85rem; color:#555; margin:0 0 14px;">For privacy protection, viewing all orders by email or phone requires quick Instant OTP verification — or enter your <strong>Order ID</strong> or <strong>Delhivery AWB</strong> above.</p>
               <button type="button" onclick="if(window.AuthEngine&&window.AuthEngine.openAuthModal){window.AuthEngine.openAuthModal('otp');}else{window.location.href='/login';}" style="background:#000; color:#fff; border:none; padding:10px 20px; font-weight:800; font-size:0.8rem; text-transform:uppercase; border-radius:2px; cursor:pointer;">SIGN IN WITH INSTANT OTP</button>
             </div>
           `;

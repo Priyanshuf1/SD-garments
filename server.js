@@ -332,7 +332,7 @@ function isValidIndianPincode(pin) {
 }
 
 function generateOrderId() {
-  return `GR-${crypto.randomBytes(10).toString('hex').toUpperCase()}`;
+  return `AR-${crypto.randomBytes(10).toString('hex').toUpperCase()}`;
 }
 
 function extractAdminTokens(req) {
@@ -825,12 +825,17 @@ function parseBody(req) {
   });
 }
 
+// Keep historical links and stored media URLs usable after the uploads rename.
+const previousUploadPrefix = '/assets/uploads/genrage_';
+const currentUploadPrefix = '/assets/uploads/alleyrich_';
+
 function sendJson(res, statusCode, data, extraHeaders = {}, req = null) {
   if (res.headersSent) {
     try { res.end(typeof data === 'string' ? data : JSON.stringify(data)); } catch (e) {}
     return;
   }
   let jsonStr = typeof data === 'string' ? data : JSON.stringify(data);
+  if (jsonStr?.includes(previousUploadPrefix)) jsonStr = jsonStr.replaceAll(previousUploadPrefix,currentUploadPrefix);
   if (!res.req?.url?.startsWith('/api/admin/') && jsonStr?.includes('/images/photo_')) {
     jsonStr = jsonStr.replace(/"\/images\/photo_\d+\.webp"/gi, '"/assets/photo-pending.svg"');
   }
@@ -916,7 +921,7 @@ function formatSupabaseProductToLocal(s) {
         title: v.title || 'Default Title',
         price: String((v.price_paise || 129900) / 100),
         compare_at_price: v.mrp_paise ? String(v.mrp_paise / 100) : null,
-        sku: v.sku || `GR-${s.handle}`,
+        sku: v.sku || `AR-${s.handle}`,
         available: v.available !== false,
         inventory_quantity: v.inventory_quantity ?? 0
       }))
@@ -925,7 +930,7 @@ function formatSupabaseProductToLocal(s) {
         title: 'Default Title',
         price: '1299.00',
         compare_at_price: '1999.00',
-        sku: `GR-${s.handle}`,
+        sku: `AR-${s.handle}`,
         available: true,
         inventory_quantity: 0
       }];
@@ -1807,7 +1812,7 @@ async function handleAiChat(req, res) {
     try {
       const orders = await getAllOrders();
       let orderContext = '';
-      const orderIdMatch = userMsg.match(/(?:gr|ar)[#\s-]*([0-9]{4,6})/i) || userMsg.match(/#?([0-9]{4,6})/);
+      const orderIdMatch = userMsg.match(/\b(?:gr|ar)-[0-9a-z]{4,32}\b/i) || userMsg.match(/\b[0-9]{4,6}\b/);
       const phoneMatch = userMsg.match(/\b[6-9]\d{9}\b/);
       if (canAccessOrderData && (orderIdMatch || phoneMatch)) {
         const query = orderIdMatch ? (orderIdMatch[0].toUpperCase()) : (phoneMatch ? phoneMatch[0] : '');
@@ -1869,7 +1874,7 @@ Provide an elegant, helpful, and concise response in markdown.`;
   const lower = userMsg.toLowerCase();
 
   // 1. Order Tracking Intent
-  const orderIdMatch = userMsg.match(/(?:gr|ar)[#\s-]*([0-9]{4,6})/i) || userMsg.match(/#?([0-9]{4,6})/);
+  const orderIdMatch = userMsg.match(/\b(?:gr|ar)-[0-9a-z]{4,32}\b/i) || userMsg.match(/\b[0-9]{4,6}\b/);
   const phoneMatch = userMsg.match(/\b[6-9]\d{9}\b/);
 
     if (canAccessOrderData && (orderIdMatch || phoneMatch || lower.includes('track') || lower.includes('where is my order') || lower.includes('status'))) {
@@ -1902,7 +1907,7 @@ Provide an elegant, helpful, and concise response in markdown.`;
     if (lower.includes('track') || lower.includes('order')) {
       return sendJson(res, 200, {
         success: true,
-        reply: "To track your shipment, please type your **Order ID** (e.g. `GR-4821`) or your 10-digit mobile number, or visit our [Shipment Tracker](/pages/track-order.html)."
+        reply: "To track your shipment, please type your **Order ID** or your 10-digit mobile number, or visit our [Shipment Tracker](/pages/track-order.html)."
       });
     }
   }
@@ -4243,6 +4248,13 @@ async function appHandler(req, res) {
       return sendJson(res, 400, { success: false, message: 'Malformed URL encoding.' });
     }
     applyCors(req, res);
+    if (pathname.startsWith(previousUploadPrefix) && ['GET','HEAD'].includes(req.method)) {
+      const filename = pathname.slice(previousUploadPrefix.length);
+      if (/^[a-zA-Z0-9_.-]+$/.test(filename)) {
+        res.writeHead(308,{Location:currentUploadPrefix+filename});
+        return res.end();
+      }
+    }
 
   // Handle Shopify dummy telemetry, web-pixels & monorail to keep console clean
   if (

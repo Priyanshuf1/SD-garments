@@ -42,17 +42,22 @@
 
     .loading {
       position: fixed; inset: 0; display: grid; place-items: center;
-      background: #14161a; color: #d6b66b; z-index: 30;
+      background: #9ab6d6 url('./store-preview.jpg') center / contain no-repeat; z-index: 30;
       font-size: 13px; font-weight: 600; letter-spacing: 0.08em;
       transition: opacity 0.25s ease;
     }
     .loading.done { opacity: 0; pointer-events: none; }
+    #stage:focus-visible { outline: 2px solid #dfbd82; outline-offset: -3px; }
+    @media(pointer:coarse) {
+      #btn-theme { min-width:66px; min-height:40px; }
+    }
+    @media(prefers-reduced-motion:reduce) { .loading { transition:none } }
   </style>
 </head>
 <body>
-  <canvas id="stage" aria-label="Interactive 3D model of SD Garments"></canvas>
-  <button id="btn-theme" type="button" aria-label="Toggle day and night lighting">Night</button>
-  <div id="loading" class="loading">LOADING 3D MODEL…</div>
+  <canvas id="stage" tabindex="0" aria-label="SD Garments. Drag or use arrow keys to rotate. Double tap or press Home to reset."></canvas>
+  <button id="btn-theme" hidden type="button" aria-label="Toggle day and night lighting">Night</button>
+  <div id="loading" class="loading" role="img" aria-label="SD Garments storefront"></div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -65,191 +70,269 @@
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const abortCtrl = new AbortController();
 
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.00;
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x9ab6d6);
-    scene.fog = new THREE.Fog(0xbdd0e4, 38, 86);
-
-    const envLoader = new THREE.TextureLoader();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    pmrem.compileEquirectangularShader();
-    let envDayRT = null, envNightRT = null;
-    const loadEnv = (file) => new Promise((res) => {
-      envLoader.load('./assets/textures_pbr/' + file, (tex) => {
-        tex.mapping = THREE.EquirectangularReflectionMapping;
-        tex.colorSpace = THREE.SRGBColorSpace;
-        const rt = pmrem.fromEquirectangular(tex);
-        tex.dispose();
-        res(rt);
-      });
+    // Native lazy iframes can load several screens before the shopper reaches them.
+    if ('IntersectionObserver' in window) await new Promise(resolve => {
+      const watch = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting) { watch.disconnect(); resolve(); }
+      }, {rootMargin:'350px'});
+      watch.observe(canvas);
     });
 
-    const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 160);
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = !prefersReducedMotion;
-    controls.dampingFactor = 0.08;
-    controls.enableRotate = true;
-    controls.enableZoom = true;
-    controls.enablePan = !window.matchMedia('(pointer: coarse), (hover: none)').matches;
-    controls.minDistance = 2.0;
-    controls.maxDistance = 44.0;
-    controls.maxPolarAngle = Math.PI * 0.495;
-    canvas.style.touchAction = 'pan-y';
-
-    const shouldAutoRotate = !prefersReducedMotion;
-    controls.autoRotate = shouldAutoRotate;
-    controls.autoRotateSpeed = 1.15;
-    let resumeTimer = null;
-    let userMoved = false;
-    controls.addEventListener('start', () => {
-      userMoved = true;
-      if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
-      controls.autoRotate = false;
-    });
-    controls.addEventListener('end', () => {
-      if (!shouldAutoRotate) return;
-      if (resumeTimer) clearTimeout(resumeTimer);
-      resumeTimer = setTimeout(() => { controls.autoRotate = true; }, 2800);
-    });
-
-    const aspAlbedo = envLoader.load('./assets/textures_pbr/asphalt_albedo.png');
-    aspAlbedo.colorSpace = THREE.SRGBColorSpace;
-    aspAlbedo.wrapS = aspAlbedo.wrapT = THREE.RepeatWrapping;
-    aspAlbedo.repeat.set(18, 18); aspAlbedo.anisotropy = 8;
-    const aspNormal = envLoader.load('./assets/textures_pbr/asphalt_normal.png');
-    aspNormal.wrapS = aspNormal.wrapT = THREE.RepeatWrapping;
-    aspNormal.repeat.set(18, 18);
-    const groundMat = new THREE.MeshStandardMaterial({
-      color: 0xb6b2ab, map: aspAlbedo, normalMap: aspNormal, normalScale: new THREE.Vector2(0.85, 0.85),
-      roughness: 0.92, metalness: 0.02,
-    });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(130, 130), groundMat);
-    ground.rotation.x = -Math.PI / 2; ground.position.y = -0.004; ground.receiveShadow = true;
-    scene.add(ground);
-
-    const hemi = new THREE.HemisphereLight(0x9dc6f4, 0x5c554a, 0.50);
-    scene.add(hemi);
-
-    const sun = new THREE.DirectionalLight(0xfff1d6, 2.85);
-    sun.position.set(8.5, 13.0, 11.0);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 1; sun.shadow.camera.far = 48;
-    const d = 12.5;
-    sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
-    sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
-    sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
-    scene.add(sun);
-
-    const fillL = new THREE.DirectionalLight(0xdcebff, 0.65);
-    fillL.position.set(-12, 7, 4); scene.add(fillL);
-
-    const fillBack = new THREE.DirectionalLight(0x9ec0e6, 0.42);
-    fillBack.position.set(-6, 6, -12); scene.add(fillBack);
-
-    const storeLights = [];
-    const addWingLights = (rotY) => {
-      const grp = new THREE.Group();
-      grp.rotation.y = rotY; scene.add(grp);
-      const alc = new THREE.PointLight(0xffd27a, 1.0, 4.0, 1.7);
-      alc.position.set(-2.23, 2.68, 3.92); grp.add(alc);
-      storeLights.push({ l: alc, day: 1.0, night: 3.6 });
-      const intL = new THREE.PointLight(0xfff0d6, 1.1, 6.2, 1.6);
-      intL.position.set(0.7, 2.75, 3.1); grp.add(intL);
-      storeLights.push({ l: intL, day: 1.1, night: 3.6 });
-      const spill = new THREE.PointLight(0xffd286, 0.0, 8.8, 1.5);
-      spill.position.set(0.0, 4.55, 6.25); grp.add(spill);
-      storeLights.push({ l: spill, day: 0.0, night: 2.8 });
-    };
-    addWingLights(0);
-    addWingLights(-Math.PI / 2);
-    addWingLights(Math.PI / 2);
-
-    let currentMode = new URLSearchParams(location.search).get('mode') === 'night' ? 'night' : 'day';
-    let storeAPI = null;
-
-    function frameInitialView() {
-      const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-      const t = new THREE.Vector3(0.0, 2.35, 0.0);
-      const offset = new THREE.Vector3(13.6, 5.2, 13.6).sub(t);
-      const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-      const tanH = tanV * aspect;
-      const dist = Math.max(offset.length(), 4.25 / tanV, (7.55 * 1.1) / tanH);
-      camera.position.copy(offset.normalize().multiplyScalar(dist).add(t));
-      controls.target.copy(t);
-      controls.update();
-    }
-
-    function applyEnvironment(mode) {
-      currentMode = mode;
-      const isNight = mode === 'night';
-      scene.background.setHex(isNight ? 0x070a11 : 0x9ab6d6);
-      scene.fog.color.setHex(isNight ? 0x0b0f18 : 0xbdd0e4);
-      if (isNight && envNightRT) scene.environment = envNightRT.texture;
-      if (!isNight && envDayRT) scene.environment = envDayRT.texture;
-      groundMat.color.setHex(isNight ? 0x26282e : 0xb6b2ab);
-      hemi.intensity = isNight ? 0.30 : 0.50;
-      hemi.color.setHex(isNight ? 0x304260 : 0x9dc6f4);
-      hemi.groundColor.setHex(isNight ? 0x100e0c : 0x5c554a);
-      sun.intensity = isNight ? 0.20 : 2.85;
-      sun.color.setHex(isNight ? 0x7c96c8 : 0xfff1d6);
-      fillL.intensity = isNight ? 0.14 : 0.65;
-      fillBack.intensity = isNight ? 0.14 : 0.42;
-      renderer.toneMappingExposure = isNight ? 0.92 : 1.00;
-      for (const s of storeLights) s.l.intensity = isNight ? s.night : s.day;
-      if (storeAPI) storeAPI.applyMode(mode);
-      themeBtn.textContent = isNight ? 'Day' : 'Night';
-      renderer.render(scene, camera);
-    }
-
-    [envDayRT, envNightRT, storeAPI] = await Promise.all([
-      loadEnv('env_day_sky.png'),
-      loadEnv('env_night_sky.png'),
-      buildSDGarmentsStore(currentMode),
-    ]);
-    scene.environment = currentMode === 'night' ? envNightRT.texture : envDayRT.texture;
-    scene.add(storeAPI.root);
-
-    frameInitialView();
-    applyEnvironment(currentMode);
-    loadingEl.classList.add('done');
-
-    const { signal } = abortCtrl;
-    themeBtn.addEventListener('click', () => {
-      applyEnvironment(currentMode === 'day' ? 'night' : 'day');
-    }, { signal });
-
-    window.addEventListener('resize', () => {
-      camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
-      camera.updateProjectionMatrix();
+    async function initViewer() {
+      const mobile = matchMedia('(pointer: coarse), (max-width: 768px)').matches;
+      const pixelRatio = () => mobile
+        ? Math.min(window.devicePixelRatio, 1.5)
+        : Math.min(window.devicePixelRatio, 2);
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+      renderer.setPixelRatio(pixelRatio());
       renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      if (!userMoved) frameInitialView();
-    }, { signal, passive: true });
+      renderer.shadowMap.enabled = true;
+      // Only the camera rotates. Reuse the storefront's shadows between frames.
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.00;
 
-    let rafId = null;
-    function animate() {
-      rafId = requestAnimationFrame(animate);
-      controls.update();
-      renderer.render(scene, camera);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x9ab6d6);
+      scene.fog = new THREE.Fog(0xbdd0e4, 38, 86);
+
+      const envLoader = new THREE.TextureLoader();
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      let envDayRT = null, envNightRT = null;
+      const loadEnv = (file) => new Promise((res,reject) => {
+        envLoader.load('./assets/textures_pbr/' + file, (tex) => {
+          tex.mapping = THREE.EquirectangularReflectionMapping;
+          tex.colorSpace = THREE.SRGBColorSpace;
+          const rt = pmrem.fromEquirectangular(tex);
+          tex.dispose();
+          res(rt);
+        }, undefined, reject);
+      });
+
+      const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 160);
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = !prefersReducedMotion;
+      controls.dampingFactor = 0.08;
+      controls.enableRotate = true;
+      controls.enableZoom = true;
+      controls.enablePan = !window.matchMedia('(pointer: coarse), (hover: none)').matches;
+      controls.minDistance = mobile ? 10 : 2;
+      controls.minPolarAngle = mobile ? Math.PI * .26 : 0;
+      controls.rotateSpeed = mobile ? .52 : 1;
+      controls.maxDistance = 44.0;
+      controls.maxPolarAngle = Math.PI * 0.495;
+      canvas.style.touchAction = 'pan-y';
+
+      const shouldAutoRotate = !prefersReducedMotion;
+      controls.autoRotate = shouldAutoRotate;
+      controls.autoRotateSpeed = mobile ? .65 : 1.15;
+      let resumeTimer = null;
+      let userMoved = false;
+      controls.addEventListener('start', () => {
+        userMoved = true;
+        if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
+        controls.autoRotate = false;
+      });
+      controls.addEventListener('end', () => {
+        if (!shouldAutoRotate) return;
+        if (resumeTimer) clearTimeout(resumeTimer);
+        resumeTimer = setTimeout(() => { controls.autoRotate = true; }, 2800);
+      });
+
+      const aspAlbedo = envLoader.load('./assets/textures_pbr/asphalt_albedo.png');
+      aspAlbedo.colorSpace = THREE.SRGBColorSpace;
+      aspAlbedo.wrapS = aspAlbedo.wrapT = THREE.RepeatWrapping;
+      aspAlbedo.repeat.set(18, 18); aspAlbedo.anisotropy = 8;
+      const aspNormal = envLoader.load('./assets/textures_pbr/asphalt_normal.png');
+      aspNormal.wrapS = aspNormal.wrapT = THREE.RepeatWrapping;
+      aspNormal.repeat.set(18, 18);
+      const groundMat = new THREE.MeshStandardMaterial({
+        color: 0xb6b2ab, map: aspAlbedo, normalMap: aspNormal, normalScale: new THREE.Vector2(0.85, 0.85),
+        roughness: 0.92, metalness: 0.02,
+      });
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(130, 130), groundMat);
+      ground.rotation.x = -Math.PI / 2; ground.position.y = -0.004; ground.receiveShadow = true;
+      scene.add(ground);
+
+      const hemi = new THREE.HemisphereLight(0x9dc6f4, 0x5c554a, 0.50);
+      scene.add(hemi);
+
+      const sun = new THREE.DirectionalLight(0xfff1d6, 2.85);
+      sun.position.set(8.5, 13.0, 11.0);
+      sun.castShadow = true;
+      const shadowSize = mobile ? 1024 : 2048;
+      sun.shadow.mapSize.set(shadowSize, shadowSize);
+      sun.shadow.camera.near = 1; sun.shadow.camera.far = 48;
+      const d = 12.5;
+      sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+      sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+      sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+      scene.add(sun);
+
+      const fillL = new THREE.DirectionalLight(0xdcebff, 0.65);
+      fillL.position.set(-12, 7, 4); scene.add(fillL);
+
+      const fillBack = new THREE.DirectionalLight(0x9ec0e6, 0.42);
+      fillBack.position.set(-6, 6, -12); scene.add(fillBack);
+
+      const storeLights = [];
+      const addWingLights = (rotY) => {
+        const grp = new THREE.Group();
+        grp.rotation.y = rotY; scene.add(grp);
+        const alc = new THREE.PointLight(0xffd27a, 1.0, 4.0, 1.7);
+        alc.position.set(-2.23, 2.68, 3.92); grp.add(alc);
+        storeLights.push({ l: alc, day: 1.0, night: 3.6 });
+        const intL = new THREE.PointLight(0xfff0d6, 1.1, 6.2, 1.6);
+        intL.position.set(0.7, 2.75, 3.1); grp.add(intL);
+        storeLights.push({ l: intL, day: 1.1, night: 3.6 });
+        const spill = new THREE.PointLight(0xffd286, 0.0, 8.8, 1.5);
+        spill.position.set(0.0, 4.55, 6.25); grp.add(spill);
+        storeLights.push({ l: spill, day: 0.0, night: 2.8 });
+      };
+      addWingLights(0);
+      addWingLights(-Math.PI / 2);
+      addWingLights(Math.PI / 2);
+
+      let currentMode = new URLSearchParams(location.search).get('mode') === 'night' ? 'night' : 'day';
+      let storeAPI = null;
+
+      function frameInitialView() {
+        const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+        const t = new THREE.Vector3(0.0, 2.35, 0.0);
+        const offset = new THREE.Vector3(13.6, 5.2, 13.6).sub(t);
+        const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+        const tanH = tanV * aspect;
+        const dist = Math.max(offset.length(), 4.25 / tanV, (7.55 * 1.1) / tanH);
+        camera.position.copy(offset.normalize().multiplyScalar(dist).add(t));
+        controls.target.copy(t);
+        controls.update();
+      }
+
+      function applyEnvironment(mode) {
+        currentMode = mode;
+        const isNight = mode === 'night';
+        scene.background.setHex(isNight ? 0x070a11 : 0x9ab6d6);
+        scene.fog.color.setHex(isNight ? 0x0b0f18 : 0xbdd0e4);
+        if (isNight && envNightRT) scene.environment = envNightRT.texture;
+        if (!isNight && envDayRT) scene.environment = envDayRT.texture;
+        groundMat.color.setHex(isNight ? 0x26282e : 0xb6b2ab);
+        hemi.intensity = isNight ? 0.55 : 0.50;
+        hemi.color.setHex(isNight ? 0x304260 : 0x9dc6f4);
+        hemi.groundColor.setHex(isNight ? 0x100e0c : 0x5c554a);
+        sun.intensity = isNight ? 0.20 : 2.85;
+        sun.color.setHex(isNight ? 0x7c96c8 : 0xfff1d6);
+        fillL.intensity = isNight ? 0.38 : 0.65;
+        fillBack.intensity = isNight ? 0.14 : 0.42;
+        renderer.toneMappingExposure = isNight ? 1.08 : 1.00;
+        for (const s of storeLights) s.l.intensity = isNight ? s.night : s.day;
+        if (storeAPI) storeAPI.applyMode(mode);
+        themeBtn.textContent = isNight ? 'Day' : 'Night';
+        renderer.shadowMap.needsUpdate = true;
+        renderer.render(scene, camera);
+      }
+
+      [envDayRT, envNightRT, storeAPI] = await Promise.all([
+        loadEnv('env_day_sky.png'),
+        loadEnv('env_night_sky.png'),
+        buildSDGarmentsStore(currentMode),
+      ]);
+      scene.environment = currentMode === 'night' ? envNightRT.texture : envDayRT.texture;
+      scene.add(storeAPI.root);
+
+      frameInitialView();
+      applyEnvironment(currentMode);
+      const { signal } = abortCtrl;
+      const reveal = () => {
+        loadingEl.classList.add('done');
+        loadingEl.setAttribute('aria-hidden','true');
+        themeBtn.hidden = false;
+      };
+      reveal();
+      controls.saveState();
+      const resetView = () => {
+        controls.reset();
+        userMoved = false;
+        frameInitialView();
+        invalidate();
+      };
+      canvas.addEventListener('dblclick',resetView,{signal});
+      canvas.addEventListener('keydown', event => {
+        if (event.key === 'Home') resetView();
+        else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          controls.dispatchEvent({type:'start'});
+          controls.rotateLeft(event.key === 'ArrowLeft' ? .18 : -.18);
+          controls.dispatchEvent({type:'end'});
+        } else return;
+        event.preventDefault();
+        invalidate();
+      }, {signal});
+      themeBtn.addEventListener('click', () => {
+        applyEnvironment(currentMode === 'day' ? 'night' : 'day');
+      }, { signal });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(pixelRatio());
+        if (!userMoved) frameInitialView();
+        invalidate();
+      }, { signal, passive: true });
+
+      let rafId = null, visible = false, previous = 0, dirty = true;
+      const frameMs = mobile ? 1000/30 : 1000/60;
+      function schedule() {
+        if (visible && !document.hidden && rafId === null) rafId = requestAnimationFrame(animate);
+      }
+      function invalidate() { dirty = true; schedule(); }
+      function animate(now) {
+        rafId = null;
+        if (!visible || document.hidden) return;
+        const elapsed = now - previous;
+        if (elapsed < frameMs - 1) { schedule(); return; }
+        previous = now;
+        const changed = controls.update(Math.min(elapsed / 1000, .06));
+        if (dirty || changed) renderer.render(scene,camera);
+        dirty = false;
+        if (shouldAutoRotate || changed) schedule();
+      }
+      controls.addEventListener('change',invalidate);
+      const observer = new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        if (visible) invalidate();
+      });
+      observer.observe(canvas);
+      document.addEventListener('visibilitychange',invalidate,{signal});
+      canvas.addEventListener('webglcontextlost',() => {
+        visible = false;
+        loadingEl.classList.remove('done');
+        loadingEl.removeAttribute('aria-hidden');
+        themeBtn.hidden = true;
+      },{signal});
+      canvas.addEventListener('webglcontextrestored',() => {
+        applyEnvironment(currentMode);
+        reveal();
+        observer.unobserve(canvas);
+        observer.observe(canvas);
+      },{signal});
+      window.addEventListener('pagehide', event => {
+        if (event.persisted) return;
+        if (resumeTimer) clearTimeout(resumeTimer);
+        cancelAnimationFrame(rafId);
+        observer.disconnect();
+        abortCtrl.abort();
+        controls.dispose();
+        renderer.dispose();
+      }, {signal});
     }
-    animate();
-
-    window.addEventListener('pagehide', () => {
-      if (resumeTimer) clearTimeout(resumeTimer);
-      cancelAnimationFrame(rafId);
-      abortCtrl.abort();
-      controls.dispose();
-      renderer.dispose();
-    }, { once: true });
+    initViewer().catch(() => {
+      themeBtn.hidden = true;
+      loadingEl.classList.remove('done');
+      loadingEl.removeAttribute('aria-hidden');
+    });
   </script>
 </body>
 </html>

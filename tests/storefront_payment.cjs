@@ -39,6 +39,7 @@ async function test() {
     assert.equal(stock(),initial);
     const {order} = await create(key);
     const id = order.id;
+    assert.match(id,/^AR-[A-F0-9]{20}$/);
     assert.equal(order.paymentStatus,'Pending');
     await checkInventory();
     assert.equal((await stats()).totalRevenue,0);

@@ -1,14 +1,14 @@
 # ALLEYRICH release checkpoint
 
-**Conditionally ready for staging. Hold production rollout.** Based on ee6cff0 plus the changes in this commit. No production writes, external payment or KYC tests.
+**Conditionally ready for staging. Hold production rollout.** See [checkout release checks](CHECKOUT_RELEASE.md) for the local simulation and provider activation steps. No production writes, external payment or KYC tests.
 
 ## Verified locally
 
 - The review reel has no sound button. It accepts keyboard focus, arrows and Space to pause. Automatic and interactive ticks remain after audio unlock.
-- Browser checks covered 130 placements, drawer, XL Quick Buy, checkout quote, simulated tilt, reduced motion, cursor, scrolling announcements and failed model loading. No horizontal page overflow at 320, 360, 390, 414, 768, 808, 1024, 1280, 1440 and 1920 on the home, account entry, shop, product, checkout entry, reviews, tracking and cookie pages. This measures layout only.
+- Browser checks covered 130 placements, drawer, XL Quick Buy, checkout quote, scrolling announcements and the previous model. The current mobile test checks the SD Garments viewer, review heading, header and footer. No horizontal page overflow at 320, 360, 390, 414, 768, 808, 1024, 1280, 1440 and 1920 on the home, account entry, shop, product, checkout entry, reviews, tracking and cookie pages. This measures layout only.
 - 56 collection destinations and 73 counts matched. The isolated admin stock form kept 8 units after removing a new row. Existing sizes rendered independently.
 - Temporary-store API tests covered product creation, stock conflicts, duplicate sizes, gallery removal, discounts, settings, customer bags, addresses, wishlist, checkout calculations, logout and review moderation. Collection, settings and discount saves now report storage failures.
-- Repeat with node tests/storefront_catalog.cjs, node tests/storefront_reviews.cjs, node tests/storefront_account_bag.cjs and npm run audit:branding. Run test_mobile_hero_gyro.js against a local preview using STOREFRONT_URL.
+- Repeat with node tests/storefront_catalog.cjs, node tests/storefront_reviews.cjs, node tests/storefront_account_bag.cjs and npm run audit:branding. Run node tests/storefront_mobile.cjs against a local preview using STOREFRONT_URL.
 
 ## Recovery
 
