@@ -340,7 +340,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Barlow:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;1,300&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=compact35">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=compact36">
   
   <!-- Critical Render-Blocking Preloader (Frame 0 Display) -->
   <link rel="preload" as="image" href="/assets/ar-logo.png" fetchpriority="high">
@@ -628,8 +628,8 @@
 </header>
 <main id="main">
 <div class="slideshow"><div class="slideshow__slide">
-<video-media class="hidden sm:block"><video muted loop autoplay playsinline poster="/assets/videos/hero_desktop.jpg"><source src="/assets/videos/hero_desktop.webm" type="video/webm"><source src="/assets/videos/hero_desktop.mp4" type='video/mp4; codecs="avc1.640028"'></video></video-media>
-<video-media class="sm:hidden"><video muted loop autoplay playsinline poster="/assets/videos/hero_mobile.jpg"><source src="/assets/videos/hero_mobile.webm" type="video/webm"><source src="/assets/videos/hero_mobile.mp4" type='video/mp4; codecs="avc1.640028"'></video></video-media>
+<video-media class="hidden sm:block"><video muted loop autoplay playsinline preload="none" poster="/assets/videos/hero_desktop.jpg"><source data-src="/assets/videos/hero_desktop.webm" type="video/webm"><source data-src="/assets/videos/hero_desktop.mp4" type='video/mp4; codecs="avc1.640028"'></video></video-media>
+<video-media class="sm:hidden"><video muted loop autoplay playsinline preload="none" poster="/assets/videos/hero_mobile.jpg"><source data-src="/assets/videos/hero_mobile.webm" type="video/webm"><source data-src="/assets/videos/hero_mobile.mp4" type='video/mp4; codecs="avc1.640028"'></video></video-media>
 </div></div>
 <div class="news-band"><div class="ar-ticker" aria-label="Ships under 48 hours. Limited quantities. No restocks."><div class="ar-ticker-track" aria-hidden="true"><div><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i></div><div><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i></div></div></div></div>
 <section class="section-stack" data-shelf="alleyrich_basics">
@@ -653,7 +653,7 @@
 <section id="sd-garments-showcase" class="store-section">
   <iframe
     id="sd-garments-iframe"
-    src="/sd-garments-3d/index.html?v=store3d7"
+    src="/sd-garments-3d/index.html?v=store3d8"
     title="SD Garments 3D Storefront"
     loading="lazy"
     allow="fullscreen"
@@ -848,6 +848,21 @@
     return true;
   }
 
+  function hydrateVideoSources(vid) {
+    if (vid.dataset.hydrated) return;
+    let changed = false;
+    vid.querySelectorAll('source[data-src]').forEach(function(srcEl) {
+      srcEl.src = srcEl.getAttribute('data-src');
+      srcEl.removeAttribute('data-src');
+      changed = true;
+    });
+    if (changed) {
+      vid.dataset.hydrated = '1';
+      vid.preload = 'auto';
+      try { vid.load(); } catch (e) {}
+    }
+  }
+
   function activateVideo(vid) {
     if (!vid) return;
 
@@ -859,6 +874,7 @@
       return;
     }
 
+    hydrateVideoSources(vid);
     vid.muted = true;
     vid.defaultMuted = true;
     vid.playsInline = true;
@@ -957,7 +973,7 @@
     }
   });
 
-  // Watchdog throttled to keep visible in-viewport videos playing smoothly
+  // Light watchdog that skips playing videos to avoid forced style reads.
   setInterval(function() {
     if (document.hidden) return;
     document.querySelectorAll('video').forEach(function(v) {
@@ -965,7 +981,7 @@
         activateVideo(v);
       }
     });
-  }, 2500);
+  }, 8000);
 
   // User gesture interaction unlocks autoplay in strict mobile/desktop browsers
   ['click', 'touchstart', 'scroll', 'keydown', 'mousemove'].forEach(function(evt) {
@@ -977,8 +993,8 @@
   });
 })();
 </script>
-<script src="/assets/js/store-home.js?v=store33"></script>
-<script>new ResizeObserver(([entry])=>document.documentElement.style.setProperty('--header-height', entry.target.getBoundingClientRect().height.toFixed(1)+'px')).observe(document.querySelector('.store-bar'))</script>
+<script src="/assets/js/store-home.js?v=store34"></script>
+<script>(function(){var last='';new ResizeObserver(function(es){var h=es[0].target.getBoundingClientRect().height.toFixed(1)+'px';if(h!==last){last=h;document.documentElement.style.setProperty('--header-height',h);}}).observe(document.querySelector('.store-bar'));})();</script>
   <script>
 (function(){
   // Follow mega menu summary links on click/tap: First tap opens dropdown, second tap navigates
@@ -1009,13 +1025,13 @@
 
 })();
 </script>
-<script src="/assets/js/wishlist.js?v=brand1"></script>
+<script src="/assets/js/wishlist.js?v=brand2"></script>
 <script src="/assets/js/auth.js?v=bag29"></script>
 <script src="/assets/js/quick-buy.js?v=compact33"></script>
 <script src="/assets/js/chat-widget.js?v=mob4"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>
-  <script src="/assets/js/ai-support.js?v=mob4" defer></script>
-  <script src="/assets/js/alleyrich-motion.js?v=20261129_motion" defer></script>
+  <script src="/assets/js/ai-support.js?v=mob5" defer></script>
+  <script src="/assets/js/alleyrich-motion.js?v=perf1" defer></script>
 <script src="/assets/js/cookie-consent.js" defer></script>
 
   <script>

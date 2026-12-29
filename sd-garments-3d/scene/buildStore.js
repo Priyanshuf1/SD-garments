@@ -25,7 +25,7 @@ function loadTex(loader, file, isColor = true, repeat = null, pending = null) {
     () => { if (resolveFn) resolveFn(); }
   );
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse), (max-width: 768px)').matches) ? 1 : 4;
   if (repeat) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;

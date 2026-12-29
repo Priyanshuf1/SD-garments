@@ -424,13 +424,11 @@ const WishlistEngine = {
       }
     } catch (e) {}
 
-    // Multiple delayed sweeps to ensure asynchronous cards get decorated
-    [300, 800, 1500, 3000].forEach(delay => {
-      setTimeout(() => {
-        this.renderButtons();
-        this.decorateCards();
-      }, delay);
-    });
+    // Single delayed sweep as a safety net (store-home.js calls renderButtons/decorateCards directly).
+    setTimeout(() => {
+      this.renderButtons();
+      this.decorateCards();
+    }, 1200);
 
     // Auto-observe DOM mutations ONLY for genuinely added product cards
     if (typeof MutationObserver !== 'undefined' && document.body && !this._observer) {

@@ -273,10 +273,9 @@
   height: 100%;
   object-fit: cover;
   object-position: 50% 68%;
-  opacity: 0.52;
+  opacity: 0.44;
   display: block;
-  filter: blur(2px) contrast(115%) brightness(82%);
-  transform: scale(1.05);
+  transform: scale(1.03);
   transform-origin: center;
 }
 

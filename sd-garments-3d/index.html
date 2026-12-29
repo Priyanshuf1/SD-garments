@@ -63,8 +63,7 @@
       appearance: none; cursor: pointer;
       padding: 9px 17px; border-radius: 999px;
       border: 1px solid rgba(214, 182, 107, 0.58);
-      background: rgba(18, 20, 26, 0.80);
-      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      background: rgba(18, 20, 26, 0.90);
       color: #f6e4b2; font: 600 11.5px/1 "Segoe UI", system-ui, sans-serif;
       letter-spacing: 0.08em; text-transform: uppercase;
       box-shadow: 0 6px 22px rgba(0, 0, 0, 0.22);
@@ -102,7 +101,7 @@
     import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
     import { FontLoader } from 'three/examples/jsm/loaders/FontLoader.js';
     import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
-    import { buildSDGarmentsStore } from './scene/buildStore.js';
+    import { buildSDGarmentsStore } from './scene/buildStore.js?v=perf1';
 
     const canvas = document.getElementById('stage');
     const sublineEl = document.getElementById('brand-subline');
@@ -115,7 +114,7 @@
     if ('IntersectionObserver' in window) await new Promise(resolve => {
       const watch = new IntersectionObserver(([entry]) => {
         if (entry.isIntersecting) { watch.disconnect(); resolve(); }
-      }, {rootMargin:'350px'});
+      }, {rootMargin:'80px'});
       watch.observe(canvas);
     });
 
@@ -332,12 +331,14 @@
       let headerTitleGeo = null;
       let headerTitleMesh = null;
 
+      let lastSubTransform = '';
+      let lastSubOpacity = '';
+
       function syncSublineProjection() {
         if (!viewerReady) {
-          sublineEl.style.opacity = '0';
+          if (lastSubOpacity !== '0') { sublineEl.style.opacity = '0'; lastSubOpacity = '0'; }
           return;
         }
-        headerGroup.updateWorldMatrix(true, true);
         subAnchor.getWorldPosition(projectedAnchor);
         projectedAnchor.project(camera);
         const w = window.innerWidth;
@@ -349,9 +350,16 @@
         const edgeFade = (projectedAnchor.z < -1 || projectedAnchor.z > 1)
           ? 0
           : THREE.MathUtils.clamp((0.92 - projectedAnchor.y) / 0.14, 0, 1);
-        const subFade = 1;
-        sublineEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, 0) scale(${scale.toFixed(3)})`;
-        sublineEl.style.opacity = (subFade * edgeFade).toFixed(3);
+        const nextTransform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, 0) scale(${scale.toFixed(3)})`;
+        const nextOpacity = edgeFade.toFixed(3);
+        if (nextTransform !== lastSubTransform) {
+          sublineEl.style.transform = nextTransform;
+          lastSubTransform = nextTransform;
+        }
+        if (nextOpacity !== lastSubOpacity) {
+          sublineEl.style.opacity = nextOpacity;
+          lastSubOpacity = nextOpacity;
+        }
       }
 
       function syncHeaderPalette(blend, pulse = 0) {
@@ -404,6 +412,24 @@
         syncSublineProjection();
       }
 
+      let envDayPromise = null, envNightPromise = null;
+      function ensureEnv(mode) {
+        if (mode === 'night') {
+          if (envNightRT) return Promise.resolve(envNightRT);
+          return (envNightPromise ??= loadEnv('env_night_sky.png').then(rt => {
+            envNightRT = rt;
+            if (currentMode === 'night') { scene.environment = rt.texture; invalidate(); }
+            return rt;
+          }).catch(() => { envNightPromise = null; }));
+        }
+        if (envDayRT) return Promise.resolve(envDayRT);
+        return (envDayPromise ??= loadEnv('env_day_sky.png').then(rt => {
+          envDayRT = rt;
+          if (currentMode === 'day') { scene.environment = rt.texture; invalidate(); }
+          return rt;
+        }).catch(() => { envDayPromise = null; }));
+      }
+      let shadowsBaked = false;
       function applyEnvironment(mode, instant = false) {
         currentMode = mode;
         const isNight = mode === 'night';
@@ -412,7 +438,8 @@
         document.body.classList.toggle('night', isNight);
         scene.fog.color.setHex(isNight ? 0x0b0f18 : 0xbdd0e4);
         if (isNight && envNightRT) scene.environment = envNightRT.texture;
-        if (!isNight && envDayRT) scene.environment = envDayRT.texture;
+        else if (!isNight && envDayRT) scene.environment = envDayRT.texture;
+        else ensureEnv(mode);
         hemi.intensity = isNight ? 0.8 : 0.50;
         hemi.color.setHex(isNight ? 0x304260 : 0x9dc6f4);
         hemi.groundColor.setHex(isNight ? 0x100e0c : 0x5c554a);
@@ -424,29 +451,32 @@
         if (storeAPI) storeAPI.applyMode(mode);
         syncHeaderPalette(nightBlend, 0);
         themeBtn.textContent = isNight ? 'Day' : 'Night';
-        renderer.shadowMap.needsUpdate = true;
+        if (!shadowsBaked) { renderer.shadowMap.needsUpdate = true; shadowsBaked = true; }
         renderer.render(scene, camera);
         syncSublineProjection();
       }
 
       let mainFont = null;
-      [envDayRT, envNightRT, storeAPI, mainFont] = await Promise.all([
-        loadEnv('env_day_sky.png'),
-        loadEnv('env_night_sky.png'),
+      const initialEnvPromise = loadEnv(currentMode === 'night' ? 'env_night_sky.png' : 'env_day_sky.png');
+      let initialEnvRT = null;
+      [initialEnvRT, storeAPI, mainFont] = await Promise.all([
+        initialEnvPromise,
         buildSDGarmentsStore(currentMode),
         fontLoader.loadAsync('./assets/fonts/sd_main.json'),
       ]);
+      if (currentMode === 'night') envNightRT = initialEnvRT;
+      else envDayRT = initialEnvRT;
 
       // Real extruded 3D lettering using the storefront's own display font (covers all letters in SD GARMENTS).
       headerTitleGeo = new TextGeometry('SD GARMENTS', {
         font: mainFont,
         size: 0.72,
         depth: 0.14,
-        curveSegments: 10,
+        curveSegments: 6,
         bevelEnabled: true,
         bevelThickness: 0.018,
         bevelSize: 0.012,
-        bevelSegments: 3,
+        bevelSegments: 2,
       });
       headerTitleGeo.computeBoundingBox();
       const bb = headerTitleGeo.boundingBox;
@@ -537,7 +567,13 @@
       watchDensity();
 
       let rafId = null, visible = false, previous = 0, dirty = true;
+      let scrollResumeAt = 0;
       const frameMs = mobile ? 1000/30 : 1000/60;
+      try {
+        window.parent?.addEventListener('scroll', () => {
+          scrollResumeAt = performance.now() + 160;
+        }, { signal, passive: true });
+      } catch {}
       function schedule() {
         if (visible && !document.hidden && rafId === null) rafId = requestAnimationFrame(animate);
       }
@@ -545,6 +581,8 @@
       function animate(now) {
         rafId = null;
         if (!visible || document.hidden) return;
+        // Yield GPU & main thread briefly while the parent page is actively scrolling.
+        if (now < scrollResumeAt && !userMoved) { schedule(); return; }
         const elapsed = now - previous;
         if (elapsed < frameMs - 1) { schedule(); return; }
         previous = now;
@@ -579,10 +617,12 @@
           headerGroup.scale.setScalar(1);
         }
 
+        let paletteChanged = false;
         if (Math.abs(nightBlend - targetNight) > 0.002) {
           const step = prefersReducedMotion ? 1 : Math.min(1, dt * 3.8);
           nightBlend = THREE.MathUtils.lerp(nightBlend, targetNight, step);
           if (Math.abs(nightBlend - targetNight) <= 0.002) nightBlend = targetNight;
+          paletteChanged = true;
           animating = true;
         }
 
@@ -593,8 +633,9 @@
             const targetInt = THREE.MathUtils.lerp(s.day, s.night, nightBlend);
             s.l.intensity = targetInt * (nightBlend > 0.5 ? lightBreath : 1);
           }
+          paletteChanged = true;
         }
-        syncHeaderPalette(nightBlend, nightPulse);
+        if (paletteChanged) syncHeaderPalette(nightBlend, nightPulse);
 
         if (controls.autoRotate) {
           phase += dt * .135;
@@ -628,6 +669,7 @@
         themeBtn.hidden = true;
       }, {signal});
       canvas.addEventListener('webglcontextrestored', () => {
+        shadowsBaked = false;
         applyEnvironment(currentMode, true);
         reveal();
         observer.unobserve(canvas);

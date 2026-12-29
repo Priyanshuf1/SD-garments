@@ -40,6 +40,7 @@
     if (text != null) el.textContent = text;
     return el;
   }
+  const supportsHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   function renderProduct(product) {
     const {handle,title} = product;
     const images = Array.isArray(product.images) ? product.images : [];
@@ -52,7 +53,7 @@
     holder.href = href;
     const fallback = '/assets/photo-pending.svg';
     const front = imageUrl(images[0]) || imageUrl(product.image) || fallback;
-    const back = imageUrl(images[1]) || imageUrl(product.hoverImage);
+    const back = supportsHover ? (imageUrl(images[1]) || imageUrl(product.hoverImage)) : null;
     for (const src of new Set([front,back].filter(Boolean))) {
       const primary = src === front;
       const image = element('img','product-card__image product-card__image--'+(primary?'primary':'secondary'));
@@ -106,7 +107,7 @@
       if (!entry.isIntersecting) return;
       observer.disconnect();
       try {
-        const {mountReel} = await import('/assets/js/review-fisheye.js?v=mob5');
+        const {mountReel} = await import('/assets/js/review-fisheye.js?v=mob6');
         mountReel(photos);
       } catch (error) {
         console.warn('WebGL reel unavailable',error);

@@ -56,6 +56,13 @@
   const lastCueTimestamp = new WeakMap();
   let pendingChipCat = null;
   let pendingChipAt = 0;
+  let isPageScrolling = false;
+  let scrollIdleTimer = null;
+  window.addEventListener('scroll', () => {
+    isPageScrolling = true;
+    if (scrollIdleTimer) clearTimeout(scrollIdleTimer);
+    scrollIdleTimer = setTimeout(() => { isPageScrolling = false; }, 160);
+  }, { passive: true });
 
   function prefersReducedMotion() {
     return Boolean(window.matchMedia && window.matchMedia(REDUCED_MOTION_QUERY).matches);
@@ -67,8 +74,9 @@
   function play(el, className, fallbackMs = 260) {
     if (!el || !className || prefersReducedMotion()) return;
 
+    const hadClass = el.classList.contains(className);
     ALL_MOTION_CLASSES.forEach(cls => el.classList.remove(cls));
-    void el.offsetWidth;
+    if (hadClass) void el.offsetWidth;
     el.classList.add(className);
 
     let cleared = false;
@@ -349,7 +357,7 @@
   }
 
   function handlePreparatoryCue(e) {
-    if (prefersReducedMotion()) return;
+    if (isPageScrolling || prefersReducedMotion()) return;
     const target = e.target;
     if (!target || typeof target.closest !== 'function') return;
 
@@ -385,16 +393,24 @@
   function setupPoseAndFeedbackObservers() {
     if (prefersReducedMotion() || typeof MutationObserver === 'undefined') return;
 
-    // Watch direct body additions once so async-injected drawers (#quick-buy-drawer, modals) always bind
+    // Watch direct body additions once (debounced) so async-injected drawers/modals still bind without layout churn.
     if (document.body && !document.body.dataset.arBodyPoseObserved) {
       document.body.dataset.arBodyPoseObserved = 'true';
+      let rebindTimer = null;
       const bodyObs = new MutationObserver((mutations) => {
+        let relevant = false;
         for (const m of mutations) {
-          if (m.addedNodes && m.addedNodes.length > 0) {
-            setupPoseAndFeedbackObservers();
-            break;
+          for (const n of m.addedNodes) {
+            if (n.nodeType === 1 && (n.id === 'quick-buy-drawer' || n.id === 'ar-ai-modal' || n.id === 'sidebar-menu' || n.matches?.('.nav-item-dropdown, [id*="drawer"], [id*="modal"]') || n.querySelector?.('#quick-buy-drawer, #ar-ai-modal, #sidebar-menu, .nav-item-dropdown'))) {
+              relevant = true;
+              break;
+            }
           }
+          if (relevant) break;
         }
+        if (!relevant) return;
+        if (rebindTimer) clearTimeout(rebindTimer);
+        rebindTimer = setTimeout(setupPoseAndFeedbackObservers, 220);
       });
       bodyObs.observe(document.body, { childList: true });
     }

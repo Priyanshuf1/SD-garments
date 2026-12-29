@@ -13,6 +13,4 @@
 
 #client-voices {
   contain: layout style;
-  transform: translateZ(0);
-  will-change: transform;
 }

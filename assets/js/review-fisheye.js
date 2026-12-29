@@ -4129,8 +4129,16 @@ class yc {
       minFilter: Dt,
       magFilter: Dt
     });
+    if (this.width <= 768 && this.cubeRenderTarget.setSize) {
+      this.cubeRenderTarget.setSize(256, 256);
+    }
     this.cubeRenderTarget.texture.colorSpace = ht;
     this.cubeCamera = new Yc(0.1, 1000, this.cubeRenderTarget);
+    this._cubeFrameToggle = 0;
+    this._scrollResumeAt = 0;
+    window.addEventListener("scroll", () => {
+      this._scrollResumeAt = performance.now() + 140;
+    }, { passive: true });
     this.cubeCamera.position.copy(this.camera.position);
     this.postScene = new ec();
     this.postCamera = new ao();
@@ -4289,9 +4297,9 @@ class yc {
     };
 
     this.container.addEventListener("touchstart", handleTouchStart, { passive: true });
-    window.addEventListener("touchmove", handleTouchMove, { passive: false });
-    window.addEventListener("touchend", handleTouchEnd, { passive: true });
-    window.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+    this.container.addEventListener("touchmove", handleTouchMove, { passive: false });
+    this.container.addEventListener("touchend", handleTouchEnd, { passive: true });
+    this.container.addEventListener("touchcancel", handleTouchEnd, { passive: true });
 
     // -------------------------------------------------------------------------
     // 2. DESKTOP MOUSE DRAG & CLICK
@@ -4532,12 +4540,19 @@ class yc {
 
   onResize() {
     if (!this.container) return;
-    this.width = this.container.clientWidth;
-    this.height = this.container.clientHeight || Math.min(window.innerHeight * 0.82, 720);
+    const nextW = this.container.clientWidth;
+    const nextH = this.container.clientHeight || Math.min(window.innerHeight * 0.82, 720);
+    if (nextW === this.width && nextH === this.height) return;
+    this.width = nextW;
+    this.height = nextH;
     this.renderer.setSize(this.width, this.height);
     const isMobile = window.innerWidth <= 768;
     const maxDpr = isMobile ? 1.0 : (window.chrome ? 1.0 : 1.25);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    if (this.cubeRenderTarget?.setSize) {
+      const targetCubeSize = isMobile ? 256 : 512;
+      if (this.cubeRenderTarget.width !== targetCubeSize) this.cubeRenderTarget.setSize(targetCubeSize, targetCubeSize);
+    }
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this.lensMaterial.uniforms.uResolution.value.set(this.width, this.height);
@@ -4552,7 +4567,15 @@ class yc {
     }
     this.rafId = requestAnimationFrame(this.animate);
 
+    if (document.hidden) return;
     const now = performance.now();
+    // Keep vertical page scrolling silky-smooth by yielding GPU work while scrolling past.
+    if (now < (this._scrollResumeAt || 0) && !this.isDragging) {
+      this.lastFrameTime = now;
+      return;
+    }
+    const minFrameMs = window.innerWidth <= 768 ? 32 : 15;
+    if (this.lastFrameTime && (now - this.lastFrameTime) < minFrameMs) return;
     const dt = this.lastFrameTime ? Math.min((now - this.lastFrameTime) / 1000, 0.1) : 0.016;
     this.lastFrameTime = now;
 
@@ -4615,7 +4638,9 @@ class yc {
     });
 
     if (this.fisheyeAmount > 0.0001) {
-      if (cardsMoved) {
+      this._cubeFrameToggle = ((this._cubeFrameToggle || 0) + 1) & 1;
+      const shouldUpdateCube = cardsMoved && (this.isDragging || !this._hasRenderedCube || this._cubeFrameToggle === 0);
+      if (shouldUpdateCube) {
         this.cubeCamera.position.copy(this.camera.position);
         this.cubeCamera.update(this.renderer, this.scene);
         this._hasRenderedCube = true;

@@ -183,8 +183,8 @@
   }
 
   if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', updateMobileViewport);
-    window.visualViewport.addEventListener('scroll', updateMobileViewport);
+    window.visualViewport.addEventListener('resize', updateMobileViewport, { passive: true });
+    window.visualViewport.addEventListener('scroll', updateMobileViewport, { passive: true });
   }
 
   function toggleChat() {
