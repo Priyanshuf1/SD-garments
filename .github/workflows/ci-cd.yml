@@ -256,4 +256,13 @@ jobs:
             done
             [ "$HEALTH_OK" -eq 1 ] || { echo "Storefront health check failed after 60s"; sudo docker compose logs --tail=50 web; exit 1; }
             curl --fail http://localhost:3000/pages/track-order.html || curl --fail http://localhost/pages/track-order.html || exit 1
+            echo "Disk usage before Docker cleanup:"
+            df -h /
+            sudo docker system df || true
+            sudo docker image prune -f || true
+            sudo docker builder prune -af --filter "until=24h" || true
+            echo "Disk usage after Docker cleanup:"
+            df -h /
+            USED_PCT=$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')
+            if [ "${USED_PCT:-0}" -ge 90 ]; then echo "::error::EC2 disk critical: ${USED_PCT}% used!"; elif [ "${USED_PCT:-0}" -ge 80 ]; then echo "::warning::EC2 disk high: ${USED_PCT}% used!"; fi
             echo "🚀 Deployment successfully verified on AWS EC2!"
