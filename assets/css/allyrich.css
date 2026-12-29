@@ -561,9 +561,9 @@
 }
 
 .site-footer__social a:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.25);
+  color: #f4e5c6;
+  background: rgba(214, 182, 107, 0.10);
+  border-color: rgba(214, 182, 107, 0.55);
   transform: translateY(-2px);
 }
 
@@ -2449,4 +2449,41 @@ body.store-home .rail article.product-card {content-visibility:visible;contain-i
   footer .site-footer [data-foldable] .footer-panel.is-open {display:block!important;padding-bottom:16px}
   footer .site-footer [data-foldable] .footer-panel>a {display:flex;align-items:center;min-height:42px;font:400 14px/1.4 Nunito,sans-serif;color:#ddd}
   footer .site-footer [data-foldable] .site-footer__social {border-top:1px solid #ffffff26;bottom:0;padding-block:14px}
+}
+/* Editorial storefront finishing touches: framing hairlines, aligned pricing, crisp hover cues. */
+body.store-home #sd-garments-showcase {
+  border-top: 1px solid rgba(214, 182, 107, 0.24);
+  border-bottom: 1px solid rgba(214, 182, 107, 0.24);
+}
+body.store-home .money,
+body.store-home .price,
+body.store-home .zara-price,
+body.store-home .product-card__compare-price {
+  font-variant-numeric: tabular-nums;
+}
+body.store-home .product-card__info {
+  gap: 0.2rem !important;
+}
+body.store-home #store-header #departments summary {
+  transition: color 0.18s ease;
+}
+body.store-home #store-footer .site-footer__column > a {
+  transition: color 0.18s ease;
+}
+body.store-home #store-footer .site-footer__column > a:hover {
+  color: #f3e6cc;
+}
+body.store-home #store-footer .site-footer__newsletter-btn {
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+body.store-home #store-footer .site-footer__newsletter-input:focus-visible {
+  outline: none;
+  border-bottom-color: #d4bc96;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.store-home #store-header #departments summary,
+  body.store-home #store-footer .site-footer__column > a,
+  body.store-home #store-footer .site-footer__newsletter-btn {
+    transition: none;
+  }
 }

@@ -4022,11 +4022,11 @@ class yc {
     const maxDpr = isMobile ? 1.0 : (window.chrome ? 1.0 : 1.25);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
     if (maxDpr < 1.5) this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
-    this.renderer.setClearColor(12895428, 1);
+    this.renderer.setClearColor(1052944, 1);
     this.renderer.outputColorSpace = ht;
     this.container.appendChild(this.renderer.domElement);
     this.scene = new ec();
-    this.scene.background = new ke(12895428);
+    this.scene.background = new ke(1052944);
     this.camera = new nn(_s, this.width / this.height, 0.1, 1000);
     this.camera.position.set(0, 0, Ec);
   }

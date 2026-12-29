@@ -32,22 +32,49 @@
     #stage { position:relative;cursor:grab;display: block; width: 100%; height: 100%; outline: none; touch-action: pan-y !important; }
 
     #stage:active {cursor:grabbing}
+    #brand-subline {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 6;
+      pointer-events: none;
+      user-select: none;
+      white-space: nowrap;
+      font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: clamp(9px, 1.05vw, 13px);
+      font-weight: 600;
+      line-height: 1;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: #241e18;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: geometricPrecision;
+      will-change: transform, opacity;
+      transform-origin: center top;
+      opacity: 0;
+      transition: color 0.45s ease;
+    }
+    body.night #brand-subline {
+      color: #f3e6cc;
+    }
     #btn-theme {
       position: fixed; top: 16px; right: 16px; z-index: 10;
       appearance: none; cursor: pointer;
-      padding: 9px 16px; border-radius: 999px;
-      border: 1px solid rgba(214, 182, 107, 0.55);
-      background: rgba(18, 20, 26, 0.78);
+      padding: 9px 17px; border-radius: 999px;
+      border: 1px solid rgba(214, 182, 107, 0.58);
+      background: rgba(18, 20, 26, 0.80);
       backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-      color: #f6e4b2; font: 600 12px/1 "Segoe UI", system-ui, sans-serif;
-      letter-spacing: 0.04em;
-      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
-      transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+      color: #f6e4b2; font: 600 11.5px/1 "Segoe UI", system-ui, sans-serif;
+      letter-spacing: 0.08em; text-transform: uppercase;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.22);
+      transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
     }
     @media (max-width: 640px) {
-      #btn-theme { top: 10px; right: 10px; padding: 7px 13px; font-size: 11px; }
+      #btn-theme { top: 10px; right: 10px; padding: 7px 13px; font-size: 10.5px; letter-spacing: 0.06em; }
     }
-    #btn-theme:hover { background: #d6b66b; color: #161410; border-color: #d6b66b; }
+    #btn-theme:hover { background: #d6b66b; color: #161410; border-color: #d6b66b; transform: translateY(-1px); }
+    #btn-theme:active { transform: translateY(0); }
     #btn-theme:focus-visible { outline: 2px solid #d6b66b; outline-offset: 2px; }
 
     .loading {
@@ -61,11 +88,12 @@
     @media(pointer:coarse) {
       #btn-theme { min-width:66px; min-height:40px; }
     }
-    @media(prefers-reduced-motion:reduce) { .loading,body::before { transition:none } }
+    @media(prefers-reduced-motion:reduce) { .loading,body::before,#brand-subline,#btn-theme { transition:none } }
   </style>
 </head>
 <body>
   <canvas id="stage" tabindex="0" aria-label="SD Garments, parent company of ALLEYRICH. Drag or use arrow keys to rotate. Pinch or use plus and minus to zoom. Double tap or press Home to reset."></canvas>
+  <div id="brand-subline" aria-hidden="true">PARENT COMPANY OF ALLEYRICH</div>
   <button id="btn-theme" hidden type="button" aria-label="Toggle day and night lighting">Night</button>
   <div id="loading" class="loading" role="img" aria-label="SD Garments storefront"></div>
 
@@ -77,6 +105,7 @@
     import { buildSDGarmentsStore } from './scene/buildStore.js';
 
     const canvas = document.getElementById('stage');
+    const sublineEl = document.getElementById('brand-subline');
     const themeBtn = document.getElementById('btn-theme');
     const loadingEl = document.getElementById('loading');
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -89,50 +118,6 @@
       }, {rootMargin:'350px'});
       watch.observe(canvas);
     });
-
-    function createSubtitleTexture(text, fillStyle, maxAnisotropy) {
-      const width = 2048;
-      const height = 192;
-      const texCanvas = document.createElement('canvas');
-      texCanvas.width = width;
-      texCanvas.height = height;
-      const ctx = texCanvas.getContext('2d');
-      ctx.clearRect(0, 0, width, height);
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'left';
-      ctx.fillStyle = fillStyle;
-
-      const chars = Array.from(text);
-      let fontSize = 54;
-      let tracking = 13;
-      const measureTotal = () => chars.reduce((sum, ch, idx) => (
-        sum + ctx.measureText(ch).width + (idx < chars.length - 1 ? tracking : 0)
-      ), 0);
-
-      ctx.font = `600 ${fontSize}px Georgia, "Liberation Serif", "Times New Roman", serif`;
-      let total = measureTotal();
-      if (total > width - 120) {
-        const scale = (width - 120) / total;
-        fontSize = Math.floor(fontSize * scale);
-        tracking = tracking * scale;
-        ctx.font = `600 ${fontSize}px Georgia, "Liberation Serif", "Times New Roman", serif`;
-        total = measureTotal();
-      }
-
-      let x = (width - total) / 2;
-      const y = height / 2 + 2;
-      for (const ch of chars) {
-        ctx.fillText(ch, x, y);
-        x += ctx.measureText(ch).width + tracking;
-      }
-
-      const tex = new THREE.CanvasTexture(texCanvas);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = Math.min(8, maxAnisotropy || 4);
-      tex.minFilter = THREE.LinearMipmapLinearFilter;
-      tex.magFilter = THREE.LinearFilter;
-      return tex;
-    }
 
     function wrapAngleDelta(current, target) {
       let delta = (target - current) % (Math.PI * 2);
@@ -199,6 +184,7 @@
       let entranceT = prefersReducedMotion ? 1 : 0;
       let heroFit = 20;
       let ambientTime = 0;
+      let viewerReady = false;
 
       controls.addEventListener('start', () => {
         userMoved = true;
@@ -332,44 +318,41 @@
         emissiveIntensity: 0,
       });
 
-      const subDayTex = createSubtitleTexture(
-        'PARENT COMPANY OF ALLEYRICH',
-        '#26201a',
-        renderer.capabilities.getMaxAnisotropy()
-      );
-      const subNightTex = createSubtitleTexture(
-        'PARENT COMPANY OF ALLEYRICH',
-        '#f2e6cf',
-        renderer.capabilities.getMaxAnisotropy()
-      );
-      const subDayMat = new THREE.MeshBasicMaterial({
-        map: subDayTex,
-        transparent: true,
-        opacity: 1 - nightBlend,
-        depthWrite: false,
-      });
-      const subNightMat = new THREE.MeshBasicMaterial({
-        map: subNightTex,
-        transparent: true,
-        opacity: nightBlend,
-        depthWrite: false,
-      });
-
-      const ruleGeo = new THREE.BoxGeometry(5.6, 0.026, 0.042);
+      const ruleGeo = new THREE.BoxGeometry(5.8, 0.032, 0.045);
       const ruleMesh = new THREE.Mesh(ruleGeo, headerRuleMat);
       ruleMesh.position.set(0, -0.02, 0);
       headerGroup.add(ruleMesh);
 
-      const subGeo = new THREE.PlaneGeometry(7.2, 0.675);
-      const subDayMesh = new THREE.Mesh(subGeo, subDayMat);
-      subDayMesh.position.set(0, -0.44, 0.02);
-      headerGroup.add(subDayMesh);
-      const subNightMesh = new THREE.Mesh(subGeo, subNightMat);
-      subNightMesh.position.set(0, -0.44, 0.021);
-      headerGroup.add(subNightMesh);
+      // 3D anchor just beneath the brass rule so native DOM subtitle tracks smoothly with zero WebGL blur.
+      const subAnchor = new THREE.Object3D();
+      subAnchor.position.set(0, -0.22, 0.03);
+      headerGroup.add(subAnchor);
+      const projectedAnchor = new THREE.Vector3();
 
       let headerTitleGeo = null;
       let headerTitleMesh = null;
+
+      function syncSublineProjection() {
+        if (!viewerReady) {
+          sublineEl.style.opacity = '0';
+          return;
+        }
+        headerGroup.updateWorldMatrix(true, true);
+        subAnchor.getWorldPosition(projectedAnchor);
+        projectedAnchor.project(camera);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const sx = (projectedAnchor.x * 0.5 + 0.5) * w;
+        const sy = (-projectedAnchor.y * 0.5 + 0.5) * h;
+        const dist = camera.position.distanceTo(controls.target);
+        const scale = THREE.MathUtils.clamp(heroFit / Math.max(1, dist), 0.92, 1.12);
+        const edgeFade = (projectedAnchor.z < -1 || projectedAnchor.z > 1)
+          ? 0
+          : THREE.MathUtils.clamp((0.92 - projectedAnchor.y) / 0.14, 0, 1);
+        const subFade = 1;
+        sublineEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, 0) scale(${scale.toFixed(3)})`;
+        sublineEl.style.opacity = (subFade * edgeFade).toFixed(3);
+      }
 
       function syncHeaderPalette(blend, pulse = 0) {
         headerTitleFaceMat.color.lerpColors(dayTitleFace, nightTitleFace, blend);
@@ -390,9 +373,6 @@
         base.material.color.lerpColors(dayBaseColor, nightBaseColor, blend);
         trim.color.lerpColors(dayTrimColor, nightTrimColor, blend);
         renderer.toneMappingExposure = THREE.MathUtils.lerp(1.00, 1.08, blend);
-        const subFade = entranceDone ? 1 : (1 - Math.pow(1 - entranceT, 3));
-        subDayMat.opacity = (1 - blend) * subFade;
-        subNightMat.opacity = blend * subFade;
       }
 
       function faceHeaderToCamera(snap = false) {
@@ -421,6 +401,7 @@
         controls.target.copy(target);
         controls.update(0);
         faceHeaderToCamera(true);
+        syncSublineProjection();
       }
 
       function applyEnvironment(mode, instant = false) {
@@ -445,6 +426,7 @@
         themeBtn.textContent = isNight ? 'Day' : 'Night';
         renderer.shadowMap.needsUpdate = true;
         renderer.render(scene, camera);
+        syncSublineProjection();
       }
 
       let mainFont = null;
@@ -480,14 +462,16 @@
       scene.environment = currentMode === 'night' ? envNightRT.texture : envDayRT.texture;
       scene.add(storeAPI.root);
 
-      frameInitialView();
-      applyEnvironment(currentMode, true);
       const { signal } = abortCtrl;
       const reveal = () => {
+        viewerReady = true;
         loadingEl.classList.add('done');
         loadingEl.setAttribute('aria-hidden','true');
         themeBtn.hidden = false;
+        syncSublineProjection();
       };
+      frameInitialView();
+      applyEnvironment(currentMode, true);
       reveal();
       controls.saveState();
       let zoomPercent = 0;
@@ -574,7 +558,6 @@
             const eased = 1 - Math.pow(1 - entranceT, 3);
             const scaleVal = 0.94 + 0.06 * eased;
             headerGroup.scale.setScalar(scaleVal);
-            // Subtle calm settle without exceeding controls.maxDistance once settled.
             const offsetDir = camera.position.clone().sub(controls.target).normalize();
             const settleDist = heroFit * (1 + 0.045 * (1 - eased));
             controls.maxDistance = Math.max(heroFit, settleDist);
@@ -619,7 +602,10 @@
         }
         const changed = controls.update(dt);
         const turned = faceHeaderToCamera(false);
-        if (dirty || changed || turned || animating) renderer.render(scene, camera);
+        if (dirty || changed || turned || animating) {
+          renderer.render(scene, camera);
+          syncSublineProjection();
+        }
         dirty = false;
         if (shouldAutoRotate || changed || turned || animating) schedule();
       }
@@ -635,6 +621,8 @@
       document.addEventListener('visibilitychange', invalidate, {signal});
       canvas.addEventListener('webglcontextlost', () => {
         visible = false;
+        viewerReady = false;
+        sublineEl.style.opacity = '0';
         loadingEl.classList.remove('done');
         loadingEl.removeAttribute('aria-hidden');
         themeBtn.hidden = true;
@@ -656,11 +644,6 @@
         headerTitleSideMat.dispose();
         ruleGeo.dispose();
         headerRuleMat.dispose();
-        subGeo.dispose();
-        subDayTex.dispose();
-        subNightTex.dispose();
-        subDayMat.dispose();
-        subNightMat.dispose();
         pmrem.dispose();
         envDayRT?.dispose();
         envNightRT?.dispose();
@@ -669,6 +652,7 @@
       }, {signal});
     }
     initViewer().catch(() => {
+      sublineEl.style.opacity = '0';
       themeBtn.hidden = true;
       loadingEl.classList.remove('done');
       loadingEl.removeAttribute('aria-hidden');
