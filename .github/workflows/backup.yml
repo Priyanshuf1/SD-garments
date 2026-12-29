@@ -99,9 +99,8 @@ jobs:
               cp -f "$LATEST_DIR/SHA256SUMS" "$UPLOAD_STAGE/SHA256SUMS.plain"
               ENCRYPTED=true
             else
-              echo "::warning::Uploading without client-side passphrase encryption (add BACKUP_ENCRYPTION_PASSPHRASE to encrypt before leaving EC2)."
-              cp -f "$LATEST_DIR/postgres.dump" "$LATEST_DIR/files.tar.gz" "$LATEST_DIR/SHA256SUMS" "$UPLOAD_STAGE/"
-              ENCRYPTED=false
+              echo "::error::Off-site backup requires BACKUP_ENCRYPTION_PASSPHRASE. Local backup retained."
+              exit 1
             fi
 
             printf '{"generation":"%s","encrypted":%s,"verified":true,"createdAt":"%s"}\n' \

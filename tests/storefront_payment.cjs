@@ -104,6 +104,8 @@ async function test() {
     assert.equal(list[0].discount,quote.discount);
     console.log('PASS mismatches rejected, callback and webhook race, single paid receipt and admin totals');
 
+    await update(id,{orderStatus:'Shipped'},409);
+    await update(id,{orderStatus:'Refunded'},409);
     const booking = await call(route+'delhivery-awb',{},200,staff);
     assert.equal(shipments.length,1);
     assert.equal(shipments[0].payment_mode,'Prepaid');
@@ -138,6 +140,7 @@ async function test() {
     assert.equal(stock(),initial-2);
     assert.equal((await (await notify(expired.id)).json()).processed,false);
     await verify(expired,409);
+    assert.equal(read('orders').find(o=>o.id===expired.id).paymentReview.reference,paymentFor(expired.id).cf_payment_id);
     assert.equal(read('orders').find(o=>o.id===expired.id).orderStatus,'Cancelled');
     assert.equal(mail.length,2);
     await update(expired.id,{orderStatus:'Processing'},409);

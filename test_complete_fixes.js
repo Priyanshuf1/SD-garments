@@ -19,6 +19,7 @@ process.env.ALLOW_SYNTHETIC_AWB = 'true';
 process.env.APP_DOMAIN = 'alleyrich.com';
 
 const appHandler = require('./server.js');
+require('./lib/delhivery').checkPincodeServiceability = async () => ({serviceable:true,prepaidAvailable:true,codAvailable:true});
 const BASE_URL = 'http://127.0.0.1:3459';
 const ADMIN_KEY = process.env.ADMIN_SECRET_KEY;
 const testServer = http.createServer(appHandler);

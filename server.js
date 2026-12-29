@@ -98,6 +98,10 @@ async function createReview(req, res, customer = null) {
 // Fail closed on storage errors. A lock left by a killed worker requires operator cleanup.
 async function withReviewWriter(res, mutate) {
   const lock = path.join(DATA_DIR, '.reviews.lock');
+  // Writers perform only synchronous local operations. Reclaim abandoned locks after 15 minutes.
+  try {
+    if (Date.now()-fs.statSync(lock).mtimeMs > 900000) fs.rmdirSync(lock);
+  } catch { /* absent or already reclaimed */ }
   for (let attempt = 0; attempt < 25; attempt++) {
     try {
       fs.mkdirSync(lock);
@@ -432,6 +436,7 @@ function customerOrderView(order) {
   delete safe.checkoutFingerprint;
   delete safe.cashfreeOrderId;
   delete safe.cashfreePaymentId;
+  delete safe.paymentReview;
   delete safe.inventoryReservedAt;
   delete safe.inventoryReleasedAt;
   delete safe.cod_confirmation_code_hash;
@@ -1001,6 +1006,9 @@ async function getAllProducts() {
         }
       }
 
+      if (db?.isConfigured && (process.env.NODE_ENV === 'production' || process.env.ALLOW_JSON_FALLBACK === 'false')) {
+        throw Object.assign(Error('Catalog temporarily unavailable.'),{statusCode:503});
+      }
       const localList = getMemoryProducts();
       memoryProducts = localList;
       memoryProductsLastFetch = Date.now();
@@ -1217,10 +1225,15 @@ async function deleteOrderFromSupabase(orderId) {
   }
 }
 
-async function syncProductToSupabase(product, { createOnly = false, stockVariantId } = {}) {
+async function syncProductToSupabase(product, { createOnly = false, stockVariantId, expectedStock = [] } = {}) {
   let storedId;
   if (db?.isConfigured) {
     storedId = await db.runInTransaction(async client => {
+      for (const v of expectedStock) {
+        const locked = await client.query('SELECT inventory_quantity FROM product_variants WHERE id=$1 FOR UPDATE',[String(v.id)]);
+        if (Number(locked.rows[0]?.inventory_quantity) !== Number(v.inventory_quantity))
+          throw Object.assign(Error('Stock changed. Reload before editing.'),{statusCode:409});
+      }
       const saved = await db.products.upsert(product, client, { createOnly });
       if (!saved) return null;
       const rows = await db.variants.syncFromProduct({ ...product, id: saved.id }, client, { forceStock: createOnly, stockVariantId });
@@ -1314,8 +1327,8 @@ async function syncProductToSupabase(product, { createOnly = false, stockVariant
   }
 }
 
-async function deleteProductFromSupabase(productIdOrHandle, fallbackHandle) {
-  if (db?.isConfigured) await db.products.delete(fallbackHandle || productIdOrHandle);
+async function deleteProductFromSupabase(productIdOrHandle, fallbackHandle, skipPrimary=false) {
+  if (db?.isConfigured && !skipPrimary) await db.products.delete(fallbackHandle || productIdOrHandle);
   if (!supabase.isConfigured) return;
   try {
     let targetId = null;
@@ -1725,6 +1738,7 @@ async function handleTrackOrder(req, res, parsedUrl) {
   }
 
   // Build visual timeline steps based on orderStatus
+  const awaiting = ['Pending','Pending COD Confirmation'].includes(matchedOrder.paymentStatus);
   const status = matchedOrder.orderStatus || 'Processing';
   const isDelivered = status.toLowerCase() === 'delivered';
   const isOutForDelivery = status.toLowerCase().includes('out');
@@ -1793,10 +1807,10 @@ async function handleTrackOrder(req, res, parsedUrl) {
       delhiveryWaybill: matchedOrder.delhiveryWaybill || matchedOrder.trackingNumber || '',
       trackingUrl: matchedOrder.trackingUrl || (matchedOrder.trackingNumber ? `https://www.delhivery.com/track/package/${matchedOrder.trackingNumber}` : null),
       carrier: matchedOrder.carrier || (matchedOrder.trackingNumber ? 'Delhivery' : ''),
-      estimatedDelivery: /cancelled|refunded/i.test(status) ? null : '2 - 4 Business Days',
+      estimatedDelivery: awaiting || /cancelled|refunded/i.test(status) ? null : '2 - 4 Business Days',
       steps: /cancelled|refunded/i.test(status) ? [
         {title:status,status:'completed',description:'This order is closed.',time:''}
-      ] : steps
+      ] : awaiting ? [{title:'Awaiting confirmation',status:'current',description:'Payment or order confirmation is still pending.',time:''}] : steps
     }
   });
 }
@@ -2390,9 +2404,16 @@ async function handleUpdateProduct(payload, res, id) {
   current.updated_at = new Date().toISOString();
 
   const stockChanged = payload.stock !== undefined || payload.available !== undefined;
-  const savedId = await syncProductToSupabase(current, {
+  let savedId;
+  try {
+    savedId = await syncProductToSupabase(current, {
+    expectedStock: products[index].variants.filter((v,i)=>changedSizes.has(String(v.id)) || (stockChanged && !i)).sort((a,b)=>String(a.id).localeCompare(String(b.id))),
     stockVariantId: changedSizes.size ? changedSizes : stockChanged ? String(current.variants?.[0]?.id) : undefined
   });
+  } catch (error) {
+    if (error.statusCode===409) return sendJson(res,409,{success:false,message:error.message});
+    throw error;
+  }
   if (savedId) current.id = savedId;
   await publishCatalog(products.map((product, i) => i === index ? current : product));
 
@@ -2412,7 +2433,18 @@ async function handleDeleteProduct(payload, res, id) {
   }
 
   const filtered = products.filter(p => p !== toDelete);
-  await deleteProductFromSupabase(toDelete.id, toDelete.handle);
+  const active = order => !!order.inventoryReservedAt && !order.inventoryReleasedAt &&
+    !['Delivered','Cancelled','Refunded'].includes(order.orderStatus) &&
+    order.items?.some(item=>String(item.id)===String(toDelete.id));
+  const deleted = db?.isConfigured ? await db.runInTransaction(async client=>{
+    await client.query('SELECT id FROM product_variants WHERE product_id=$1 ORDER BY id FOR UPDATE',[String(toDelete.id)]);
+    const holds = await client.query("SELECT raw_data FROM orders WHERE fulfillment_status NOT IN ('Delivered','Cancelled','Refunded')");
+    if (holds.rows.some(row=>row.raw_data && active(row.raw_data))) return false;
+    await client.query('DELETE FROM products WHERE id=$1',[String(toDelete.id)]);
+    return true;
+  }) : !(await getAllOrders()).some(active);
+  if (!deleted) return sendJson(res,409,{success:false,message:'This product has active orders. Finish those orders before deleting it.'});
+  await deleteProductFromSupabase(toDelete.id, toDelete.handle,true);
   await publishCatalog(filtered);
 
   return sendJson(res, 200, { success: true, message: 'Product deleted' });
@@ -2591,7 +2623,20 @@ async function settleCashfree(res, id, payment, webhook) {
     if (!order) return {error:webhook ? 500 : 404,message:'Order unavailable.'};
     if (!/cashfree/i.test(order.paymentMethod) || !paymentMatches(order,payment))
       return {error:400,message:'Payment does not match this order.'};
-    if (closedForPayment(order)) return {error:409,message:'Order closed. Check payment with support.'};
+    if (closedForPayment(order) || (order.paymentStatus==='Paid' && String(order.cashfreePaymentId)!==String(payment.cf_payment_id))) {
+      const paymentReview = {reference:String(payment.cf_payment_id),amount:Number(payment.payment_amount),receivedAt:new Date().toISOString()};
+      if (client) {
+        await client.query("UPDATE orders SET raw_data=COALESCE(raw_data,'{}'::jsonb)||$1::jsonb,updated_at=NOW() WHERE id=$2",[JSON.stringify({paymentReview}),id]);
+      } else {
+        const rows = readJsonFile('orders.json',[]);
+        const target = rows.find(row=>row.id===order.id);
+        if (!target) throw Error('Missing order');
+        target.paymentReview=paymentReview;
+        if (!writeJsonFile('orders.json',rows)) throw Error('Payment review unavailable');
+      }
+      memoryOrders=null;
+      return {error:409,message:'Payment requires manual reconciliation.'};
+    }
     if (order.paymentStatus === 'Paid') {
       if (String(order.cashfreePaymentId) !== String(payment.cf_payment_id)) {
         console.warn('Payment reconciliation required for order',id);
@@ -2806,7 +2851,9 @@ async function calculateAuthoritativeCart(cartData, client = null) {
       throw { statusCode: 400, message: 'A cart item has an invalid catalog price.' };
     }
 
-    const isDrop = Boolean(variant?.is_drop_item || (prod.tags && prod.tags.includes('drop')));
+    if (reqSize && variant && reqSize.toLowerCase() !== String(variant.title).trim().toLowerCase())
+      throw {statusCode:409,message:'This size has changed. Select your size again.'};
+    const isDrop = Boolean(variant?.is_drop_item || String(prod.tags||'').split(',').some(tag=>tag.trim().toLowerCase()==='drop'));
     const dropLimit = variant?.max_qty_per_customer || DROP_ITEM_MAX_QTY;
     const resolvedSize = variant?.title || reqSize || 'Default';
     const aggKey = variant?.id ? `v:${String(variant.id)}` : `p:${String(prod.id)}:${resolvedSize.toLowerCase()}`;
@@ -2837,8 +2884,8 @@ async function calculateAuthoritativeCart(cartData, client = null) {
     }
 
     // Check drop item limits on aggregated quantity
-    if (isDrop && qty > dropLimit) {
-      throw { statusCode: 400, message: `Drop item "${prod.title}" is strictly limited to ${dropLimit} per customer.` };
+    if (isDrop && [...aggregatedMap.values()].filter(line=>line.prod===prod).reduce((sum,line)=>sum+line.qty,0) > dropLimit) {
+      throw { statusCode: 400, message: `Drop item "${prod.title}" is strictly limited to ${dropLimit} per bag.` };
     }
 
     // Check available inventory on aggregated quantity
@@ -2924,7 +2971,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
 
       if (rule.is_active !== false && !isExpired && !isGlobalLimitReached && !perUserLimitReached && subtotalPaise >= minPaise) {
         if (rule.type === 'shipping') {
-          shippingFreeByCoupon = true;
+          shippingFreeByCoupon=true;
           discountPaise = 0;
         } else if (rule.type === 'fixed') {
           discountPaise = Math.round(Number(rule.value || 0) * 100);
@@ -2954,6 +3001,9 @@ async function calculateAuthoritativeCart(cartData, client = null) {
   const isCod = !String(cartData.paymentMethod || '').toLowerCase().includes('cashfree') &&
                 !String(cartData.paymentMethod || '').toLowerCase().includes('razorpay');
   const codFeePaise = (isCod && COD_FEE_PAISE > 0) ? COD_FEE_PAISE : 0;
+  if (appliedCoupon && discountPaise===subtotalPaise && !shippingPaise && !isCod) {
+    throw {statusCode:409,message:'This code leaves no online payment balance. Remove the code or contact support.'};
+  }
   const taxPaise = TAX_RATE_PERCENT > 0 ? Math.round(((subtotalPaise - discountPaise) * TAX_RATE_PERCENT) / 100) : 0;
   const totalPaise = Math.max(0, subtotalPaise - discountPaise + shippingPaise + codFeePaise + taxPaise);
 
@@ -3046,6 +3096,16 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
     return sendJson(res, 400, { success: false, message: 'Valid name, email, Indian phone, address and 6-digit pincode are required.' });
   }
 
+  const wantsPrepaid = /cashfree/i.test(payload.paymentMethod);
+  if (!customer.city || !customer.state) return sendJson(res,400,{success:false,message:'Enter delivery city and state.'});
+  if (delhivery.getConfig().isConfigured || process.env.NODE_ENV==='production') {
+    const pin = await delhivery.checkPincodeServiceability(customer.pincode);
+    if (!pin.serviceable || !(wantsPrepaid ? pin.prepaidAvailable : pin.codAvailable)) {
+      return sendJson(res,pin.mode==='api_error'?503:422,{success:false,message:!pin.serviceable ?
+        pin.message : 'This payment method is unavailable for your delivery PIN. Choose another method.'});
+    }
+  }
+
   // Authoritative Calculation (integer paise, server prices, validated inventory)
   let cart;
   try {
@@ -3073,11 +3133,12 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
   }
   const isCashfree = String(payload.paymentMethod || '').toLowerCase().includes('cashfree');
   if (isCashfree && (!customer.state || !customer.city)) return sendJson(res,400,{success:false,message:'Enter delivery city and state.'});
+  if (isCashfree && cart.total_paise===0) return sendJson(res,409,{success:false,message:'Online checkout requires a positive balance. Remove the code or contact support.'});
   if (isCashfree && !idempotencyKey) return sendJson(res,400,{success:false,message:'Missing checkout reference. Please refresh and try again.'});
   if (isCashfree && !getCashfreeConfig()) {
     return sendJson(res,503,{success:false,message:'Online payments are not available yet. Please choose COD.'});
   }
-  if ((isCheckout || isCashfree) && payload.total != null && Math.round(Number(payload.total)*100) !== cart.total_paise)
+  if ((isCheckout || isCashfree) && payload.total != null && Math.round(Number(payload.total)*100) !== cart.total_paise + Number(payload.confirmedFeePaise||0))
     return sendJson(res,409,{success:false,message:'Your total changed. Review it before continuing.'});
   const orderId = generateOrderId();
   const checkoutToken = crypto.randomBytes(32).toString('base64url');
@@ -3145,6 +3206,8 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
       }
 
       if (riskAssessment.action === 'ADD_COD_FEE' && riskAssessment.appliedFeePaise > 0) {
+        if (Number(payload.confirmedFeePaise)!==riskAssessment.appliedFeePaise)
+          return sendJson(res,409,{success:false,feePaise:riskAssessment.appliedFeePaise,message:'Extra COD fee requires your confirmation.'});
         const surcharge = riskAssessment.appliedFeePaise / 100;
         newOrder.codFee = (newOrder.codFee || 0) + surcharge;
         newOrder.cod_fee_paise = (newOrder.cod_fee_paise || 0) + riskAssessment.appliedFeePaise;
@@ -3153,24 +3216,12 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
       }
 
       if (riskAssessment.action === 'REQUIRE_CONFIRMATION' || process.env.COD_CONFIRMATION_ENABLED === 'true') {
-        const conf = codRisk.generateConfirmationToken();
-        newOrder.cod_confirmation_code_hash = conf.codeHash;
-        newOrder.cod_confirmation_token = conf.token;
-        newOrder.cod_confirmation_expires_at = conf.expiresAt;
-        newOrder.paymentStatus = 'Pending COD Confirmation';
-
-        await codRisk.dispatchPhoneConfirmation({
-          orderId,
-          phone: customer.phone,
-          code: conf.code,
-          token: conf.token,
-          customerName: customer.name
-        });
+        return sendJson(res,409,{success:false,message:'Phone confirmation is unavailable. Choose online payment or contact support.'});
       }
     }
   }
 
-  if (manual && payload.total != null && Math.round(Number(payload.total)*100) !== newOrder.total_paise) {
+  if ((manual || isCheckout || newOrder.codFee > cart.cod_fee) && payload.total != null && Math.round(Number(payload.total)*100) !== newOrder.total_paise) {
     return sendJson(res,409,{success:false,message:'Total changed. Reselect the item and verify shipping and COD fees before ordering.'});
   }
   let paymentSessionId = null;
@@ -3262,7 +3313,7 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
         await releaseInventory(cart.items);
         releaseLocalCoupon(newOrder);
       }
-      return sendJson(res,error.statusCode || 502,{success:false,message:'Unable to initialise the payment gateway. Please try again.'});
+      return sendJson(res,error.statusCode || 502,{success:false,restartCheckout:true,message:'Unable to initialise the payment gateway. Please try again.'});
     }
     newOrder.cashfreeOrderId = gatewayOrder.cashfreeOrderId;
     paymentSessionId = gatewayOrder.paymentSessionId;
@@ -3305,14 +3356,7 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
       let cust = customers.find(c => (c.email || '').toLowerCase().trim() === custEmail);
       let newCust = null;
       if (cust) {
-        if (payload.customer?.name && (!cust.name || cust.name === 'Walk-in Customer')) cust.name = payload.customer.name;
-        if (payload.customer?.phone) cust.phone = payload.customer.phone;
-        if (payload.customer?.address) cust.address = payload.customer.address;
-        if (payload.customer?.locality) cust.locality = payload.customer.locality;
-        if (payload.customer?.city) cust.city = payload.customer.city;
-        if (payload.customer?.state) cust.state = payload.customer.state;
-        if (payload.customer?.pincode) cust.pincode = payload.customer.pincode;
-        if (payload.customer?.country) cust.country = payload.customer.country;
+        // An order address belongs to the order. Only profile edits change the saved address.
         cust.ordersCount = (Number(cust.ordersCount ?? cust.totalOrders) || 0) + 1;
         cust.totalSpent = Number(cust.totalSpent || 0) + (paidOrderPaise(newOrder) ?? 0) / 100;
       } else {
@@ -3330,7 +3374,7 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
           ordersCount: 1,
           totalSpent: (paidOrderPaise(newOrder) ?? 0) / 100,
           status: 'Active',
-          tags: ['Storefront Buyer', 'WhatsApp VIP'],
+          tags: ['Storefront Buyer'],
           wishlist: [],
           cart: []
         };
@@ -3339,7 +3383,7 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
       writeJsonFile('customers.json', customers);
       if (db && db.isConfigured && db.customers) {
         try {
-          await db.customers.upsert(cust || newCust);
+          if (newCust && !await db.customers.getByEmail(custEmail)) await db.customers.upsert(newCust,{insertOnly:true});
         } catch (_) {}
       }
     }
@@ -3407,14 +3451,22 @@ async function handleUpdateOrder(req, res, id) {
 
   // Phase 3: Sensitive Action Re-Authentication for Refunds
   const isRefund = payload.orderStatus === 'Refunded' || payload.paymentStatus === 'Refunded';
-  if (isRefund) {
-    const isConfirmed = payload.confirmed === true;
-        const reauth = await security.verifyAdminTotpReauth(req, payload, `order_refund:${order.id}`, true);
+  if (isRefund) return sendJson(res,409,{success:false,message:'A refund cannot be recorded without a verified refund from the provider.'});
+  if ((payload.orderStatus || order.orderStatus) === 'Shipped' && !String(payload.trackingNumber ?? order.trackingNumber ?? '').trim())
+    return sendJson(res,409,{success:false,message:'Book a shipment or enter a tracking number first.'});
+  if (order.orderStatus==='Delivered' && payload.orderStatus && payload.orderStatus!=='Delivered')
+    return sendJson(res,409,{success:false,message:'Delivered orders cannot be reopened.'});
+  const collecting = order.orderStatus==='Delivered' && order.paymentStatus==='Pending COD' &&
+    payload.paymentStatus==='Paid' && /cod|cash on delivery/i.test(order.paymentMethod);
+  if (payload.paymentStatus && payload.paymentStatus!==order.paymentStatus && !collecting)
+    return sendJson(res,409,{success:false,message:'Payment status requires verified settlement.'});
+  if (collecting) {
+    const reauth = await security.verifyAdminTotpReauth(req, payload, `cod_collection:${order.id}`, true);
     if (!reauth.authorized) {
       return sendJson(res, 403, {
         success: false,
         reauthRequired: true,
-        message: reauth.message || 'TOTP re-authentication required for order refunds.'
+        message: reauth.message || 'Enter your authenticator code to record COD remittance.'
       });
     }
   }
@@ -3443,7 +3495,7 @@ async function handleUpdateOrder(req, res, id) {
     if (!allowedPaymentStatuses.has(String(payload.paymentStatus))) return sendJson(res, 400, { success: false, message: 'Payment status can only be changed by the payment verification flow.' });
     const reqPaymentStatus = String(payload.paymentStatus);
     if (reqPaymentStatus === 'Refunded') nextCanonical = 'refunded';
-    else if (reqPaymentStatus === 'Paid' && !nextCanonical) nextCanonical = 'paid';
+    else if (reqPaymentStatus === 'Paid' && !collecting && !nextCanonical) nextCanonical = 'paid';
   }
   if (nextCanonical && nextCanonical !== currentCanonical && !orderStateMachine.canTransition(currentCanonical, nextCanonical)) {
     return sendJson(res, 400, {
@@ -3461,7 +3513,7 @@ async function handleUpdateOrder(req, res, id) {
   if (nextCanonical) {
     order.status = nextCanonical;
   }
-  if (payload.paymentMethod) order.paymentMethod = cleanText(payload.paymentMethod, 80);
+  if (payload.paymentMethod && payload.paymentMethod !== order.paymentMethod) return sendJson(res,409,{success:false,message:'The payment method cannot be changed after checkout.'});
   if (payload.trackingNumber !== undefined) order.trackingNumber = cleanText(payload.trackingNumber, 80);
   if (payload.customer && typeof payload.customer === 'object') {
     const allowedCustomerFields = ['name', 'phone', 'email', 'city', 'state', 'address', 'locality', 'pincode', 'country'];
@@ -3483,6 +3535,8 @@ async function handleUpdateOrder(req, res, id) {
               .some(field => (current[field] || '') !== (original[field] || ''))) return false;
         if (release) {
           await restoreReservedStock(current,client);
+          if(current.discountCode && current.paymentStatus!=='Paid') await client.query(
+            'WITH removed AS (DELETE FROM coupon_usages WHERE order_id=$1 RETURNING coupon_code) UPDATE coupons SET usage_count=GREATEST(0,usage_count-1) WHERE code IN (SELECT coupon_code FROM removed)',[id]);
           order.inventoryReleasedAt = order.updatedAt;
         }
         await db.orders.create(order,client);
@@ -3499,7 +3553,7 @@ async function handleUpdateOrder(req, res, id) {
   } else {
     if (release) {
       await releaseInventory(order.items);
-      if (original.paymentStatus === 'Pending') releaseLocalCoupon(order);
+      if (original.paymentStatus !== 'Paid') releaseLocalCoupon(order);
       order.inventoryReleasedAt = order.updatedAt;
     }
     orders[index] = order;
@@ -3508,13 +3562,13 @@ async function handleUpdateOrder(req, res, id) {
     memoryOrdersLastFetch = Date.now();
   }
   if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
-  await syncOrderToSupabase(order);
+  await syncOrderToSupabase(order,!!db?.isConfigured);
 
   if (typeof security.logAuditAsync === 'function') {
     security.logAuditAsync({
       adminUsername: 'admin',
       ipAddress: security.getClientIp(req),
-      action: isRefund ? 'order_refund' : 'order_status_update',
+      action: collecting ? 'cod_collection' : 'order_status_update',
       targetType: 'order',
       targetId: order.id,
       details: {
@@ -3550,7 +3604,25 @@ async function handleShipment(res, id, action) {
         const orders = readJsonFile('orders.json',[]);
         order = orders.find(o => String(o.id) === id);
       }
-      const result = await fulfillment.run(order, action, delhivery);
+      const result = await fulfillment.run(order, action, {
+        ...delhivery,
+        async createShipment(parcel) {
+          const key = 'booking-'+hashSecret(String(parcel.id))+'.json';
+          const previous = readJsonFile(key,null);
+          if (previous?.waybill && previous.waybill!==parcel.lastCancelledShipment?.awb) return previous;
+          const booked = await delhivery.createShipment(parcel);
+          if (booked?.success && booked.waybill) {
+            accepted = booked.waybill;
+            if (!writeJsonFile(key,booked)) throw Error('Unable to journal shipment');
+          }
+          return booked;
+        }
+      });
+      if (action==='track' && result.body?.tracking?.status==='Delivered' && order.orderStatus==='Shipped' && db?.isConfigured) {
+        const updated = await db.query("UPDATE orders SET fulfillment_status='Delivered',status='fulfilled',updated_at=NOW(),raw_data=raw_data||$1::jsonb WHERE id=$2 AND awb=$3 AND fulfillment_status='Shipped' RETURNING id",
+          [JSON.stringify({orderStatus:'Delivered',status:'fulfilled'}),id,result.body.tracking.awb]);
+        if (updated.rowCount) {memoryOrders=null;result.body.delivered=true;}
+      }
       if (!result.patch) return result;
       accepted = result.body.awb || order.trackingNumber || order.delhiveryWaybill || order.awb;
       const patch = result.patch;
@@ -3572,12 +3644,16 @@ async function handleShipment(res, id, action) {
       return result;
     };
     const result = db?.isConfigured && changing ? await db.runInTransaction(execute) : await execute(null);
+    if (result.patch && action==='cancel') {
+      const file=path.join(DATA_DIR,'booking-'+hashSecret(String(id))+'.json');
+      try { fs.unlinkSync(file); } catch (err) { if(err.code!=='ENOENT') console.warn('Could not clear booking record',id); }
+    }
     if (result.patch) {
       memoryOrders = null;
       memoryOrdersLastFetch = 0;
       if (supabase.isConfigured) {
         const patch = result.patch;
-        if (!mirror) [mirror] = await supabase.from('orders').select('shipping_address,updated_at').eq('order_no',id).execute();
+        if (mirror == null) [mirror] = await supabase.from('orders').select('shipping_address,updated_at').eq('order_no',id).execute();
         if (!mirror) throw Error('Shipment mirror missing');
         const update = supabase.from('orders').eq('order_no',id);
         if (mirror.updated_at) update.eq('updated_at',mirror.updated_at);
@@ -4195,6 +4271,8 @@ async function handleDeleteOrder(req, res, id) {
   if (/cashfree/i.test(order.paymentMethod) && order.paymentStatus === 'Pending') {
     return sendJson(res,409,{success:false,message:'Resolve the payment and cancel the order before deletion.'});
   }
+  if (order.inventoryReservedAt && !order.inventoryReleasedAt)
+    return sendJson(res,409,{success:false,message:'Cancel the order before deleting it to return stock safely.'});
   const reauth = await security.verifyAdminTotpReauth(req, {}, `order_delete:${order.id}`, true);
   if (!reauth.authorized) {
     return sendJson(res, 403, {
@@ -4426,6 +4504,7 @@ async function appHandler(req, res) {
   // Keep-Alive & Health Check (Vercel + Supabase Never-Sleep)
   // -------------------------------------------------------------
   if (pathname === '/api/health' || pathname === '/api/ping' || pathname === '/health') {
+    if (db?.isConfigured && db.schemaReady===false) return sendJson(res,503,{success:false,message:'Database schema is not ready.'});
     const healthLimit = await redis.checkRateLimit(`health:${security.getClientIp(req)}`, 30, 60);
     if (!healthLimit.allowed) return sendJson(res, 429, { success: false, message: 'Too many health checks.' }, { 'Retry-After': String(healthLimit.resetAfterSeconds) });
     let supabaseStatus = 'disconnected';
@@ -4534,10 +4613,11 @@ async function appHandler(req, res) {
   }
   if (pathname === '/api/published-reviews' && req.method === 'GET') {
     const id = parsedUrl.searchParams.get('productId');
+    const currentTitles=new Map((await getAllProducts()).map(p=>[String(p.id),p.title]));
     const reviews = readJsonFile('reviews.json', []).filter(r =>
       reviewPhotos.published(r) && (!id || String(r.productId) === id)
-    ).map(({id,rating,comment,productTitle,photoKey}) => ({
-      id,rating,comment,productTitle,photo:photoKey ? '/api/published-reviews/'+photoKey : null
+    ).map(({id,rating,comment,productId,productTitle,photoKey}) => ({
+      id,rating,comment,productTitle:currentTitles.get(String(productId)) || (productTitle+' (archived)'),photo:photoKey ? '/api/published-reviews/'+photoKey : null
     }));
     return sendJson(res,200,{reviews},{'Cache-Control':'no-store'});
   }
@@ -4573,7 +4653,8 @@ async function appHandler(req, res) {
       if (!collLimit.allowed) return sendJson(res, 429, { success: false, message: 'Too many collection requests.' }, { 'Retry-After': String(collLimit.resetAfterSeconds) });
 
       const query = parsedUrl.searchParams.get('search')?.toLowerCase();
-      if (!query) {
+      const handle=pathname.slice('/api/collections/'.length).replace(/\/$/,'');
+      if (!query && !handle) {
         const cachedColls = await redis.cacheGet('alleyrich:catalog:collections:all');
         if (cachedColls) return sendJson(res, 200, cachedColls);
       }
@@ -4589,10 +4670,14 @@ async function appHandler(req, res) {
       }
       const matches = require('./assets/js/catalog-match');
       const products = await getAllProducts();
+      if (handle) {
+        filtered=filtered.filter(c=>c.handle===handle);
+        if (!filtered.length) return sendJson(res,404,{success:false,message:'Collection not found.'});
+      }
       const responseData = { success: true, count: filtered.length, collections: filtered.map(c => ({
         ...c, products_count: products.filter(p => matches(p, c.handle)).length
       })) };
-      if (!query) {
+      if (!query && !handle) {
         await redis.cacheSet('alleyrich:catalog:collections:all', responseData, 300);
       }
       return sendJson(res, 200, responseData);
@@ -5368,9 +5453,7 @@ async function appHandler(req, res) {
         if (payload.name) customer.name = payload.name;
         if (payload.email && String(payload.email).trim().toLowerCase() !== String(customer.email).toLowerCase())
           return sendJson(res,409,{success:false,message:'Account email changes require verification.'});
-        if (payload.phone) customer.phone = payload.phone;
-        if (payload.city) customer.city = payload.city;
-        if (payload.state) customer.state = payload.state;
+        for (const field of ['phone','city','state']) if (typeof payload[field]==='string') customer[field]=payload[field];
         if (payload.status) customer.status = payload.status;
         if (payload.tags) customer.tags = Array.isArray(payload.tags) ? payload.tags : payload.tags.split(',').map(s => s.trim());
         if (payload.wishlist !== undefined) customer.wishlist = payload.wishlist;
@@ -5384,7 +5467,9 @@ async function appHandler(req, res) {
           const {cart,wishlist,password_hash,passwordHash,password,...profile} = customer;
           await db.customers.upsert(profile);
           if (payload.wishlist !== undefined && customer.email) await db.customers.updateWishlist(customer.email,customer.wishlist);
-          if (payload.status) await db.query('UPDATE customers SET status=$1 WHERE id=$2',[customer.status,customer.id]);
+          for (const field of ['phone','city','state','address','pincode','status']) {
+            if (typeof payload[field]==='string') await db.query('UPDATE customers SET '+field+'=$1 WHERE id=$2',[customer[field],customer.id]);
+          }
         }
         if (!writeJsonFile('customers.json',jsonCustomers)) return sendJson(res,503,{success:false,message:'Customer changes could not be saved.'});
         const view = {...customer};
@@ -5709,7 +5794,7 @@ async function appHandler(req, res) {
         const subs = await getUnifiedSubscribers();
         const eligibleSubs = subs.filter(s =>
           s &&
-          s.marketing_consent !== false &&
+          (!s.status || s.status.toLowerCase()==='active') && s.marketing_consent !== false &&
           s.subscribed !== false &&
           String(s.status || '').toLowerCase() !== 'unsubscribed'
         );
@@ -6114,16 +6199,16 @@ async function appHandler(req, res) {
         phone: phone,
         passwordHash,
         password_hash: passwordHash,
-        city: payload.city || 'Mumbai',
-        state: payload.state || 'Maharashtra',
+        city: payload.city || '',
+        state: payload.state || '',
         address: payload.address || '',
         locality: payload.locality || '',
         pincode: payload.pincode || '',
         country: payload.country || 'India',
         ordersCount: 0,
         totalSpent: 0,
-        lastOrderDate: new Date().toISOString(),
-        tags: ['Storefront Member', 'Supabase Verified'],
+        lastOrderDate: null,
+        tags: ['Storefront Member'],
         status: 'Active',
         wishlist: Array.isArray(payload.wishlist) ? payload.wishlist : [],
         cart: Array.isArray(payload.cart) ? payload.cart : []
@@ -7523,6 +7608,25 @@ async function appHandler(req, res) {
       const currentSubs = await getUnifiedSubscribers();
       const existing = currentSubs.find(s => (email && (s.email || '').toLowerCase() === email) || (phone && s.phone === phone));
       if (existing) {
+        if (email && phone && payload.whatsapp_consent===true &&
+            (!existing.whatsapp_consent || existing.phone!==phone)) {
+          const identity = await getAuthenticatedIdentity(req);
+          if (identity?.email?.toLowerCase()!==email || existing.email?.toLowerCase()!==email)
+            return sendJson(res,409,{success:false,message:'Sign in with your subscribed email to update WhatsApp preferences.'});
+          if ((existing.phone && existing.phone!==phone) || currentSubs.some(s=>s.id!==existing.id && s.phone===phone) ||
+              (existing.status && existing.status.toLowerCase()!=='active'))
+            return sendJson(res,409,{success:false,message:'Contact support to verify your subscription details.'});
+          if(db?.isConfigured) {
+            const stored=await db.query("UPDATE subscribers SET phone=$1, whatsapp_consent=true WHERE id=$2 AND (phone IS NULL OR phone=$1) AND lower(status)='active'",[phone,existing.id]);
+            if(!stored.rowCount) return sendJson(res,409,{success:false,message:'Refresh your subscription details.'});
+          } else {
+            if(supabase.isConfigured) return sendJson(res,409,{success:false,message:'Contact support to change WhatsApp preferences.'});
+            existing.phone=phone;
+            existing.whatsapp_consent=true;
+            if(!writeJsonFile('subscribers.json',currentSubs)) return sendJson(res,503,{success:false,message:'Could not save preferences.'});
+          }
+          return sendJson(res,200,{success:true});
+        }
         return sendJson(res, 200, {
           success: true,
           message: 'You are already a member of the Inner Circle.',
@@ -8005,6 +8109,7 @@ async function appHandler(req, res) {
     return serveCachedHtml(req, res, path.join(PUBLIC_DIR, 'pages', pageFileName));
   }
 
+  if (pathname==='/product.html') return serveCachedHtml(req,res,path.join(PUBLIC_DIR,'product.html'));
   if (pathname.startsWith('/pages/')) {
     let pName = pathname.replace('/pages/', '').split('?')[0];
     if (!pName.endsWith('.html')) pName += '.html';

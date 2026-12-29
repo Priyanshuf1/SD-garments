@@ -2783,8 +2783,8 @@
     </div>
     <div class="modal-body">
       <div class="form-group">
-        <label class="form-label">Coupon Code (e.g. RAGE20)</label>
-        <input type="text" id="disc-code" placeholder="RAGE20">
+        <label class="form-label">Coupon Code (e.g. ALLEY20)</label>
+        <input type="text" id="disc-code" placeholder="ALLEY20">
       </div>
       <div class="form-row">
         <div class="form-group">
@@ -3665,7 +3665,7 @@ const Admin = {
         </td>
         <td>${o.items?.length || 1} items</td>
         <td style="font-weight:700;">₹${Number(o.total).toLocaleString('en-IN')}</td>
-        <td><span class="badge ${o.paymentStatus === 'Paid' ? 'badge-success' : 'badge-warning'}">${this.esc(o.paymentStatus)}</span></td>
+        <td><span class="badge ${o.paymentStatus === 'Paid' ? 'badge-success' : 'badge-warning'}">${this.esc(o.paymentStatus)}</span>${o.paymentReview ? '<strong> Review payment '+this.esc(o.paymentReview.reference)+'</strong>' : ''}</td>
         <td><span class="badge ${this.getOrderBadgeClass(o.orderStatus)}">${this.esc(o.orderStatus)}</span></td>
         <td style="color:var(--text-muted);font-size:13px;">${new Date(o.createdAt).toLocaleDateString('en-IN')}</td>
         <td>
@@ -4982,6 +4982,7 @@ const Admin = {
       <div class="form-row" style="margin-top:1rem;">
         <div class="form-group">
           <label class="form-label">Fulfillment Status</label>
+          ${order.orderStatus==='Delivered' && order.paymentStatus==='Pending COD' ? '<button class="btn btn-secondary" type="button" onclick="Admin.recordCollection()">Record COD received</button>' : ''}
           <select id="modal-order-status">
             <option value="Processing" ${order.orderStatus === 'Processing' ? 'selected' : ''}>Processing</option>
             <option value="Shipped" ${order.orderStatus === 'Shipped' ? 'selected' : ''}>Shipped</option>
@@ -5021,6 +5022,7 @@ const Admin = {
       const data = await res.json();
       if (!res.ok || !data.tracking) throw Error(data.message || 'Carrier unavailable.');
       const scan = data.tracking;
+      if(data.delivered) await this.loadAllData();
       output.textContent = [scan.status,scan.type === 'RT' ? 'Return to origin' : '',scan.location,scan.scannedAt,scan.instructions].filter(Boolean).join(' · ');
     } catch (error) {
       output.textContent = error.message || 'Tracking unavailable. Try again.';
@@ -5090,6 +5092,19 @@ const Admin = {
     } catch (err) {
       this.showToast('❌ Failed to verify Cashfree payment');
     }
+  },
+
+  async recordCollection() {
+    const id=this.activeOrderId;
+    if (!confirm('Confirm the full COD remittance has been received for '+id+'?')) return;
+    try {
+      const res=await this.orderRequest('/api/admin/orders/'+encodeURIComponent(id),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({paymentStatus:'Paid'})});
+      if (!res) return;
+      const data=await res.json();
+      if (!res.ok) return this.showToast(data.message);
+      closeModal('order-modal');
+      await this.loadAllData();
+    } catch { this.showToast('Check the order status before retrying.'); }
   },
 
   async updateOrderFromModal() {

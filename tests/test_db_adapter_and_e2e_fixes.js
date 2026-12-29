@@ -499,6 +499,9 @@ async function runTests() {
 
   try {
     // Health check reports postgres + redis
+    db.schemaReady=false;
+    assert.strictEqual((await reqHttp('GET','/api/health')).status,503);
+    db.schemaReady=true; // The in-memory adapter fixture has no migration runner.
     const healthRes = await reqHttp('GET', '/api/health');
     assert.strictEqual(healthRes.status, 200);
     assert.strictEqual(healthRes.json.postgres, 'connected', '/api/health must report postgres connected');

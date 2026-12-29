@@ -348,7 +348,7 @@
     const onlineEnabled = ['production','sandbox'].includes(gatewayMode);
     let selectedPayment = onlineEnabled ? 'cashfree' : 'cod';
     let paymentBusy = false;
-    let lastRequest = '';
+    let lastRequest = '', resumed = false, extraFeePaise = 0;
     const paymentDialog = document.getElementById('cashfree-modal');
     const payMessage = document.getElementById('pay-message');
     paymentDialog.addEventListener('cancel',event => { if (paymentBusy) event.preventDefault(); });
@@ -429,6 +429,24 @@
           document.getElementById('opt-cod').before(info);
         }
       }
+      try {
+        const stored = JSON.parse(sessionStorage.getItem('ar_pending_checkout'));
+        if (stored && stored.cart===cartSnapshot && stored.until>Date.now() &&
+            stored.mode===selectedPayment && (!methodParam || methodParam!=='cod')) {
+          checkoutIdempotencyKey=stored.key;
+          resumed=true;
+          quote=stored.quote;
+          checkoutItems=quote.items;
+          appliedDiscountCode=quote.coupon?.code || '';
+          discountApplied=!!quote.coupon;
+          appliedDiscountAmount=quote.discount;
+          appliedFreeShipping=!!quote.coupon?.freeShipping;
+          renderSummary();
+          document.getElementById('quote-notice').textContent='Resume the previous checkout with the same delivery details.';
+          document.getElementById('btn-submit-order').disabled=false;
+          return;
+        }
+      } catch {}
       if (!onlineEnabled || methodParam === 'cod') {
         selectPayment('cod');
       } else if (methodParam === 'upi' || methodParam === 'cashfree') {
@@ -593,11 +611,15 @@
 
     let checkoutIdempotencyKey = generateIdempKey();
     function resetCheckoutIdempotency() {
+      try { sessionStorage.removeItem('ar_pending_checkout'); } catch {}
+      resumed = false;
+      extraFeePaise=0;
       checkoutIdempotencyKey = generateIdempKey();
       currentCreatedOrderId = cashfreePaymentSessionId = checkoutVerificationToken = null;
     }
 
     async function clearCartAfterOrder() {
+      try { sessionStorage.removeItem('ar_pending_checkout'); } catch {}
       try {
         if (cartSnapshot !== (localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1'))) return;
         localStorage.removeItem('bag_pending');
@@ -658,7 +680,7 @@
       if (!quote) return;
       const previous = quote;
       submitting = true;
-      if (!await refreshQuote()) { submitting = false; return; }
+      if (!resumed && !await refreshQuote()) { submitting = false; return; }
       if (previous.total_paise !== quote.total_paise || previous.coupon?.code !== quote.coupon?.code) {
         submitting = false;
         resetCheckoutIdempotency();
@@ -680,7 +702,8 @@
         subtotal,
         discount,
         discountCode: discountApplied ? appliedDiscountCode : null,
-        total,
+        total: (quote.total_paise + extraFeePaise)/100,
+        confirmedFeePaise: extraFeePaise,
         idempotencyKey: checkoutIdempotencyKey,
         paymentMethod: selectedPayment === 'cashfree' ? 'Cashfree 1-Click UPI' : 'Cash on Delivery (COD)'
       };
@@ -691,6 +714,10 @@
 
       try {
         const authToken = window.AuthEngine?.getToken?.() || localStorage.getItem('alleyrich_token');
+        try {
+          sessionStorage.setItem('ar_pending_checkout',JSON.stringify({cart:cartSnapshot,mode:selectedPayment,
+            key:checkoutIdempotencyKey,quote,until:Date.now()+30*60*1000}));
+        } catch {}
         const res = await fetch('/api/checkout/create-order', {
           method: 'POST',
           credentials: 'same-origin',
@@ -731,7 +758,15 @@
             window.location.href = `/order-success?orderId=${currentCreatedOrderId}`;
           }
         } else {
-          if (!data.retrySameKey && res.status < 500) resetCheckoutIdempotency();
+          if (!data.retrySameKey && (res.status < 500 || data.restartCheckout)) resetCheckoutIdempotency();
+          if (data.feePaise && selectedPayment==='cod') {
+            if (confirm('COD adds ₹'+data.feePaise/100+'. Total ₹'+(quote.total_paise+data.feePaise)/100+'. Accept this fee and submit again to confirm?')) {
+              extraFeePaise=data.feePaise;
+              document.getElementById('quote-notice').textContent='Additional COD fee ₹'+extraFeePaise/100;
+              document.getElementById('chk-total').textContent='₹'+(quote.total_paise+extraFeePaise)/100;
+            }
+            return;
+          }
           alert('Failed to create order: ' + (data.message || 'Unknown error'));
         }
       } catch (err) {
@@ -784,10 +819,11 @@
       }
     }
 
-    let pincodeDebounce = null;
+    let pincodeDebounce = null, pinVersion=0;
     async function checkPincodeDelivery(pin) {
       const badge = document.getElementById('pincode-status-badge');
       if (!badge) return;
+      const version=++pinVersion;
       const cleaned = (pin || '').trim();
       if (cleaned.length !== 6 || !/^[1-9][0-9]{5}$/.test(cleaned)) {
         badge.style.display = 'none';
@@ -801,9 +837,10 @@
           badge.innerHTML = 'Checking delivery serviceability...';
           const res = await fetch(`/api/shipping/pincode/${cleaned}`);
           const data = await res.json().catch(() => ({}));
+          if (version!==pinVersion) return;
           if (res.ok && data.serviceable) {
             badge.style.color = '#2e7d32';
-            badge.textContent = `✓ Delhivery Express Air Serviceable (${data.slaDays || '2-5'} business days • ${data.region || 'India'})`;
+            badge.textContent = `✓ Delhivery Express Air Serviceable (${data.slaDays || '2-5'} business days • ${data.region || 'India'})${data.codAvailable ? '' : ' · Prepaid only'}`;
           } else {
             badge.style.color = '#c62828';
             badge.textContent = `✕ ${data.message || 'Pincode not currently serviceable'}`;

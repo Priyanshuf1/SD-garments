@@ -911,7 +911,8 @@
     submit.textContent = 'Joining…';
     try {
       const response = await fetch('/api/newsletter', {
-        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,phone,whatsapp_consent:!!form.elements.whatsapp_consent?.checked})
+        method:'POST',headers:{'Content-Type':'application/json',
+          ...(localStorage.getItem('alleyrich_token') ? {Authorization:'Bearer '+localStorage.getItem('alleyrich_token')} : {})},body:JSON.stringify({email,phone,whatsapp_consent:!!form.elements.whatsapp_consent?.checked})
       });
       const data = await response.json();
       if (!response.ok || !data.success) {

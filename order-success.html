@@ -145,6 +145,7 @@
           sessionStorage.removeItem('cf_verify_' + orderId);
           sessionStorage.removeItem('cf_bag_' + orderId);
           if (!snapshot || snapshot !== (localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1'))) return;
+          sessionStorage.removeItem('ar_pending_checkout');
           for (const key of ['alleyrich_cart','alleyrich_cart_v1','bag_pending']) localStorage.removeItem(key);
           const user = JSON.parse(localStorage.getItem('alleyrich_user') || 'null');
           if (user) localStorage.setItem('alleyrich_user',JSON.stringify({...user,cart:[]}));

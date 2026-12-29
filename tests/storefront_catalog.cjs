@@ -28,6 +28,14 @@ server.listen(0,'127.0.0.1',async()=>{
       if (res.headers.get('content-type')==='image/jpeg') return Buffer.from(await res.arrayBuffer());
       return res.json();
     }
+    const {aggregateMarketingRecipients}=require('../lib/whatsapp');
+    const optOut={status:'Unsubscribed',email:'old@example.invalid',phone:'9876543210'};
+    const recipients=aggregateMarketingRecipients([optOut],[{...optOut,email_consent:true,whatsapp_consent:true}]);
+    assert.equal(recipients.totalEmails+recipients.totalPhones,0);
+    const match = require('../assets/js/catalog-match');
+    assert.equal(match({title:'Formal Oxford shirt',department:"Men's Wear",category:'Top Wear'},'formal-pants'),false);
+    assert.equal(match({title:'Girls wide jeans',department:'Kids Wear'},'baggy-fit-jeans'),false);
+    assert.equal(match({tags:['Holiday Edit']},'holiday-edit'),true);
     const email = 'sample@example.invalid';
     const contact = {email,phone:'9876543210',whatsapp_consent:true};
     await call('/api/newsletter','POST',{email,phone:'123'},null,400);

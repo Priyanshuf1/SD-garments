@@ -34,8 +34,8 @@ dir=${BACKUP_DIR:-/home/ubuntu/backups}
 mkdir -p "$dir"
 dir=$(cd "$dir" && pwd -P)
 case "$dir/" in "$root/"*) echo "Choose a backup folder outside the store" >&2; exit 1;; esac
-mkdir "$dir/.running" || { echo "Backup locked" >&2; exit 1; }
-trap 'rmdir "$dir/.running"' EXIT
+exec 9>"$dir/.backup.lock"
+flock -n 9 || { echo "Backup locked" >&2; exit 1; }
 stage=$(mktemp -d "$dir/.partial.XXXXXXXX")
 cd "$stage"
 files=(files.tar.gz)

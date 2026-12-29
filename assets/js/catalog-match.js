@@ -67,6 +67,8 @@ function matchesCategory(product, targetCat) {
     return pDept.includes("men") && (pCat.includes("co-ord") || pSub.includes("co-ord") || pTags.includes("co-ord") || pTitle.includes("co-ord") || pTitle.includes("set"));
   }
 
+  if (['straight-fit-jeans','baggy-fit-jeans','narrow-fit-jeans','shirts','shirt'].includes(handle) && !/^men\b/.test(pDept)) return false;
+
   // Bottom Wear Subcategories & Fits
   if (handle === 'mens-jeans' || handle === 'jeans') {
     return pDept.includes("men") && (pSub.includes("jean") || pTags.includes("jeans") || pTitle.includes("jean") || pFit.includes("jean"));
@@ -84,7 +86,7 @@ function matchesCategory(product, targetCat) {
     return pDept.includes("men") && (pSub.includes("cargo") || pSub.includes("jogger") || pTitle.includes("cargo") || pTitle.includes("jogger") || pTags.includes("cargo-joggers"));
   }
   if (handle === 'formal-pants') {
-    return pDept.includes("men") && (pSub.includes("formal") || pTitle.includes("formal") || pTags.includes("formal-pants"));
+    return pDept.includes("men") && (pTags.includes('formal-pants') || (/formal/.test(pSub+' '+pTitle) && /bottom|pant|trouser/.test(pCat+' '+pTitle+' '+pSub)));
   }
   if (handle === 'trousers') {
     return pDept.includes("men") && (pSub.includes("trouser") || pTitle.includes("trouser") || pTags.includes("trousers"));
@@ -96,7 +98,7 @@ function matchesCategory(product, targetCat) {
   // Top Wear Subcategories (Accurate Shirt matching - excludes T-shirts, Tees, Sweatshirts)
   if (handle === 'shirts' || handle === 'shirt') {
     const combo = (pTitle + ' ' + pCat + ' ' + pSub + ' ' + pType + ' ' + pTags.join(' ')).toLowerCase();
-    const isTeeOrSweat = combo.includes('t-shirt') || combo.includes('tshirt') || /\\btees?\\b/.test(combo) || combo.includes('sweatshirt') || combo.includes('hoodie') || combo.includes('vest') || combo.includes('tank');
+    const isTeeOrSweat = combo.includes('t-shirt') || combo.includes('tshirt') || /\btees?\b/.test(combo) || combo.includes('sweatshirt') || combo.includes('hoodie') || combo.includes('vest') || combo.includes('tank');
     if (isTeeOrSweat) return false;
     return combo.includes('shirt');
   }
@@ -279,7 +281,7 @@ function matchesCategory(product, targetCat) {
   }
 
   // Fallback fuzzy match
-  return pTags.includes(handle) || pTitle.includes(handle) || pCat.includes(handle) || pSub.includes(handle);
+  return pTags.some(t=>t.replace(/[^a-z0-9]+/g,'-')===handle) || pTitle.includes(handle) || pCat.includes(handle) || pSub.includes(handle);
 }
 matchesCategory.labels = {
   "all": "ALL PRODUCTS",

@@ -35,6 +35,7 @@ let reply, sent, requests = 0, endpoint;
 global.fetch = async (url,init) => {
   const target = new URL(url);
   if (target.hostname === '127.0.0.1') return send(url,init);
+  if(target.pathname.includes('pin-codes')) return Response.json({delivery_codes:[{postal_code:{cod:'Y',pre_paid:'Y'}}]});
   requests++;
   endpoint = target.pathname + target.search;
   sent = init.body;
@@ -142,7 +143,7 @@ server.listen(0,'127.0.0.1',async()=>{
 
     // Drive the real PostgreSQL adapter against an isolated transaction fixture.
     const db = require(path.join(folder,'lib/db.js'));
-    let row = {id:'AR-5',raw_data:{...order,id:'AR-5'},total:1599,fulfillment_status:'Processing'};
+    let row = {id:'AR-5',payment_status:'Paid',raw_data:{...order,id:'AR-5'},total:1599,fulfillment_status:'Processing'};
     let failSave = true;
     const statements = [];
     db.isConfigured = true;
@@ -160,8 +161,9 @@ server.listen(0,'127.0.0.1',async()=>{
       assert.match((await failure.json()).message,new RegExp(awb));
       assert.equal(row.fulfillment_status,'Processing');
       failSave = false;
-      row.payment_status = 'Paid';
+      const beforeRecovery=requests;
       await book(200,'AR-5');
+      assert.equal(requests,beforeRecovery,'Recover the accepted waybill without another booking');
       const prepaid = JSON.parse(new URLSearchParams(sent).get('data')).shipments[0];
       assert.equal(prepaid.payment_mode,'Prepaid');
       assert.equal(prepaid.cod_amount,0);

@@ -25,6 +25,11 @@ jobs:
           node-version: 20
           cache: 'npm'
 
+      - name: Verify isolated file and PostgreSQL recovery
+        run: |
+          bash tests/backup.sh
+          bash tests/restore-postgres.sh
+
       - name: Install Project Dependencies
         run: npm ci
 
@@ -180,6 +185,11 @@ jobs:
               test -s "$BACKUP_DIR/postgres.dump"
               sudo docker exec -i alleyrich-db pg_restore --file=/dev/null < "$BACKUP_DIR/postgres.dump"
               echo "Pre-deploy PostgreSQL snapshot verified: $BACKUP_DIR/postgres.dump"
+            elif sudo docker container inspect alleyrich-db >/dev/null 2>&1; then
+              echo "::error::Database stopped. Cannot take deployment snapshot."
+              exit 1
+            else
+              echo "::warning::No existing database container found. Verify this is a first installation."
             fi
             # Keep only the 10 most recent timestamped backups to prevent EC2 disk fill
             ls -1dt ~/SD-garments-data-backup/*/ 2>/dev/null | tail -n +11 | xargs -r rm -rf || true
