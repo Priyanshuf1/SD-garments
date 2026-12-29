@@ -105,8 +105,8 @@ html:has(.store-home), body.store-home,body.store-home #main {background-color:#
 #review-canvas-container canvas {display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
 #review-canvas-container canvas:active {cursor:grabbing}
 @media(max-width:768px){
-  #review-canvas-container {height:620px}
-  #client-voices .review-hero-header-wrap {padding:32px 18px 18px}
+  #review-canvas-container {height:clamp(340px, 50svh, 420px)}
+  #client-voices .review-hero-header-wrap {padding:28px 18px 14px}
   #client-voices .review-hero-title {font-size:clamp(21px,5.8vw,30px);letter-spacing:.035em}
 }
 #review-canvas-container.photo-list {display:flex;justify-content:safe center;overflow-x:auto;scroll-snap-type:x mandatory;align-items:center;gap:18px;padding:24px;touch-action:auto}

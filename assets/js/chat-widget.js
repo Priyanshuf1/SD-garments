@@ -327,10 +327,20 @@
       body.pdp-sticky-active .ar-chat-trigger, body:has(.pdp-mobile-sticky-bar.visible) .ar-chat-trigger { bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important; }
       body.ar-ai-chat-open .ar-chat-trigger { display: none !important; }
       .ar-chat-trigger {
-        bottom: 18px;
-        left: 16px;
-        padding: 9px 14px 9px 12px;
-        font-size: 0.7rem;
+        bottom: 12px;
+        left: 12px;
+        padding: 8px 12px 8px 10px;
+        gap: 6px;
+        font-size: 10px;
+        letter-spacing: 0.06em;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+        transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease;
+      }
+      body:not(.ar-mobile-pills-visible) .ar-chat-trigger {
+        opacity: 0 !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+        transform: translateY(16px) !important;
       }
       .ar-chat-modal-backdrop {
         padding: 0;
@@ -564,6 +574,53 @@
         closeModal();
       }
     });
+
+    // Show floating mobile support pills only in the last 2 sections (Lookbook/Reviews & Footer)
+    (function setupMobilePillVisibility() {
+      const mobileMq = window.matchMedia('(max-width: 768px)');
+      const lastTwo = [...document.querySelectorAll('#client-voices, #store-footer, footer')];
+      const uniqueTargets = [...new Set(lastTwo)];
+      let observer = null;
+      const visible = new Set();
+
+      const updateFallback = () => {
+        if (!mobileMq.matches) {
+          document.body.classList.add('ar-mobile-pills-visible');
+          return;
+        }
+        const nearBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - window.innerHeight * 1.25;
+        document.body.classList.toggle('ar-mobile-pills-visible', nearBottom);
+      };
+
+      const bind = () => {
+        observer?.disconnect();
+        observer = null;
+        visible.clear();
+        window.removeEventListener('scroll', updateFallback);
+        if (!mobileMq.matches) {
+          document.body.classList.add('ar-mobile-pills-visible');
+          return;
+        }
+        const hasHomeTail = document.getElementById('client-voices') && document.getElementById('store-footer');
+        if (hasHomeTail && 'IntersectionObserver' in window) {
+          document.body.classList.remove('ar-mobile-pills-visible');
+          observer = new IntersectionObserver((entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) visible.add(entry.target);
+              else visible.delete(entry.target);
+            }
+            document.body.classList.toggle('ar-mobile-pills-visible', visible.size > 0);
+          }, { threshold: 0.02 });
+          uniqueTargets.forEach(el => observer.observe(el));
+        } else {
+          window.addEventListener('scroll', updateFallback, { passive: true });
+          updateFallback();
+        }
+      };
+
+      mobileMq.addEventListener('change', bind);
+      bind();
+    })();
 
     // Expose global methods
     window.openChatModal = openModal;

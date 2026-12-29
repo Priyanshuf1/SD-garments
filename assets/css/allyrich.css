@@ -881,42 +881,9 @@
 }
 
 /* ==========================================================================
-   AllyRich 3D Interactive Hero Section
+   SD Garments 3D Interactive Storefront Showcase
    ========================================================================== */
-#hand-showcase { margin-block: 24px; }
-.allyrich-hero-page {
-  position: relative; overflow: hidden; width: 100%;
-  height: clamp(320px, 80vh, 850px); height: clamp(320px, 80svh, 850px);
-  background: #c4c4c4 url('/assets/allyrich-hero-bg.png?v=4') center / cover no-repeat;
-}
-#spline-phone-poster, #allyrich-spline-canvas {
-  position: absolute; inset: 0; width: 100% !important; height: 100% !important;
-  touch-action: pan-y; object-fit: contain; object-position: center bottom; pointer-events: none !important;
-}
-#allyrich-spline-canvas { opacity: 0; background: transparent !important; }
-.scene-ready #allyrich-spline-canvas { opacity: 1; }
-.scene-ready #spline-phone-poster { visibility: hidden; }
-@media (max-width: 900px), (pointer: coarse) {
-  .allyrich-hero-page {
-    height: clamp(260px, 68vh, 640px); height: clamp(260px, 68svh, 640px);
-    background-size: min(112vw, 540px) auto;
-    background-position: center calc(20% - min(19vw, 92px));
-  }
-}
-/* Match the cropped render to the original scene camera on touch layouts. */
-@media (max-width: 900px), (pointer: coarse) {
-  #spline-phone-poster {
-    inset: auto auto 0 50%; width: auto !important; max-width: none;
-    height: 78.79% !important; transform: translateX(-50%);
-  }
-}
-@media (orientation: portrait) and (max-width: 900px) {
-  .allyrich-hero-page { max-height: 120vw; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .scene-ready #spline-phone-poster { visibility: visible; }
-  .scene-ready #allyrich-spline-canvas { opacity: 0; }
-}
+#sd-garments-showcase { margin-block: 0; }
 
 /* ==========================================================================
    AllyRich Privacy & Cookie Consent Modal

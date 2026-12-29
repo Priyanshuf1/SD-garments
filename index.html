@@ -57,54 +57,14 @@
       }
     ]
   </script><style>
-    /* Mobile Category Navigation Chips Bar (Shifted below header, 0px overlap) */
-    @media (min-width: 901px) {
-      #store-header { margin-block-end: 0 !important; }
-      .mobile-cat-chips-bar { display: none !important; }
-    }
-    @media (max-width: 900px) {
-      .mobile-cat-chips-bar {
-        display: block !important;
-        background: #000000 !important;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
-        position: sticky !important;
-        top: calc(var(--header-height, 54.4px) - 1px) !important;
-        z-index: 99 !important;
-        width: 100% !important;
-      }
-      .mobile-cat-chips-scroller {
-        display: flex !important;
-        align-items: center !important;
-        overflow-x: auto !important;
-        scrollbar-width: none !important;
-        -webkit-overflow-scrolling: touch !important;
-        gap: 16px !important;
-        padding: 8px 1rem !important;
-        white-space: nowrap !important;
-      }
-      .mobile-cat-chips-scroller::-webkit-scrollbar { display: none !important; }
-      .mobile-cat-chip {
-        color: #cccccc !important;
-        text-decoration: none !important;
-        font-family: inherit !important;
-        font-size: 13px !important;
-        font-weight: 700 !important;
-        letter-spacing: 0.04em !important;
-        padding: 4px 6px !important;
-        text-transform: uppercase !important;
-        display: inline-block !important;
-        flex-shrink: 0 !important;
-        transition: color 0.15s !important;
-      }
-      .mobile-cat-chip:active, .mobile-cat-chip:hover {
-        color: #ffffff !important;
-      }
-    }
+    /* Keep header flush on desktop; redundant mobile category bar removed (categories live in sidebar menu). */
+    #store-header { margin-block-end: 0 !important; }
+    .mobile-cat-chips-bar { display: none !important; }
   </style>
 
 
-<link href="/assets/css/storefront.css?v=store27" rel="stylesheet" type="text/css" media="all" />
-<link rel="stylesheet" href="/assets/css/custom.css?v=bag29">
+<link href="/assets/css/storefront.css?v=mob4" rel="stylesheet" type="text/css" media="all" />
+<link rel="stylesheet" href="/assets/css/custom.css?v=store3d3">
 <style>
   /* 1:1 Streetwear Product Card Styles & Dual Image Hover */
   .product-card {
@@ -380,7 +340,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Barlow:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;1,300&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=store27">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=store3d2">
   
   <!-- Critical Render-Blocking Preloader (Frame 0 Display) -->
   <link rel="preload" as="image" href="/assets/ar-logo.png" fetchpriority="high">
@@ -666,15 +626,6 @@
 <a href="/collections/baby-frocks">Baby Frocks & Dresses</a></div></details></li>
 <li><a href="/collections/accessories">ACCESSORIES</a></li></ul></nav></dialog>
 </header>
-  <nav class="mobile-cat-chips-bar" aria-label="Mobile Category Navigation">
-    <div class="mobile-cat-chips-scroller">
-      <a href="/collections/new-arrivals" class="mobile-cat-chip">NEW ARRIVALS</a>
-      <a href="/collections/mens-wear" class="mobile-cat-chip">MEN'S WEAR</a>
-      <a href="/collections/party-wear" class="mobile-cat-chip">PARTY WEAR</a>
-      <a href="/collections/kids-wear" class="mobile-cat-chip">KIDS WEAR</a>
-      <a href="/collections/accessories" class="mobile-cat-chip">ACCESSORIES</a>
-    </div>
-</nav>
 <main id="main">
 <div class="slideshow"><div class="slideshow__slide">
 <video-media class="hidden sm:block"><video muted loop autoplay playsinline poster="/assets/videos/hero_desktop.jpg"><source src="/assets/videos/hero_desktop.webm" type="video/webm"><source src="/assets/videos/hero_desktop.mp4" type='video/mp4; codecs="avc1.640028"'></video></video-media>
@@ -699,13 +650,14 @@
 <div class="shelf-track" role="region" tabindex="0" aria-label="NEW ARRIVALS" data-order="girls-pastel-drop-shoulder-sweatshirt heavy-fleece-hoodie-short-coord-set artisanal-linen-mandarin-short-kurta merino-wool-ribbed-knit-sweater heavy-480-gsm-loopback-sweatshirt architectural-wide-leg-drape-trousers sartorial-double-pleated-formal-pants vintage-stonewash-straight-fit-jeans signature-raw-selvedge-straight-fit-jeans baby-silk-christening-celebration-dress baby-blossom-soft-lace-celebration-frock baby-animals-cotton-top-bloomer-coord infant-5-piece-organic-gifting-clothing-set newborn-welcome-essentials-jhabla-set infant-cozy-footed-jumpsuit organic-cotton-cloud-baby-romper girls-thermal-loungewear-winter-coord girls-fleece-pullover-hoodie girls-sherpa-lined-corduroy-jacket girls-cable-knit-woolen-sweater girls-velvet-holiday-celebration-dress girls-royal-embroidered-silk-lehenga-set girls-celestial-shimmer-ballroom-gown girls-princess-tulle-layered-frock girls-tiered-bohemian-midi-dress girls-utility-chic-chambray-jumpsuit girls-floral-linen-blend-coord-set girls-ribbed-pastel-graphic-tee girls-high-rise-wide-leg-denim boys-executive-tuxedo-three-piece-suit boys-sovereign-bandhgala-jodhpuri-set boys-royal-asymmetric-indo-western-set boys-festive-silk-kurta-pajama-set boys-organic-cotton-space-night-suit boys-streetwear-hoodie-short-coord-set boys-everyday-loopback-lowers boys-tactical-utility-cargo-joggers boys-comfort-stretch-relaxed-jeans boys-classic-oxford-button-down-shirt boys-urban-rebel-oversized-tee brocade-royal-gold-nehru-jacket textured-raw-silk-nehru-jacket ivory-lucknowi-chikankari-long-kurta heritage-chanderi-long-kurta mirrored-champagne-koti-kurta-set embroidered-raw-silk-koti-kurta-set onyx-fusion-indo-western-set draped-asymmetrical-indo-western-achkan navy-plaid-executive-three-piece-suit sovereign-three-piece-formal-suit emerald-satin-tuxedo-blazer milanese-double-breasted-structured-blazer imperial-black-crest-bandhgala-jodhpuri royal-midnight-velvet-jodhpuri-suit streatbear-hoodies vortex-acid-wash-box-tee cyberpunk-oversized-heavy-hoodie quill-black-tshirt witch-unisex-straight-fit-baggy-pants haven-unisex-straight-fit-baggy-pants leather-bagpack throne-brown-boxy-unisex-vest scripture-grey-unisex-straight-fit-baggy-pants rhino-black-full-sleeve-t-shirt atlas-grey-tshirt ignite-black-baggy-pants angel-white-vest signature-black-baggy-pants sacred-grey-vest curse-black-full-sleeves grey-haven-black-baggy-pants mortal-dark-grey-baggy-pants leather-duffle-bag cure-brown-vest burial-black-baggy-pants grey-nemesis-unisex-boxy-vest mia-blue-baggy-raw-denim mortis-black-vest grey-beast-baggy-pants stare-grey-vest forge-black-baggy-pants ruin-white-tshirt doomed-brown-vest dawn-melange-unisex-straight-fit-baggy-pants bruise-unisex-straight-fit-baggy-pants kyron-brown-boxy-unisex-vest forsaken-black-boxy-unisex-vest solace-grey-unisex-straight-fit-baggy-pants vixen-black-vest vigil-black-baggy-pants grind-leather-duffle-bag strain-black-vest moth-grey-baggy-pants strix-dark-grey-unisex-straight-fit-baggy-pants ivory-dark-brown-boxy-oversized-tshirt pain-grey-unisex-straight-fit-baggy-pants beast-unisex-straight-fit-baggy-pants"></div>
 <button type="button" data-step="1" aria-label="Next products">›</button></div>
 <a class="browse-all" href="/collections/shop">VIEW ALL</a></section>
-<section id="hand-showcase" class="store-section">
-
-  <div id="allyrich-3d-hero-container" class="allyrich-hero-page">
-    <img id="spline-phone-poster" src="/assets/hero-hand.webp" alt="A hand holding a phone with the AlleyRich emblem" loading="lazy" decoding="async">
-    <canvas id="allyrich-spline-canvas" aria-hidden="true"></canvas>
-  </div>
-  <script type="module" src="/assets/js/allyrich-3d-hero.js?v=rights2"></script>
+<section id="sd-garments-showcase" class="store-section">
+  <iframe
+    id="sd-garments-iframe"
+    src="/sd-garments-3d/index.html?v=store3d3"
+    title="SD Garments 3D Storefront"
+    loading="lazy"
+    allow="fullscreen"
+  ></iframe>
 </section><section id="client-voices" aria-label="Customer reviews">
   <div class="review-hero-header-wrap">
     <h2 class="review-hero-title"><a href="/reviews">Customer Reviews</a></h2>
@@ -1024,7 +976,7 @@
   });
 })();
 </script>
-<script src="/assets/js/store-home.js?v=reviews30"></script>
+<script src="/assets/js/store-home.js?v=store31"></script>
 <script>new ResizeObserver(([entry])=>document.documentElement.style.setProperty('--header-height', entry.target.getBoundingClientRect().height.toFixed(1)+'px')).observe(document.querySelector('.store-bar'))</script>
   <script>
 (function(){
@@ -1059,9 +1011,9 @@
 <script src="/assets/js/wishlist.js?v=brand1"></script>
 <script src="/assets/js/auth.js?v=bag29"></script>
 <script src="/assets/js/quick-buy.js?v=bag29"></script>
-<script src="/assets/js/chat-widget.js?v=fix2"></script>
+<script src="/assets/js/chat-widget.js?v=mob4"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>
-  <script src="/assets/js/ai-support.js?v=fix2" defer></script>
+  <script src="/assets/js/ai-support.js?v=mob4" defer></script>
   <script src="/assets/js/alleyrich-motion.js?v=20261129_motion" defer></script>
 <script src="/assets/js/cookie-consent.js" defer></script>
 
