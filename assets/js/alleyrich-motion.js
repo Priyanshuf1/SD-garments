@@ -156,7 +156,7 @@
       ms: 250
     },
     {
-      selector: '.button, .btn, .btn-primary, .btn-complete, .btn-filter-toggle, .gokwik-checkout-btn, .checkout-btn, #btn-submit-order, .qb-btn, .qb-add-btn, .qb-btn-add, .qb-btn-buy-now, .qb-checkout-btn, .add-to-cart-btn, .buy-now-btn, .btn-add-to-cart, .btn-buy-now, .cookie-popup__btn, #cookie-btn-accept, #cookie-btn-essential, .ar-size-modal-close, .hero-cta, #pdp-pincode-check-btn, #pdp-sticky-add-btn, #global-cart-checkout-btn, #global-express-upi, #global-express-cod, .site-footer__newsletter-btn, .size-option-pill, .size-pill, .qb-size-pill, .category-chip, .mobile-cat-chip, .filter-chip, .filter-chip-btn, .variant-pill, .ar-size-tab, .ar-size-unit-btn, button[type="submit"]',
+      selector: '.button, .btn, .btn-primary, .btn-complete, .btn-filter-toggle, .buy-now-btn, .checkout-btn, #btn-submit-order, .qb-btn, .qb-add-btn, .qb-btn-add, .qb-btn-buy-now, .qb-checkout-btn, .add-to-cart-btn, .buy-now-btn, .btn-add-to-cart, .btn-buy-now, .cookie-popup__btn, #cookie-btn-accept, #cookie-btn-essential, .ar-size-modal-close, .hero-cta, #pdp-pincode-check-btn, #pdp-sticky-add-btn, #global-cart-checkout-btn, #global-express-upi, #global-express-cod, .site-footer__newsletter-btn, .size-option-pill, .size-pill, .qb-size-pill, .category-chip, .mobile-cat-chip, .filter-chip, .filter-chip-btn, .variant-pill, .ar-size-tab, .ar-size-unit-btn, button[type="submit"]',
       cls: 'ar-squash-btn',
       ms: 240
     },
@@ -193,7 +193,7 @@
       ms: 170
     },
     {
-      selector: '.button, .btn, .btn-primary, .btn-complete, .btn-filter-toggle, .gokwik-checkout-btn, .checkout-btn, #btn-submit-order, .qb-btn, .qb-add-btn, .qb-btn-add, .qb-btn-buy-now, .qb-checkout-btn, .add-to-cart-btn, .buy-now-btn, .btn-add-to-cart, .btn-buy-now, .cookie-popup__btn, #cookie-btn-accept, #cookie-btn-essential, .hero-cta, #pdp-pincode-check-btn, #pdp-sticky-add-btn, #global-cart-checkout-btn, #global-express-upi, #global-express-cod, .site-footer__newsletter-btn, button[type="submit"], .size-option-pill, .size-pill, .qb-size-pill, .category-chip, .filter-chip-btn',
+      selector: '.button, .btn, .btn-primary, .btn-complete, .btn-filter-toggle, .buy-now-btn, .checkout-btn, #btn-submit-order, .qb-btn, .qb-add-btn, .qb-btn-add, .qb-btn-buy-now, .qb-checkout-btn, .add-to-cart-btn, .buy-now-btn, .btn-add-to-cart, .btn-buy-now, .cookie-popup__btn, #cookie-btn-accept, #cookie-btn-essential, .hero-cta, #pdp-pincode-check-btn, #pdp-sticky-add-btn, #global-cart-checkout-btn, #global-express-upi, #global-express-cod, .site-footer__newsletter-btn, button[type="submit"], .size-option-pill, .size-pill, .qb-size-pill, .category-chip, .filter-chip-btn',
       cls: 'ar-anticipate-btn-cue',
       ms: 175
     },

@@ -1,7 +1,7 @@
 // Run from the project root. Do not log customer content or configuration values.
 const fs = require('node:fs');
 const files = require('node:child_process').execFileSync('git',['ls-files','--cached','--others','--exclude-standard','-z'],{encoding:'utf8'}).split('\0');
-const BRAND_RE = /(?:g[ei]n|j[ei]n)[\s_.-]*d?rage|Z2VucmFnZQ==|R0VOUkFHRQ==|Z2VuLXJhZ2U|Z2VuX3JhZ2U|63393399022|0633\/9339\/9022|judge\.me|notify[-_]me\.app|myshopify\.com|cdn\.shopify\.com|shopify-section|shopify-account/i;
+const BRAND_RE = /(?:g[ei]n|j[ei]n)[\s_.-]*d?rage|rage\s*studios|\brage\b|Z2VucmFnZQ==|R0VOUkFHRQ==|Z2VuLXJhZ2U|Z2VuX3JhZ2U|63393399022|0633\/9339\/9022|23671271489774|23671272669422|MAzpBk|aPLbUE|judge\.me|notify[-_]me\.app|myshopify\.com|cdn\.shopify\.com|gokwik|data-mce-|shopify-section|shopify-account/i;
 const SKU_FILES = new Set(['data/products.json','seed_admin_data.js','migrate_catalog_to_supabase.js','supabase/schema.sql']);
 let count = 0, hits = 0;
 for (const path of new Set(files)) {

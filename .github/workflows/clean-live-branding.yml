@@ -51,41 +51,30 @@ jobs:
               BACKUP_DIR="$HOME/backups" USE_SUDO_DOCKER="$USE_SUDO_DOCKER" bash scripts/backup_db.sh
             fi
 
-            echo "=== HOST DISK SCAN (PII-free counts & filenames only) ==="
+            echo "=== HOST DISK & INFRA SCAN (PII-free counts only, no secrets) ==="
             echo "uploads matching genrage*:"
             find assets/uploads -iname '*gen*rage*' 2>/dev/null | wc -l
             echo "videos matching genrage*:"
             find assets/videos -iname '*gen*rage*' 2>/dev/null | wc -l
-            echo "data/*.json matching brand/shopify tokens (counts):"
+            echo "nginx configs matching genrage/rage studios/shopify:"
+            { sudo -n grep -rliE 'gen[-_ .]?rage|rage\s*studios|shopify|gokwik' /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null || true; } | wc -l
+            echo "running docker containers:"
+            "${DOCKER_CMD[@]}" ps --format '{{.Names}} | {{.Image}}'
+            echo ".env key names matching genrage/shopify/gokwik (should be empty):"
+            grep -iE 'gen[-_ .]?rage|shopify|gokwik' .env 2>/dev/null | cut -d= -f1 || true
+            echo "data/*.json matching brand/legacy tokens (counts):"
             for f in data/*.json; do
               [ -f "$f" ] || continue
-              cnt=$(grep -ioE 'gen[-_ .]?rage|0633/9339/9022|63393399022|cdn\.shopify|myshopify|judge\.me|notify[-_]me\.app|(^|[^A-Za-z0-9])GR-[A-Za-z0-9]+' "$f" 2>/dev/null | wc -l || true)
+              cnt=$({ grep -ioE 'gen[-_ .]?rage|rage\s*studios|\brage\b|data-mce-|gokwik|0633/9339/9022|63393399022|cdn\.shopify|myshopify|judge\.me|notify[-_]me\.app|(^|[^A-Za-z0-9])GR-[A-Za-z0-9]+' "$f" 2>/dev/null || true; } | wc -l)
               echo "  $f: $cnt"
             done
 
             if [ "$CLEAN_MODE" = "apply" ]; then
-              echo "Renaming/deduplicating genrage_* files in assets/uploads..."
-              find assets/uploads -maxdepth 1 -type f -name 'genrage_*' 2>/dev/null | while IFS= read -r f; do
-                base=$(basename "$f")
-                dest="assets/uploads/alleyrich_${base#genrage_}"
-                if [ ! -e "$dest" ]; then
-                  mv -n -- "$f" "$dest"
-                  echo "  Renamed $base"
-                elif cmp -s -- "$f" "$dest"; then
-                  rm -f -- "$f"
-                  echo "  Removed byte-identical duplicate $base"
-                else
-                  echo "  Kept differing file $base (manual review)"
-                fi
-              done
               if [ -f data/products.json ]; then
-                python3 -c 'import re; p="data/products.json"; s=open(p,encoding="utf-8").read(); s2=re.sub(r"(\"sku\"\s*:\s*\")GR-",r"\1AR-",s); open(p,"w",encoding="utf-8").write(s2) if s2!=s else None; print("data/products.json updated:", s!=s2)'
+                python3 -c 'import json,re; cl=lambda v: re.sub(r"\s+data-mce-[a-z-]+=\"[^\"]*\"","",re.sub(r"\brage\b","alleyrich",re.sub(r"\bRage\b","Alleyrich",re.sub(r"\bRAGE\b","ALLEYRICH",re.sub(r"RAGE\s+STUDIOS","ALLEYRICH",v.replace("rage-black-unisex-shorts","alleyrich-black-unisex-shorts").replace("Rage Black Unisex Shorts","Alleyrich Black Unisex Shorts").replace("RAGE-BLACK-SHORTS","AR-BLACK-SHORTS"),flags=re.I)))),flags=re.I) if isinstance(v,str) else ([cl(x) for x in v] if isinstance(v,list) else ({k:(("AR-"+x[3:]) if k=="sku" and isinstance(x,str) and x.upper().startswith("GR-") else cl(x)) for k,x in v.items()} if isinstance(v,dict) else v)); p="data/products.json"; orig=open(p,encoding="utf-8").read(); d=json.loads(orig); d2=cl(d); changed=d2!=d; changed and json.dump(d2,open(p,"w",encoding="utf-8"),indent=2,ensure_ascii=False); print("data/products.json updated:",changed)'
               fi
               if [ -f data/customers.json ]; then
-                python3 -c 'import json,re; cl=lambda v: re.sub(r"genrage","alleyrich",re.sub(r"Genrage","Alleyrich",re.sub(r"GENRAGE","ALLEYRICH",v)),flags=re.I) if isinstance(v,str) else ([cl(x) for x in v] if isinstance(v,list) else ({k:cl(x) for k,x in v.items()} if isinstance(v,dict) else v)); p="data/customers.json"; d=json.load(open(p,encoding="utf-8")); n=sum(1 for c in (d if isinstance(d,list) else []) for k in ("wishlist","cart") if k in c and c[k]!=cl(c[k]) and not c.__setitem__(k,cl(c[k]))); n and json.dump(d,open(p,"w",encoding="utf-8"),indent=2,ensure_ascii=False); print("data/customers.json wishlist/cart cleaned:",n)'
-              fi
-              if [ -f data/orders.json ]; then
-                python3 -c 'import json,re; r=re.compile(r"https://cdn\.shopify\.com/s/files/1/0633/9339/9022/files/[^\"\\]+",re.I); p="data/orders.json"; d=json.load(open(p,encoding="utf-8")); n=sum(1 for o in (d if isinstance(d,list) else []) if isinstance(o,dict) and "items" in o and json.dumps(o["items"])!=r.sub("/assets/photo-pending.svg",json.dumps(o["items"])) and not o.__setitem__("items",json.loads(r.sub("/assets/photo-pending.svg",json.dumps(o["items"]))))); n and json.dump(d,open(p,"w",encoding="utf-8"),indent=2,ensure_ascii=False); print("data/orders.json dead Shopify URLs replaced:",n)'
+                python3 -c 'import json,re; cl=lambda v: re.sub(r"\brage\b","alleyrich",re.sub(r"\bRage\b","Alleyrich",re.sub(r"\bRAGE\b","ALLEYRICH",re.sub(r"RAGE\s+STUDIOS","ALLEYRICH",re.sub(r"genrage","alleyrich",v,flags=re.I),flags=re.I)))) if isinstance(v,str) else ([cl(x) for x in v] if isinstance(v,list) else ({k:cl(x) for k,x in v.items()} if isinstance(v,dict) else v)); p="data/customers.json"; d=json.load(open(p,encoding="utf-8")); n=sum(1 for c in (d if isinstance(d,list) else []) for k in ("wishlist","cart") if k in c and c[k]!=cl(c[k]) and not c.__setitem__(k,cl(c[k]))); n and json.dump(d,open(p,"w",encoding="utf-8"),indent=2,ensure_ascii=False); print("data/customers.json wishlist/cart cleaned:",n)'
               fi
             fi
 
@@ -106,6 +95,6 @@ jobs:
               done
               [ "$HEALTH_OK" -eq 1 ] || { echo "::error::Web healthcheck failed after restart"; exit 1; }
               echo ""
-              echo "=== POST-RESTART VERIFY ==="
-              { curl -fsS http://localhost:3000/api/products | grep -ioE 'gen[-_ .]?rage|0633/9339/9022|63393399022|cdn\.shopify|"sku":"GR-' || true; } | wc -l
+              echo "=== POST-RESTART VERIFY (live /api/products hits, expect 0) ==="
+              { curl -fsS http://localhost:3000/api/products | grep -ioE 'gen[-_ .]?rage|rage\s*studios|\brage\b|data-mce-|gokwik|0633/9339/9022|63393399022|cdn\.shopify|"sku":"GR-' || true; } | wc -l
             fi

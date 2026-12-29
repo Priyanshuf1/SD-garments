@@ -116,7 +116,7 @@ async function runTests() {
   const orderRes = await request({
     hostname: 'localhost',
     port: 3000,
-    path: '/api/admin/orders/GR-9842',
+    path: '/api/admin/orders/AR-9842',
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' }
   }, {
@@ -195,7 +195,7 @@ async function runTests() {
     items: [{ title: 'Auto Test Streetwear Tee', price: 1499, quantity: 1 }],
     subtotal: 1499,
     total: 1499,
-    paymentMethod: 'Gokwik UPI',
+    paymentMethod: 'UPI',
     paymentStatus: 'Paid',
     orderStatus: 'Processing'
   });

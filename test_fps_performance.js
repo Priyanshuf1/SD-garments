@@ -118,7 +118,7 @@ async function runPerformanceAudit() {
 
   // Scroll 3D section into view to inspect and verify active WebGL state
   await send('Runtime.evaluate', {
-    expression: `document.getElementById('shopify-section-allyrich-3d-hero').scrollIntoView({ behavior: 'instant', block: 'center' });`
+    expression: `document.getElementById('allyrich-3d-hero-container').scrollIntoView({ behavior: 'instant', block: 'center' });`
   });
   await new Promise(r => setTimeout(r, 600));
 

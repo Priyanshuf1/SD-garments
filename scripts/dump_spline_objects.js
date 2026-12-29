@@ -60,7 +60,7 @@ async function run() {
 
     await send('Runtime.evaluate', {
       expression: `(() => {
-        const hero = document.getElementById('shopify-section-allyrich-3d-hero') || document.getElementById('allyrich-3d-hero-container');
+        const hero = document.getElementById('allyrich-3d-hero-container') || document.getElementById('allyrich-3d-hero-container');
         if (hero) hero.scrollIntoView({ behavior: 'instant', block: 'center' });
       })()`
     });

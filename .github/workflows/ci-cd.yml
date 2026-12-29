@@ -1,4 +1,4 @@
-name: ALLYRICH DevOps CI/CD Pipeline
+name: ALLEYRICH DevOps CI/CD Pipeline
 
 on:
   push:

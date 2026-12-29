@@ -62,7 +62,7 @@ async function run() {
   assert(trackAlias.status === 200 && trackAlias.raw.includes('TRACK YOUR SHIPMENT'), '/track cleanly routes to in-store tracking portal');
 
   // 4. /api/orders/track public endpoint
-  const trackApi = await request('/api/orders/track?query=GR-4891');
+  const trackApi = await request('/api/orders/track?query=AR-4891');
   assert(trackApi.status === 200 || (trackApi.body && trackApi.body.message.includes('No shipment found')), '/api/orders/track responds with valid JSON');
 
   // 5. AI Concierge: Exchange Policy

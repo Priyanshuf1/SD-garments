@@ -133,11 +133,11 @@ async function runTests() {
     const loc2 = res2.headers.get('location');
     assert(loc2 === 'https://www.delhivery.com/track/package/1409299887766', `/track?id=1409299887766 redirects to specific package (got ${loc2})`);
 
-    // Test 3: GET /track?orderId=GR-9999 -> 302 to https://www.delhivery.com/track/package/GR-9999
-    const res3 = await fetch(`${targetHost}/track?orderId=GR-9999`, { redirect: 'manual' });
+    // Test 3: GET /track?orderId=AR-9999 -> 302 to https://www.delhivery.com/track/package/AR-9999
+    const res3 = await fetch(`${targetHost}/track?orderId=AR-9999`, { redirect: 'manual' });
     assert(res3.status === 302, `/track?orderId=... returns HTTP 302 (got ${res3.status})`);
     const loc3 = res3.headers.get('location');
-    assert(loc3 === 'https://www.delhivery.com/track/package/GR-9999', `/track?orderId=GR-9999 redirects to Delhivery package (got ${loc3})`);
+    assert(loc3 === 'https://www.delhivery.com/track/package/AR-9999', `/track?orderId=AR-9999 redirects to Delhivery package (got ${loc3})`);
 
     // Test 4: GET /track-order (alternate path) -> 302
     const res4 = await fetch(`${targetHost}/track-order`, { redirect: 'manual' });

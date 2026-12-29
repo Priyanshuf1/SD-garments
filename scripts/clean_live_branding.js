@@ -7,8 +7,8 @@
 const { Client } = require('pg');
 
 const APPLY = process.argv.includes('--apply');
-const TOKEN_RE_SQL = '(gen[-_ .]?rage|j[ei]n[-_ .]?rage|0633/9339/9022|63393399022|cdn\\.shopify|myshopify|judge\\.me|notify[-_]me\\.app|Z2VucmFnZQ|R0VOUkFHRQ)';
-const TOKEN_RE_JS = /(gen[-_ .]?rage|j[ei]n[-_ .]?rage|0633\/9339\/9022|63393399022|cdn\.shopify|myshopify|judge\.me|notify[-_]me\.app|Z2VucmFnZQ|R0VOUkFHRQ)/gi;
+const TOKEN_RE_SQL = '(gen[-_ .]?rage|j[ei]n[-_ .]?rage|rage\\s*studios|\\yrage\\y|data-mce-|gokwik|0633/9339/9022|63393399022|cdn\\.shopify|myshopify|judge\\.me|notify[-_]me\\.app|Z2VucmFnZQ|R0VOUkFHRQ)';
+const TOKEN_RE_JS = /(gen[-_ .]?rage|j[ei]n[-_ .]?rage|rage\s*studios|\brage\b|data-mce-|gokwik|0633\/9339\/9022|63393399022|cdn\.shopify|myshopify|judge\.me|notify[-_]me\.app|Z2VucmFnZQ|R0VOUkFHRQ)/gi;
 const SKU_RE_SQL = '(^|[^A-Za-z0-9])GR-[A-Za-z0-9]+';
 
 function replaceBrand(val) {
@@ -24,7 +24,15 @@ function replaceBrand(val) {
       if (m[0] === m[0].toUpperCase()) return 'Alleyrich';
       return 'alleyrich';
     })
-    .replace(/j[ei]n[-_ .]?rage/gi, 'alleyrich');
+    .replace(/j[ei]n[-_ .]?rage/gi, 'alleyrich')
+    .replace(/RAGE\s+STUDIOS/gi, 'ALLEYRICH')
+    .replaceAll('rage-black-unisex-shorts', 'alleyrich-black-unisex-shorts')
+    .replaceAll('Rage Black Unisex Shorts', 'Alleyrich Black Unisex Shorts')
+    .replaceAll('RAGE-BLACK-SHORTS', 'AR-BLACK-SHORTS')
+    .replace(/\bRAGE\b/g, 'ALLEYRICH')
+    .replace(/\bRage\b/g, 'Alleyrich')
+    .replace(/\brage\b/g, 'alleyrich')
+    .replace(/\s+data-mce-[a-z-]+="[^"]*"/gi, '');
   return out;
 }
 

@@ -1582,7 +1582,7 @@ button {
   background-color: #e5e5e5;
 }
 
-.gokwik-checkout-btn {
+.buy-now-btn {
   width: 100%;
   background-color: #121212;
   border: 1px solid #333333;
@@ -1600,7 +1600,7 @@ button {
   transition: border-color var(--transition-fast);
 }
 
-.gokwik-checkout-btn:hover {
+.buy-now-btn:hover {
   border-color: #ffffff;
 }
 

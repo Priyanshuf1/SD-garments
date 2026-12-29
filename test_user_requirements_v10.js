@@ -55,7 +55,7 @@ assert(!indexHtml.includes('site-footer__payment-methods'), 'index.html footer d
 assert(indexHtml.includes('2026 ALLEYRICH'), 'index.html footer has clean AlleyRich copyright');
 
 // 5. Announcement bar removed from index.html (ss 2)
-assert(!indexHtml.includes('shopify-section-sections--23671272669422__announcement-bar'), 'Announcement bar section is REMOVED from index.html');
+assert(!/announcement-bar/i.test(indexHtml), 'Legacy announcement bar section is REMOVED from index.html');
 
 // Also check collections.html and product.html
 const colHtml = fs.readFileSync('collections.html', 'utf8');
@@ -73,9 +73,9 @@ assert(!prodHtml.includes('site-footer__payment-methods'), 'product.html footer 
 assert(prodHtml.includes('JOIN THE INNER CIRCLE'), 'product.html footer has Inner Circle newsletter');
 
 // 5. Sections removed from index.html (Images 2, 3, 4)
-assert(!indexHtml.includes('shopify-section-template--23671271489774__collection-list'), 'Image 2 section (collection-list) is REMOVED from index.html');
-assert(!indexHtml.includes('shopify-section-template--23671271489774__multiple-media-with-text'), 'Image 3 section (pants editorial) is REMOVED from index.html');
-assert(!indexHtml.includes('shopify-section-template--23671271489774__multi_column_aPLbUE'), 'Image 4 section (press & media) is REMOVED from index.html');
+assert(!/template--\d+__collection-list/i.test(indexHtml), 'Legacy collection-list section is REMOVED from index.html');
+assert(!/template--\d+__multiple-media-with-text/i.test(indexHtml), 'Legacy multiple-media-with-text section is REMOVED from index.html');
+assert(!/template--\d+__multi_column/i.test(indexHtml), 'Legacy multi_column section is REMOVED from index.html');
 
 console.log(`\n====================================================`);
 console.log(`Result: ${passed} Passed, ${failed} Failed.`);

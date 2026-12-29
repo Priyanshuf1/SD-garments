@@ -597,7 +597,7 @@ export async function buildSDGarmentsStore(mode = 'day') {
   }
 
   // =========================================================================
-  // MODULAR STOREFRONT WING BUILDER (exact ditto facade × 3 distinct shops!)
+  // MODULAR STOREFRONT WING BUILDER (modular matching facade × 3 distinct shops!)
   // =========================================================================
   function buildWing({ name, rotY, subtitle, leftShelfTex, rightShelfTex, mannequins, centerProp }) {
     const wGroup = new THREE.Group();

@@ -469,7 +469,7 @@ async function runPaymentVerificationAttacks() {
 
   // Attack 2.5: Non-Existent & Malformed Order ID Probes
   {
-    const resNonExistent = await attackHttp('POST', '/api/checkout/verify-payment', { orderId: 'GR-NONEXISTENT-9999', checkoutToken: 'token' });
+    const resNonExistent = await attackHttp('POST', '/api/checkout/verify-payment', { orderId: 'AR-NONEXISTENT-9999', checkoutToken: 'token' });
     assert.strictEqual(resNonExistent.status, 404);
 
     const resPathTraversal = await attackHttp('POST', '/api/checkout/verify-payment', { orderId: '../../etc/passwd', checkoutToken: 'token' });
@@ -909,7 +909,7 @@ async function runAdminAndLogisticsAttacks() {
 
   // Attack 4.8: Non-Existent Order AWB Probe
   {
-    const res = await attackHttp('POST', '/api/admin/orders/GR-NONEXISTENT-9999/delhivery-awb', null, { 'x-admin-key': ADMIN_KEY });
+    const res = await attackHttp('POST', '/api/admin/orders/AR-NONEXISTENT-9999/delhivery-awb', null, { 'x-admin-key': ADMIN_KEY });
     assert.strictEqual(res.status, 404);
     recordAttack('LOGISTICS', 'Non-Existent Order AWB Probe',
       res.status === 404,

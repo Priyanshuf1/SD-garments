@@ -720,7 +720,7 @@ async function runCartAndCheckoutTests() {
     assert.strictEqual(resForged.body.message, 'Invalid checkout verification credential.');
 
     // Attempt verify on non-existent order
-    const resMissingOrder = await requestHttp('POST', '/api/checkout/verify-payment', { orderId: 'GR-NONEXISTENT', checkoutToken: 'forged_token_123' });
+    const resMissingOrder = await requestHttp('POST', '/api/checkout/verify-payment', { orderId: 'AR-NONEXISTENT', checkoutToken: 'forged_token_123' });
     assert.strictEqual(resMissingOrder.status, 404);
 
     recordTest('PAYMENT_HMAC', 'Payment Verification HMAC Token Validation',
@@ -1039,7 +1039,7 @@ async function runAdminAndLogisticsTests() {
     const resNoAuth = await requestHttp('POST', `/api/admin/orders/${testOrderId}/delhivery-awb`);
     assert.strictEqual(resNoAuth.status, 401);
 
-    const resNonExistent = await requestHttp('POST', '/api/admin/orders/GR-NONEXISTENT-999/delhivery-awb', null, { 'x-admin-key': ADMIN_KEY });
+    const resNonExistent = await requestHttp('POST', '/api/admin/orders/AR-NONEXISTENT-999/delhivery-awb', null, { 'x-admin-key': ADMIN_KEY });
     assert.strictEqual(resNonExistent.status, 404);
 
     recordTest('LOGISTICS_AWB', 'AWB Dispatch Route Auth & 404 Barriers',

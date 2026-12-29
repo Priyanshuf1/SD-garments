@@ -227,7 +227,7 @@ async function runTests() {
     assert(placeOrderRes.status === 201, 'POST /api/checkout/create-order returns HTTP 201 Created');
     assert(placeOrderRes.body.success === true, 'Order placement returns success: true');
     const createdOrder = placeOrderRes.body.order;
-    assert(createdOrder && createdOrder.id, 'Placed order has an order ID (e.g. GR-xxxx)');
+    assert(createdOrder && createdOrder.id, 'Placed order has an order ID (e.g. AR-xxxx)');
     const createdOrderId = createdOrder.id;
     console.log(`Placed test order with ID: ${createdOrderId}`);
 

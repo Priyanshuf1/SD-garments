@@ -83,7 +83,7 @@ server.listen(3346, async () => {
     await send('Runtime.evaluate', {
       expression: `
         (() => {
-          const sec = document.getElementById('shopify-section-allyrich-3d-hero');
+          const sec = document.getElementById('allyrich-3d-hero-container');
           if (sec) sec.scrollIntoView({ behavior: 'instant', block: 'center' });
         })()
       `

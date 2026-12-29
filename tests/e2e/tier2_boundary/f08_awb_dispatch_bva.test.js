@@ -22,7 +22,7 @@ module.exports = defineSuite({
 }, ({ test }) => {
 
   test('TC-T2-F8-01', 'Non-Existent Order Dispatch: Returns HTTP 404 Not Found', async ({ client, assert, env }) => {
-    const res = await client.post('/api/admin/orders/GR-NONEXISTENT-ORDER-ID-9999/delhivery-awb', {}, {
+    const res = await client.post('/api/admin/orders/AR-NONEXISTENT-ORDER-ID-9999/delhivery-awb', {}, {
       headers: env.getAdminHeaders()
     });
 
@@ -33,7 +33,7 @@ module.exports = defineSuite({
 
   test('TC-T2-F8-02', 'Unauthenticated Dispatch Attempt: Rejects with HTTP 401 Unauthorized', async ({ client, assert }) => {
     // Attempt dispatch without admin key
-    const res = await client.post('/api/admin/orders/GR-8D388C57DE9879375C7B/delhivery-awb', {});
+    const res = await client.post('/api/admin/orders/AR-8D388C57DE9879375C7B/delhivery-awb', {});
     assert.assertStatus(res, 401);
     assert.strictEqual(res.data.success, false);
     assert.assertHtmlContains(res, 'Administrator authentication required');

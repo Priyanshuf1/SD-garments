@@ -86,7 +86,7 @@ server.listen(3360, async () => {
       expression: `
         (() => {
           document.querySelectorAll('.cookie-banner, #cookie-consent, [class*="cookie"]').forEach(el => el.remove());
-          const sec = document.getElementById('shopify-section-allyrich-3d-hero');
+          const sec = document.getElementById('allyrich-3d-hero-container');
           if (sec) sec.scrollIntoView({ behavior: 'instant', block: 'center' });
         })()
       `

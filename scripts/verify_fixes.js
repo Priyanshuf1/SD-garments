@@ -20,7 +20,7 @@ console.log('--- RUNNING VERIFICATION FOR USER ISSUES ---');
 const adminHtml = fs.readFileSync(path.join(__dirname, '..', 'admin.html'), 'utf8');
 
 // A: No demo images
-assert(!adminHtml.includes('1_cd34702d-ac3b-4ee4-a9d4-1733e518d430'), 'admin.html has ZERO occurrences of legacy demo shopify image');
+assert(!/cdn\.shopify\.com/i.test(adminHtml), 'admin.html has ZERO occurrences of legacy demo CDN images');
 assert(adminHtml.includes("document.getElementById('edit-prod-image').value = '';"), 'openAddProductModal initializes edit-prod-image to empty string');
 assert(adminHtml.includes("document.getElementById('edit-prod-hover-image').value = '';"), 'openAddProductModal initializes edit-prod-hover-image to empty string');
 assert(adminHtml.includes("this.previewProductImage('');"), 'openAddProductModal clears primary preview');
