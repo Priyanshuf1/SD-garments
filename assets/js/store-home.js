@@ -78,7 +78,7 @@
     item.append(figure,info);
     return item;
   }
-  const LOOKBOOK_FALLBACK = [
+  const CAMPAIGN_PHOTOS = [
     '/assets/videos/hero_mobile.jpg',
     '/assets/videos/lookbook1_mobile_poster.jpg',
     '/assets/videos/showcase2_poster.jpg',
@@ -112,7 +112,6 @@
   async function loadReviews() {
     const section = document.querySelector('#client-voices');
     const stage = section.querySelector('#review-canvas-container');
-    const headingLink = section.querySelector('.review-hero-title a');
     let reviews = [];
     try {
       const response = await fetch('/api/published-reviews');
@@ -128,14 +127,11 @@
     // Limit simultaneous textures on mobile. All approved photos remain on /reviews.
     const photos = reviews.filter(r=>r.photo).map(r=>r.photo).slice(0,24);
     if (photos.length) {
-      if (headingLink) headingLink.textContent = 'Let Clients Speak For Us';
       stage.setAttribute('aria-label', 'Review photos. Swipe or use the arrow keys.');
       mountGalleryReel(section, stage, photos, 'Customer review photo');
     } else {
-      // Show ALLEYRICH-owned campaign visuals honestly labeled as a Lookbook until real customer photos are approved.
-      if (headingLink) headingLink.textContent = 'ALLEYRICH Lookbook';
-      stage.setAttribute('aria-label', 'ALLEYRICH lookbook reel. Swipe or use the arrow keys.');
-      mountGalleryReel(section, stage, LOOKBOOK_FALLBACK, 'ALLEYRICH lookbook campaign frame');
+      stage.setAttribute('aria-label', 'Campaign photos. Swipe or use the arrow keys.');
+      mountGalleryReel(section, stage, CAMPAIGN_PHOTOS, 'ALLEYRICH campaign photo');
     }
   }
   loadReviews().catch(error => console.warn('Review feed unavailable',error));

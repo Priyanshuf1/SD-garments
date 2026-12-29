@@ -25,9 +25,28 @@ async function test() {
     const update = (id,body,status=200)=>call('admin/orders/'+id,body,status,staff,'PUT');
     const key = randomUUID();
     const initial = stock();
+    const stats = async ()=>(await call('admin/stats',null,200,staff)).stats;
+    const spend = async ()=>(await call('admin/customers',null,200,staff)).customers.find(c=>c.email===customer.email).totalSpent;
+    async function checkInventory() {
+      for (const route of ['admin/products','products']) {
+        const sizes = (await call(route,null,200,route.startsWith('admin') ? staff : {})).products[0].variants;
+        assert.equal(sizes.find(v=>v.title==='M').inventory_quantity,initial-1);
+        assert.equal(sizes.find(v=>v.title==='L').inventory_quantity,5);
+      }
+    }
+    assert.equal((await call('checkout/calculate',{...cart,items:[{...item,price:1}]})).total,quote.total);
+    await create(randomUUID(),409,{...cart,total:quote.total-1});
+    assert.equal(stock(),initial);
     const {order} = await create(key);
     const id = order.id;
     assert.equal(order.paymentStatus,'Pending');
+    await checkInventory();
+    assert.equal((await stats()).totalRevenue,0);
+    assert.equal((await stats()).paidOrders,0);
+    assert.equal(await spend(),0);
+    await update(id,{orderStatus:'Cancelled'},409);
+    await update(id,{trackingNumber:'pending'},409);
+    await update(id,{paymentStatus:'Paid'},409);
     assert.equal(order.total,quote.total);
     assert.equal(gateway.get(id).order.order_amount,quote.total);
     assert.equal(gateway.get(id).session,order.paymentSessionId);
@@ -63,6 +82,13 @@ async function test() {
     assert.equal(stock(),initial-1);
     const list = (await call('admin/orders',null,200,staff)).orders.filter(o=>o.id===id);
     assert.equal(list.length,1);
+    await checkInventory();
+    assert.equal(list[0].paidAmountPaise,quote.total_paise);
+    const paidStats = await stats();
+    assert.equal(paidStats.paidOrders,1);
+    assert.equal(paidStats.totalRevenue,quote.total);
+    assert.equal(paidStats.averageOrderValue,quote.total);
+    assert.equal(await spend(),quote.total);
     assert.equal(list[0].cashfreePaymentId,payment.cf_payment_id);
     assert.equal(list[0].discount,quote.discount);
     console.log('PASS mismatches rejected, callback and webhook race, single paid receipt and admin totals');
@@ -103,6 +129,10 @@ async function test() {
     await verify(expired,409);
     assert.equal(read('orders').find(o=>o.id===expired.id).orderStatus,'Cancelled');
     assert.equal(mail.length,2);
+    await update(expired.id,{orderStatus:'Processing'},409);
+    assert.equal((await stats()).paidOrders,2);
+    assert.equal((await stats()).totalRevenue,2*quote.total);
+    assert.equal(await spend(),2*quote.total);
     console.log('PASS webhook-first settlement and expired stock hold with no late reopening');
 
     delete process.env.CASHFREE_SECRET_KEY;

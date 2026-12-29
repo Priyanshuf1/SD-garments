@@ -1541,7 +1541,7 @@
               <span class="badge badge-success" style="font-size:0.68rem; padding:2px 8px; letter-spacing:0.04em;">₹ INDIAN REVENUE</span>
             </div>
             <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;" id="revenue-timeframe-label">
-              Showing total revenue across all recorded orders
+              Checking paid orders…
             </div>
           </div>
           
@@ -1600,14 +1600,13 @@
         <div class="stats-grid">
           <div class="stat-card">
             <div class="stat-header">
-              <span>Total Revenue (INR)</span>
+              <span>Paid revenue (INR)</span>
               <!-- Official Indian Rupee SVG Icon replacing dollar sign -->
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent-gold);"><path d="M6 3h12"></path><path d="M6 8h12"></path><path d="m6 13 8.5 8"></path><path d="M6 13h3a4 4 0 0 0 0-8"></path></svg>
             </div>
-            <div class="stat-value" id="stat-revenue">₹11,302</div>
+            <div class="stat-value" id="stat-revenue">—</div>
             <div class="stat-footer">
-              <span class="trend-up" id="stat-revenue-trend">↑ 18.4%</span>
-              <span id="stat-revenue-subtitle">vs previous drop period (INR)</span>
+              <span id="stat-revenue-subtitle">Confirmed payments</span>
             </div>
           </div>
 
@@ -1616,10 +1615,10 @@
               <span>Orders Placed</span>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect></svg>
             </div>
-            <div class="stat-value" id="stat-orders">5</div>
+            <div class="stat-value" id="stat-orders">—</div>
             <div class="stat-footer">
-              <span class="badge badge-success" id="stat-delivered">2 Delivered</span>
-              <span class="badge badge-warning" id="stat-processing">2 Processing</span>
+              <span class="badge badge-success" id="stat-delivered">—</span>
+              <span class="badge badge-warning" id="stat-processing">—</span>
             </div>
           </div>
 
@@ -1628,9 +1627,9 @@
               <span>Average Order Value</span>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
             </div>
-            <div class="stat-value" id="stat-aov">₹2,260</div>
+            <div class="stat-value" id="stat-aov">—</div>
             <div class="stat-footer">
-              <span>Across Gokwik & COD checkout</span>
+              <span>Confirmed payments only</span>
             </div>
           </div>
 
@@ -1639,9 +1638,9 @@
               <span>Live Streetwear Catalog</span>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path></svg>
             </div>
-            <div class="stat-value" id="stat-products">245</div>
+            <div class="stat-value" id="stat-products">—</div>
             <div class="stat-footer">
-              <span class="badge badge-dark" id="stat-collections-badge">30 Collections</span>
+              <span class="badge badge-dark" id="stat-collections-badge">—</span>
               <span class="badge badge-success">Live Catalog</span>
             </div>
           </div>
@@ -2106,125 +2105,40 @@
       <!-- SECTION 10: ANALYTICS & REPORTS -->
       <!-- ============================================================== -->
       <section class="admin-section" id="sec-analytics">
-        <!-- Top Executive Financial KPIs -->
         <div class="stats-grid">
           <div class="stat-card">
-            <div class="stat-header"><span>Net Profit Realization</span></div>
-            <div class="stat-value" style="color:var(--accent-green);">₹1,48,650</div>
-            <div class="stat-footer"><span class="trend-up">↑ 44.8% Margin</span><span>post-COGS & logistics</span></div>
+            <div class="stat-header"><span>Paid revenue</span></div>
+            <div class="stat-value" id="sales-paid">—</div>
+            <div class="stat-footer"><span>After cancellations and refunds</span></div>
           </div>
           <div class="stat-card">
-            <div class="stat-header"><span>Gross Sales (GMV)</span></div>
-            <div class="stat-value">₹3,31,800</div>
-            <div class="stat-footer"><span>AOV: ₹2,840 (2.2 items/cart)</span></div>
+            <div class="stat-header"><span>Paid orders</span></div>
+            <div class="stat-value" id="sales-count">—</div>
+            <div class="stat-footer"><span>Confirmed payments</span></div>
           </div>
           <div class="stat-card">
-            <div class="stat-header"><span>Prepaid vs COD Risk</span></div>
-            <div class="stat-value" style="color:var(--accent-gold);">78% Prepaid</div>
-            <div class="stat-footer"><span class="badge badge-success">4.2% COD RTO</span><span>Delhivery NDR protected</span></div>
+            <div class="stat-header"><span>Awaiting payment</span></div>
+            <div class="stat-value" id="sales-pending">—</div>
+            <div class="stat-footer"><span>Open online orders</span></div>
           </div>
           <div class="stat-card">
-            <div class="stat-header"><span>Drop Velocity & ROAS</span></div>
-            <div class="stat-value">3.8x ROAS</div>
-            <div class="stat-footer"><span class="trend-up">72% Stock Cleared</span><span>in first 14 days of drop</span></div>
+            <div class="stat-header"><span>COD outstanding</span></div>
+            <div class="stat-value" id="sales-cod">—</div>
+            <div class="stat-footer"><span>Collection unconfirmed</span></div>
           </div>
         </div>
-
-        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 1.5rem; margin-top: 1rem;">
-          <!-- Panel 1: Unit Economics & Margin Breakdown -->
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:1.5rem;margin-top:1rem;">
           <div class="panel">
-            <div class="panel-header">
-              <div class="panel-title">Unit Economics & Profit Realization</div>
-            </div>
-            <div class="panel-body">
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">Net Retained Profit</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 45%; background: var(--accent-green);"></div></div>
-                <span class="chart-bar-val" style="color:var(--accent-green);font-weight:700;">45%</span>
-              </div>
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">Garment Manufacturing (COGS)</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 26%; background: rgba(255,255,255,0.4);"></div></div>
-                <span class="chart-bar-val">26%</span>
-              </div>
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">Meta & Instagram Ads (CAC)</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 18%; background: var(--accent-blue);"></div></div>
-                <span class="chart-bar-val">18%</span>
-              </div>
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">Delhivery Air Shipping & NDR</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 8%; background: var(--accent-gold);"></div></div>
-                <span class="chart-bar-val">8%</span>
-              </div>
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">Cashfree / Platform Fees</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 3%; background: rgba(255,255,255,0.2);"></div></div>
-                <span class="chart-bar-val">3%</span>
-              </div>
-            </div>
+            <div class="panel-header"><div class="panel-title">Payments by value</div></div>
+            <div class="panel-body" id="sales-payments"></div>
           </div>
-
-          <!-- Panel 2: Payment Liquidity & COD Risk Defense -->
           <div class="panel">
-            <div class="panel-header">
-              <div class="panel-title">Payment Liquidity & COD Risk Defense</div>
-            </div>
-            <div class="panel-body">
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">Prepaid UPI (Zero RTO Risk)</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 78%; background: var(--accent-green);"></div></div>
-                <span class="chart-bar-val" style="color:var(--accent-green);">78%</span>
-              </div>
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">COD Verified via OTP</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 18%; background: var(--accent-gold);"></div></div>
-                <span class="chart-bar-val">18%</span>
-              </div>
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">High-Risk COD Blocked</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 4%; background: var(--accent-red);"></div></div>
-                <span class="chart-bar-val" style="color:var(--accent-red);">4% (₹0 Lost)</span>
-              </div>
-              <div style="margin-top: 1rem; padding: 10px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.8rem; color: var(--text-muted); display:flex; align-items:center; gap: 8px;">
-                <span style="color:var(--accent-green);font-size:1.1rem;">🛡️</span>
-                <span>Prepaid orders convert at <strong>99.4% delivery rate</strong>. COD orders require OTP verification to eliminate fake address losses.</span>
-              </div>
-            </div>
+            <div class="panel-header"><div class="panel-title">Orders by status</div></div>
+            <div class="panel-body" id="sales-fulfillment"></div>
           </div>
-
-          <!-- Panel 3: Streetwear Metro Geography Heatmap -->
           <div class="panel">
-            <div class="panel-header">
-              <div class="panel-title">Streetwear Metro Order Heatmap</div>
-            </div>
-            <div class="panel-body">
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">Mumbai (Bandra, Andheri, Colaba)</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 32%; background: #e50914;"></div></div>
-                <span class="chart-bar-val">32%</span>
-              </div>
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">Delhi NCR (South Delhi, Gurgaon)</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 28%; background: #e50914;"></div></div>
-                <span class="chart-bar-val">28%</span>
-              </div>
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">Bengaluru (Koramangala, Indiranagar)</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 18%; background: #e50914;"></div></div>
-                <span class="chart-bar-val">18%</span>
-              </div>
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">Pune & Hyderabad</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 14%; background: rgba(229,9,20,0.6);"></div></div>
-                <span class="chart-bar-val">14%</span>
-              </div>
-              <div class="chart-bar-row">
-                <span class="chart-bar-label">Tier 2 Streetwear Enthusiasts</span>
-                <div class="chart-bar-track"><div class="chart-bar-fill" style="width: 8%; background: rgba(229,9,20,0.3);"></div></div>
-                <span class="chart-bar-val">8%</span>
-              </div>
-            </div>
+            <div class="panel-header"><div class="panel-title">Orders by delivery city</div></div>
+            <div class="panel-body" id="sales-cities"></div>
           </div>
 
           <!-- Panel 4: Catalog Distribution by Category -->
@@ -3233,14 +3147,14 @@ const Admin = {
     const mode = this.breakdownView || 'day';
 
     if (orders.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:2rem; color:var(--text-muted);">No orders found for the active period. Select a different timeframe above to view breakdown.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:2rem; color:var(--text-muted);">No paid orders found for the active period. Select a different timeframe above to view breakdown.</td></tr>';
       return;
     }
 
     const groups = {};
 
     orders.forEach(o => {
-      const d = new Date(o.createdAt);
+      const d = new Date(o.paidAt || o.createdAt);
       if (isNaN(d.getTime())) return;
 
       let key = '';
@@ -3279,7 +3193,7 @@ const Admin = {
         groups[key] = { label: displayLabel, sortKey, count: 0, revenue: 0 };
       }
       groups[key].count++;
-      groups[key].revenue += (Number(o.total) || 0);
+      groups[key].revenue = Math.round(groups[key].revenue * 100 + o.paidAmountPaise) / 100;
     });
 
     const rows = Object.values(groups).sort((a, b) => b.sortKey - a.sortKey);
@@ -3288,7 +3202,7 @@ const Admin = {
 
     let html = '';
     rows.forEach(r => {
-      const aov = r.count > 0 ? Math.round(r.revenue / r.count) : 0;
+      const aov = r.count > 0 ? Math.round(r.revenue * 100 / r.count) / 100 : 0;
       const share = overallRev > 0 ? Math.round((r.revenue / overallRev) * 100) : 0;
 
       html += `
@@ -3317,7 +3231,7 @@ const Admin = {
       `;
     });
 
-    const overallAov = overallOrders > 0 ? Math.round(overallRev / overallOrders) : 0;
+    const overallAov = overallOrders > 0 ? Math.round(overallRev * 100 / overallOrders) / 100 : 0;
     html += `
       <tr style="border-top:2px solid var(--border-color); background:rgba(255,255,255,0.02); font-weight:800;">
         <td style="color:var(--accent-gold); text-transform:uppercase; letter-spacing:0.05em; font-size:0.8rem;">
@@ -3366,8 +3280,56 @@ const Admin = {
     this.renderSubscribers();
     this.renderDiscounts();
     this.renderReviews();
-    this.renderAnalytics();
     this.renderSettings();
+    this.refreshEnabled = true;
+    const refresh = () => this.refreshOrderData();
+    setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+  },
+
+  // Refresh only the visible data. Leave any open editors and active filters alone.
+  async refreshOrderData() {
+    const active = () => document.querySelector('.admin-section.active')?.id;
+    const section = active();
+    const panel = {
+      'sec-dashboard':'orders', 'sec-orders':'orders', 'sec-analytics':'orders',
+      'sec-products':'products', 'sec-customers':'customers'
+    }[section];
+    const busy = () => document.hidden || document.querySelector('.modal-backdrop.open') ||
+      document.activeElement?.matches('tbody select, tbody input');
+    if (!this.refreshEnabled || !panel || busy() || this.refreshing ||
+        Date.now() - (this.lastFetch?.[panel] || 0) < 5000) return;
+    this.refreshing = true;
+    this.lastFetch ??= {};
+    this.lastFetch[panel] = Date.now();
+    const previous = this[panel];
+    const snapshot = JSON.stringify(previous);
+    try {
+      const response = await fetch('/api/admin/' + panel, {cache:'no-store'});
+      const data = await response.json();
+      if (!response.ok || !data.success || !Array.isArray(data[panel])) throw Error('Refresh failed');
+      if (busy() || section !== active() || this[panel] !== previous || snapshot !== JSON.stringify(previous)) return;
+      this.refreshFailed = false;
+      if (JSON.stringify(data[panel]) === snapshot) return;
+      this[panel] = data[panel];
+      if (panel === 'orders') {
+        this.filterOrders(document.getElementById('order-filter-status').value);
+        this.renderDashboard();
+      } else if (panel === 'products') {
+        this.catalogLoaded = true;
+        const field = key => document.getElementById('prod-'+key).value;
+        this.filterProducts(field('search-input'), field('filter-category'), field('filter-stock'),
+          field('filter-sort'), field('filter-homepage'), this.prodPage);
+      } else {
+        this.filterCustomers(document.getElementById('cust-search-input').value);
+      }
+    } catch (error) {
+      if (!this.refreshFailed) this.showToast('Could not refresh ' + panel + '. Showing the last available data.');
+      this.refreshFailed = true;
+    } finally {
+      this.refreshing = false;
+    }
   },
 
   async loadAllData() {
@@ -3534,54 +3496,54 @@ const Admin = {
   // -------------------------------------------------------------
   // Dashboard Renderer
   // -------------------------------------------------------------
-  renderDashboard() {
+  ordersInPeriod(orders, date) {
     const now = Date.now();
-    let filteredOrders = this.orders || [];
+    let filteredOrders = orders || [];
     let periodSub = 'all recorded orders';
 
     if (this.selectedTimeframe === '1day' || this.selectedTimeframe === 'today') {
       const cutoff = now - (24 * 60 * 60 * 1000);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= cutoff);
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= cutoff);
       periodSub = '1 day (past 24 hours)';
     } else if (this.selectedTimeframe === '1week' || this.selectedTimeframe === '7days') {
       const cutoff = now - (7 * 24 * 60 * 60 * 1000);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= cutoff);
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= cutoff);
       periodSub = '1 week (past 7 days)';
     } else if (this.selectedTimeframe === '2weeks' || this.selectedTimeframe === '14days') {
       const cutoff = now - (14 * 24 * 60 * 60 * 1000);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= cutoff);
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= cutoff);
       periodSub = '2 weeks (past 14 days)';
     } else if (this.selectedTimeframe === '3weeks' || this.selectedTimeframe === '21days') {
       const cutoff = now - (21 * 24 * 60 * 60 * 1000);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= cutoff);
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= cutoff);
       periodSub = '3 weeks (past 21 days)';
     } else if (this.selectedTimeframe === '4weeks' || this.selectedTimeframe === '28days') {
       const cutoff = now - (28 * 24 * 60 * 60 * 1000);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= cutoff);
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= cutoff);
       periodSub = '4 weeks (past 28 days)';
     } else if (this.selectedTimeframe === '1month' || this.selectedTimeframe === '30days') {
       const cutoff = now - (30 * 24 * 60 * 60 * 1000);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= cutoff);
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= cutoff);
       periodSub = '1 month (past 30 days)';
     } else if (this.selectedTimeframe === '3days') {
       const cutoff = now - (3 * 24 * 60 * 60 * 1000);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= cutoff);
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= cutoff);
       periodSub = 'the past 3 days';
     } else if (this.selectedTimeframe === '5days') {
       const cutoff = now - (5 * 24 * 60 * 60 * 1000);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= cutoff);
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= cutoff);
       periodSub = 'the past 5 days';
     } else if (this.selectedTimeframe === '90days' || this.selectedTimeframe === '3months') {
       const cutoff = now - (90 * 24 * 60 * 60 * 1000);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= cutoff);
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= cutoff);
       periodSub = 'the past 3 months (90 days)';
     } else if (this.selectedTimeframe === 'yesterday') {
       const startOfYesterday = new Date(now - (24 * 60 * 60 * 1000));
       startOfYesterday.setHours(0, 0, 0, 0);
       const endOfYesterday = new Date(startOfYesterday);
       endOfYesterday.setHours(23, 59, 59, 999);
-      filteredOrders = this.orders.filter(o => {
-        const t = new Date(o.createdAt).getTime();
+      filteredOrders = orders.filter(o => {
+        const t = new Date(date(o)).getTime();
         return t >= startOfYesterday.getTime() && t <= endOfYesterday.getTime();
       });
       periodSub = 'yesterday (' + startOfYesterday.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ')';
@@ -3592,21 +3554,21 @@ const Admin = {
       const mon = new Date(dNow);
       mon.setDate(diff);
       mon.setHours(0, 0, 0, 0);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= mon.getTime());
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= mon.getTime());
       periodSub = 'this week (' + mon.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ' onwards)';
     } else if (this.selectedTimeframe === 'this_month') {
       const startOfMonth = new Date(now);
       startOfMonth.setDate(1);
       startOfMonth.setHours(0, 0, 0, 0);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= startOfMonth.getTime());
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= startOfMonth.getTime());
       periodSub = 'this month (' + startOfMonth.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) + ')';
     } else if (this.selectedTimeframe === '1year' || this.selectedTimeframe === '365days') {
       const cutoff = now - (365 * 24 * 60 * 60 * 1000);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= cutoff);
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= cutoff);
       periodSub = 'past 1 year (365 days)';
     } else if (this.selectedTimeframe === 'this_year') {
       const startOfYear = new Date(new Date(now).getFullYear(), 0, 1, 0, 0, 0, 0);
-      filteredOrders = this.orders.filter(o => new Date(o.createdAt).getTime() >= startOfYear.getTime());
+      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= startOfYear.getTime());
       periodSub = 'this year (' + startOfYear.getFullYear() + ')';
     } else if (this.selectedTimeframe === 'custom') {
       let fromTime = 0;
@@ -3623,8 +3585,8 @@ const Admin = {
         dTo.setHours(23, 59, 59, 999);
         toTime = dTo.getTime();
       }
-      filteredOrders = this.orders.filter(o => {
-        const t = new Date(o.createdAt).getTime();
+      filteredOrders = orders.filter(o => {
+        const t = new Date(date(o)).getTime();
         return t >= fromTime && t <= toTime;
       });
       const fromStr = fromInput && fromInput.value ? new Date(fromInput.value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'earliest';
@@ -3632,13 +3594,30 @@ const Admin = {
       periodSub = `custom date range (${fromStr} to ${toStr})`;
     }
 
-    const totalRev = filteredOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+    return {filteredOrders,periodSub};
+  },
+
+  paidOrders() {
+    return this.orders.filter(o => o.paymentStatus === 'Paid' && Number.isSafeInteger(o.paidAmountPaise) &&
+      !['Cancelled','Refunded','Returned'].includes(o.orderStatus));
+  },
+
+  renderDashboard() {
+    const {filteredOrders,periodSub} = this.ordersInPeriod(this.orders,o=>o.createdAt);
+    const paid = this.ordersInPeriod(this.paidOrders(),o=>o.paidAt || o.createdAt).filteredOrders;
+    const paise = paid.reduce((sum,o)=>sum+o.paidAmountPaise,0);
+    const totalRev = paise / 100;
     const orderCount = filteredOrders.length;
-    const aov = orderCount > 0 ? Math.round(totalRev / orderCount) : 0;
+    const aov = paid.length ? Math.round(paise / paid.length) / 100 : 0;
+    this.currentFilteredOrders = paid;
+    this.renderRevenueBreakdown();
+    this.renderAnalytics();
+    document.getElementById('stat-revenue-subtitle').textContent = paid.length + (paid.length===1 ? ' paid order' : ' paid orders');
+    document.getElementById('stat-collections-badge').textContent = this.collections.length + ' collections';
 
     const tfLabel = document.getElementById('revenue-timeframe-label');
     if (tfLabel) {
-      tfLabel.textContent = `Showing sales & revenue for ${periodSub} (${orderCount} ${orderCount === 1 ? 'order' : 'orders'})`;
+      tfLabel.textContent = `Order volume and paid revenue · ${periodSub} (${orderCount} ${orderCount === 1 ? 'order' : 'orders'})`;
     }
 
     document.getElementById('stat-revenue').textContent = '₹' + totalRev.toLocaleString('en-IN');
@@ -3688,9 +3667,6 @@ const Admin = {
       </tr>
     `).join('');
 
-    // Also update currentFilteredOrders and render revenue breakdown table
-    this.currentFilteredOrders = filteredOrders;
-    this.renderRevenueBreakdown();
   },
 
   async printLabel(orderId) {
@@ -3719,7 +3695,7 @@ const Admin = {
   // -------------------------------------------------------------
   // Products Management
   // -------------------------------------------------------------
-  filterProducts(query, category, stock, sort, homepage) {
+  filterProducts(query, category, stock, sort, homepage, page = 1) {
     query = (query || '').toLowerCase().trim();
     homepage = homepage || document.getElementById('prod-filter-homepage')?.value || 'all';
 
@@ -3759,7 +3735,7 @@ const Admin = {
       this.filteredProducts.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
     }
 
-    this.prodPage = 1;
+    this.prodPage = Math.min(page, Math.max(1, Math.ceil(this.filteredProducts.length / this.prodLimit)));
     this.renderProducts();
   },
 
@@ -5061,6 +5037,8 @@ const Admin = {
       if (res.ok && data.success) {
         this.showToast(`✅ Cashfree payment confirmed & verified!`);
         await this.loadAllData();
+        this.filterOrders(document.getElementById('order-filter-status').value);
+        this.renderDashboard();
         this.openOrderModal(orderId);
       } else {
         this.showToast(`❌ Error (${res.status}): ${data.message || 'Payment not verified'}`);
@@ -5084,8 +5062,7 @@ const Admin = {
       if (res.ok && data.success) {
         const order = this.orders.find(o => String(o.id) === String(this.activeOrderId));
         if (order) {
-          order.orderStatus = status;
-          order.trackingNumber = tracking;
+          Object.assign(order, data.order || {orderStatus:status, trackingNumber:tracking});
         }
         this.filterOrders(document.getElementById('order-filter-status').value);
         this.renderDashboard();
@@ -6029,16 +6006,38 @@ const Admin = {
     const container = document.getElementById('category-chart-body');
     if (!container) return;
 
-    const breakdown = this.stats.categoryBreakdown || {
-      'Top Wear': 135,
-      'Accessories': 101,
-      'Bottom Wear': 20,
-      'Party Wear': 14,
-      "Girls' Clothing": 14,
-      "Boys' Clothing": 11,
-      'New Born': 7,
-      'Co-ord Sets': 1
+    const paid = this.paidOrders();
+    const open = this.orders.filter(o => !['Cancelled','Refunded','Returned'].includes(o.orderStatus) &&
+      !['Failed','Paid','Refunded'].includes(o.paymentStatus));
+    const cod = o => /cash on delivery|\bcod\b/i.test(o.paymentMethod);
+    const amount = rows => rows.reduce((sum,o)=>sum+Math.round(Number(o.total)*100),0)/100;
+    const money = n => '₹'+n.toLocaleString('en-IN');
+    const pendingCOD = amount(open.filter(cod));
+    const pendingOnline = amount(open.filter(o=>!cod(o)));
+    const collected = paid.reduce((sum,o)=>sum+o.paidAmountPaise,0)/100;
+    document.getElementById('sales-paid').textContent = money(collected);
+    document.getElementById('sales-count').textContent = paid.length;
+    document.getElementById('sales-pending').textContent = money(pendingOnline);
+    document.getElementById('sales-cod').textContent = money(pendingCOD);
+    const bars = (id,values,format=String) => {
+      const rows = [...values].filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1]).slice(0,8);
+      document.getElementById(id).innerHTML = rows.map(([label,n])=>
+        `<div class="chart-bar-row"><span class="chart-bar-label">${this.esc(label)}</span>
+        <div class="chart-bar-track"><div class="chart-bar-fill" style="width:${100*n/rows[0][1]}%"></div></div>
+        <span class="chart-bar-val" style="width:auto">${format(n)}</span></div>`).join('') || 'No matching orders';
     };
+    const counts = key => {
+      const values = new Map();
+      for (const order of this.orders) {
+        const label = key(order) || 'Unspecified';
+        values.set(label,(values.get(label)||0)+1);
+      }
+      return values;
+    };
+    bars('sales-payments',[['Paid',collected],['Awaiting payment',pendingOnline],['COD outstanding',pendingCOD]],money);
+    bars('sales-fulfillment',counts(o=>o.orderStatus));
+    bars('sales-cities',counts(o=>o.customer?.city));
+    const breakdown = this.stats.categoryBreakdown || {};
 
     const maxVal = Math.max(...Object.values(breakdown), 1);
 
@@ -6156,6 +6155,7 @@ function navigateToSection(target) {
   document.getElementById('current-page-title').textContent = titles[target] || 'ADMIN COMMAND';
   document.getElementById('sidebar')?.classList.remove('mobile-open');
 
+  Admin.refreshOrderData();
   if (target === 'subscribers' && window.Admin?.fetchSubscribers) {
     Admin.fetchSubscribers();
   }

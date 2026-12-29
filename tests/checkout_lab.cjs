@@ -28,7 +28,7 @@ async function start(port = 0) {
   const item = {id:17,handle:'trial-shirt',title:'Trial shirt',variantId:21,size:'M',price:890,quantity:1};
   const customer = {name:'Local buyer',email:'buyer@example.invalid',phone:'9000000000',address:'Unit 1',city:'Delhi',state:'Delhi',pincode:'110001'};
   put('products',{products:[{id:item.id,title:item.title,handle:item.handle,price:890,
-    images:[{src:'/assets/photo-pending.svg'}],variants:[{id:21,title:'M',price:890,inventory_quantity:12}]}]});
+    images:[{src:'/assets/photo-pending.svg'}],variants:[{id:21,title:'M',price:890,inventory_quantity:12},{id:22,title:'L',price:890,inventory_quantity:5}]}]});
   for (const name of ['orders','customers','reviews','subscribers','collections']) put(name,[]);
   put('settings',{shippingThreshold:1999});
   put('discounts',[{code:'TRIAL10',type:'percentage',value:10,isActive:true}]);
