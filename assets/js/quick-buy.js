@@ -841,126 +841,90 @@
     },
 
     bindNewsletter() {
-      const submitHandler = async (form, e) => {
-        if (e && typeof e.preventDefault === 'function') e.preventDefault();
-        const input = form.querySelector('input[type="email"], .site-footer__newsletter-input');
-        const submitBtn = form.querySelector('button[type="submit"], .site-footer__newsletter-btn');
-        const email = input ? input.value.trim() : '';
-        if (!email) return false;
-
-        const originalBtnText = submitBtn ? submitBtn.textContent : 'SUBSCRIBE';
-        if (submitBtn) {
-          submitBtn.disabled = true;
-          submitBtn.textContent = 'JOINING...';
-        }
-
-        try {
-          const res = await fetch('/api/newsletter', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email })
-          });
-          const data = await res.json().catch(() => ({}));
-
-          let msgEl = form.parentElement.querySelector('.newsletter-feedback-msg');
-          if (!msgEl) {
-            msgEl = document.createElement('div');
-            msgEl.className = 'newsletter-feedback-msg';
-            msgEl.style.cssText = 'font-size: 0.8rem; font-weight: 700; margin-top: 10px; color: #4ade80; letter-spacing: 0.04em; text-transform: uppercase;';
-            form.parentElement.appendChild(msgEl);
-          }
-          if (res.ok && data.success) {
-            msgEl.textContent = '✓ Welcome to the Inner Circle. Exclusive drop access confirmed.';
-            msgEl.style.color = '#4ade80';
-            if (input) input.value = '';
-            if (submitBtn) {
-              submitBtn.textContent = 'JOINED ✓';
-              submitBtn.style.background = '#2e7d32';
-              submitBtn.style.borderColor = '#2e7d32';
-            }
-          } else {
-            msgEl.textContent = '✕ ' + (data.message || 'Could not subscribe right now. Please try again.');
-            msgEl.style.color = '#f87171';
-            if (submitBtn) {
-              submitBtn.disabled = false;
-              submitBtn.textContent = originalBtnText;
-            }
-          }
-        } catch (err) {
-          let msgEl = form.parentElement.querySelector('.newsletter-feedback-msg');
-          if (!msgEl) {
-            msgEl = document.createElement('div');
-            msgEl.className = 'newsletter-feedback-msg';
-            msgEl.style.cssText = 'font-size: 0.8rem; font-weight: 700; margin-top: 10px; color: #f87171; letter-spacing: 0.04em; text-transform: uppercase;';
-            form.parentElement.appendChild(msgEl);
-          }
-          msgEl.textContent = '✕ Network error. Please try again.';
-          msgEl.style.color = '#f87171';
-          if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.textContent = originalBtnText;
-          }
-        }
-        return false;
-      };
-
-      window.submitNewsletter = submitHandler;
-
       document.querySelectorAll('.site-footer__newsletter-form').forEach(form => {
-        form.onsubmit = (e) => submitHandler(form, e);
+        form.onsubmit = event => window.submitNewsletter(form, event);
+        const phone = form.querySelector('input[type="tel"]');
+        const consent = form.querySelector('.footer-whatsapp-consent');
+        if (phone && consent) {
+          const sync = () => {
+            consent.hidden = !phone.value.trim();
+            if (consent.hidden) consent.querySelector('input').checked = false;
+          };
+          phone.addEventListener('input',sync);
+          phone.addEventListener('change',sync);
+          form.addEventListener('reset',()=>queueMicrotask(sync));
+          sync();
+        }
+      });
+      document.querySelectorAll('footer .site-footer__main-grid').forEach(grid => {
+        if (grid.hasAttribute('data-foldable')) return;
+        const sections = [];
+        for (const title of grid.querySelectorAll('.site-footer__newsletter-heading,.site-footer__heading')) {
+          const parent = title.parentElement;
+          const content = document.createElement('div');
+          content.id = 'footer-panel-' + sections.length;
+          content.className = 'footer-panel';
+          for (const child of [...parent.children]) {
+            if (child !== title && !child.matches('.site-footer__social')) content.append(child);
+          }
+          title.after(content);
+          const trigger = document.createElement('button');
+          trigger.type = 'button';
+          trigger.className = 'footer-toggle';
+          trigger.textContent = title.textContent.trim();
+          trigger.setAttribute('aria-controls',content.id);
+          title.after(trigger);
+          const display = open => {
+            trigger.setAttribute('aria-expanded',String(open));
+            content.classList.toggle('is-open',open);
+          };
+          trigger.onclick = () => {
+            const opening = !content.classList.contains('is-open');
+            for (const section of sections) section.display(false);
+            display(opening);
+            if (opening) trigger.scrollIntoView({block:'nearest',behavior:'instant'});
+          };
+          display(false);
+          sections.push({display});
+        }
+        grid.setAttribute('data-foldable','');
       });
     }
   };
 
-  window.submitNewsletter = async function(form, e) {
-    if (window.QuickBuyEngine?.bindNewsletter) {
-      window.QuickBuyEngine.bindNewsletter();
+  window.submitNewsletter = async function(form, event) {
+    event?.preventDefault();
+    const email = form.querySelector('input[type="email"]')?.value.trim() || '';
+    const phone = form.querySelector('input[type="tel"]')?.value.trim() || '';
+    const submit = form.querySelector('button[type="submit"]');
+    if (!submit || submit.disabled || (!email && !phone) || !form.reportValidity()) return false;
+    const label = submit.textContent;
+    let feedback = form.querySelector('.newsletter-feedback-msg');
+    if (!feedback) {
+      feedback = document.createElement('p');
+      feedback.className = 'newsletter-feedback-msg';
+      feedback.setAttribute('role','status');
+      form.append(feedback);
     }
-    const emailInput = form.querySelector('input[type="email"], .site-footer__newsletter-input');
-    const phoneInput = form.querySelector('input[type="tel"], input[name="phone"], .site-footer__newsletter-phone');
-    const submitBtn = form.querySelector('button[type="submit"], .site-footer__newsletter-btn');
-    
-    const email = emailInput ? emailInput.value.trim() : '';
-    const phone = phoneInput ? phoneInput.value.trim() : '';
-    
-    if (!email && !phone) return false;
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'JOINING...'; }
+    feedback.textContent = '';
+    submit.disabled = true;
+    submit.textContent = 'Joining…';
     try {
-      const res = await fetch('/api/newsletter', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, phone })
+      const response = await fetch('/api/newsletter', {
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,phone,whatsapp_consent:!!form.elements.whatsapp_consent?.checked})
       });
-      const data = await res.json().catch(() => ({}));
-      let msgEl = form.parentElement.querySelector('.newsletter-feedback-msg');
-      if (!msgEl) {
-        msgEl = document.createElement('div');
-        msgEl.className = 'newsletter-feedback-msg';
-        msgEl.style.cssText = 'font-size: 0.8rem; font-weight: 700; margin-top: 10px; color: #4ade80; letter-spacing: 0.04em; text-transform: uppercase;';
-        form.parentElement.appendChild(msgEl);
-      }
-      if (res.ok && data.success) {
-        msgEl.textContent = '✓ Welcome to the Inner Circle. Exclusive drop access confirmed.';
-        msgEl.style.color = '#4ade80';
-        if (emailInput) emailInput.value = '';
-        if (phoneInput) phoneInput.value = '';
-        if (submitBtn) { submitBtn.textContent = 'JOINED ✓'; submitBtn.style.background = '#2e7d32'; }
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        feedback.textContent = data.message || 'Please check your details and try again.';
       } else {
-        msgEl.textContent = '✕ ' + (data.message || 'Could not subscribe right now. Please try again.');
-        msgEl.style.color = '#f87171';
-        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'SUBSCRIBE'; }
+        form.reset();
+        feedback.textContent = data.alreadySubscribed ? 'You’re already on the list.' : 'You’re on the list. Thank you.';
       }
-    } catch (e) {
-      let msgEl = form.parentElement.querySelector('.newsletter-feedback-msg');
-      if (!msgEl) {
-        msgEl = document.createElement('div');
-        msgEl.className = 'newsletter-feedback-msg';
-        msgEl.style.cssText = 'font-size: 0.8rem; font-weight: 700; margin-top: 10px; color: #f87171; letter-spacing: 0.04em; text-transform: uppercase;';
-        form.parentElement.appendChild(msgEl);
-      }
-      msgEl.textContent = '✕ Network error. Please try again.';
-      msgEl.style.color = '#f87171';
-      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'SUBSCRIBE'; }
+    } catch {
+      feedback.textContent = 'Could not confirm your signup. Please try again.';
+    } finally {
+      submit.disabled = false;
+      submit.textContent = label;
     }
     return false;
   };

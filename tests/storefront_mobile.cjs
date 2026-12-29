@@ -59,7 +59,8 @@ async function verify() {
       await until("document.readyState !== 'loading' && ("+ready+")");
     }
     async function layout(label) {
-      for (const width of [320,360,390,430,768]) {
+      await until("!!document.querySelector('[data-foldable]')");
+      for (const width of [320,338,360,390,430,768]) {
         await size(width);
         await sleep(110);
         const result = await evaluate(`(() => {
@@ -68,15 +69,29 @@ async function verify() {
           const logo = document.querySelector('header .allyrich-header-brand, #store-header .header__logo');
           const footer = document.querySelector('.site-footer__columns');
           const newsletter = document.querySelector('.site-footer__newsletter-btn');
-          const links = [...footer.querySelectorAll('a')].filter(el=>el.offsetWidth);
+          const links = [...footer.querySelectorAll('a,.footer-toggle')].filter(el=>el.offsetWidth);
+          const compact = innerWidth < 700;
+          const signup = compact ? document.querySelector('.site-footer__newsletter .footer-toggle') : newsletter;
           const fits = el => bounds(el).left >= -1 && bounds(el).right <= innerWidth + 1;
           return {
             width: document.documentElement.scrollWidth,
             header: controls.every(el=>fits(el) && (!logo || bounds(logo).right <= bounds(el).left+1)),
-            footer: !!links.length && links.every(fits) && fits(newsletter) && bounds(newsletter).bottom <= bounds(footer).top+1
+            footer: !!links.length && links.every(fits) && !!signup?.offsetWidth && fits(signup) && bounds(signup).bottom <= bounds(footer).top+1 &&
+              (!compact || document.querySelector('.site-footer__content').offsetHeight < 550)
           };
         })()`);
         assert.deepEqual(result,{width,header:true,footer:true},label+' '+width+' '+JSON.stringify(result));
+        if (width===320) assert.ok(await evaluate(`(() => {
+          const buttons = [...document.querySelectorAll('.footer-toggle')];
+          if(buttons.length!==3)return false;
+          for (const button of buttons) {
+            button.click();
+            const panel=document.getElementById(button.getAttribute('aria-controls'));
+            if (getComputedStyle(panel).display==='none' || !panel.querySelector('a,input')?.offsetWidth || document.querySelectorAll('.footer-toggle[aria-expanded=true]').length!==1) return false;
+            button.click();
+          }
+          return document.documentElement.scrollWidth===innerWidth;
+        })()`),label+' footer panels');
       }
       console.log('PASS mobile layout',label);
     }
@@ -105,8 +120,15 @@ async function verify() {
     const viewer = frame+'.contentDocument';
     await until(viewer+"?.querySelector('.loading.done') !== null && !!"+viewer+"?.querySelector('#btn-theme:not([hidden])')");
     assert.equal(await evaluate("getComputedStyle("+viewer+".querySelector('#stage')).touchAction"),'pan-y');
+    await until("((stage)=>stage.width/stage.clientWidth > 1)("+viewer+".querySelector('#stage'))");
     const density = await evaluate("((stage)=>stage.width / stage.clientWidth)("+viewer+".querySelector('#stage'))");
     assert.ok(density > 1 && density <= 1.5, 'mobile render density '+density);
+    const zoom = key => evaluate("((s)=>{s.dispatchEvent(new KeyboardEvent('keydown',{key:'"+key+"'}));return parseInt(s.getAttribute('aria-description'))})("+viewer+".querySelector('#stage'))");
+    assert.equal(await zoom('-'),100);
+    assert.ok(await zoom('+')>100);
+    assert.equal(await zoom('Home'),100);
+    assert.equal(await zoom('-'),100);
+    console.log('PASS default framing, zoom in, reset and maximum distance');
     await evaluate(viewer+".querySelector('#btn-theme').click()");
     assert.equal(await evaluate(viewer+".querySelector('#btn-theme').textContent"),'Day');
     await evaluate(viewer+".querySelector('#stage').dispatchEvent(new KeyboardEvent('keydown',{key:'Home'}))");

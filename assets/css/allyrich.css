@@ -2410,3 +2410,40 @@ body .product-card__title-row .product-card__quick-add-button {
   body #pdp-wishlist-btn {width:44px!important}
   body #pdp-buy-now-btn {font-size:12px!important;letter-spacing:.04em!important;padding-inline:6px!important}
 }
+.sale-countdown:not([hidden]) {display:flex;justify-content:center;align-items:center;gap:12px;padding:10px 16px;background:#171613;color:#eee6d6;font:600 12px/1.45 Nunito,sans-serif;letter-spacing:.1em;text-align:center;text-transform:uppercase;overflow-wrap:anywhere}
+.sale-countdown time {font-variant-numeric:tabular-nums;color:#dfbd82;white-space:nowrap}
+/* Preserve desktop link groups. On phones, expose each group with a native button. */
+.site-footer [data-foldable] [hidden] {display:none!important}
+.site-footer .footer-panel {display:contents}
+.site-footer .footer-toggle {display:none}
+.site-footer .footer-whatsapp-consent:not([hidden]) {display:flex;align-items:center;gap:9px;font:400 13px/1.4 Nunito,sans-serif;color:#eeeae1;min-height:40px;cursor:pointer}
+.site-footer .footer-whatsapp-consent input {appearance:auto;accent-color:#c9af84;width:18px;height:18px}
+.site-footer .newsletter-feedback-msg {font:400 14px/1.45 Nunito,sans-serif;color:#ecd3a5;text-align:center}
+@media(max-width:699px) {
+  .site-footer-wrapper .site-footer.full-width .site-footer__content {padding-top:24px}
+  footer .site-footer [data-foldable].site-footer__main-grid {gap:0}
+  footer .site-footer [data-foldable] .site-footer__brand-block {gap:20px}
+  footer .site-footer [data-foldable] .site-footer__newsletter {max-width:none}
+  footer .site-footer [data-foldable] .site-footer__logo img {width:36px;height:42px}
+  footer .site-footer [data-foldable] .site-footer__brand-name {font-size:19px}
+  footer .site-footer [data-foldable] .site-footer__columns,
+  #store-footer .site-footer [data-foldable] .site-footer__columns {
+    display:block;padding-top:0;border-top:0;
+  }
+  footer .site-footer [data-foldable] .site-footer__column {display:block;width:100%}
+  footer .site-footer [data-foldable] .footer-toggle {
+    display:flex;align-items:center;justify-content:space-between;width:100%;
+    color:#f5eee1;background:none;border:0;border-top:1px solid #ffffff26;
+    min-height:50px;padding:0;text-align:left;letter-spacing:.15em;
+    font:600 11px/1.5 Nunito,sans-serif;cursor:pointer;
+  }
+  footer .site-footer [data-foldable] .footer-toggle::after {
+    content:"";width:13px;height:13px;
+    background:linear-gradient(#dec393 0 0) center/100% 1px no-repeat,linear-gradient(#dec393 0 0) center/1px 100% no-repeat;
+  }
+  footer .site-footer [data-foldable] .footer-toggle[aria-expanded=true]::after {background-size:100% 1px,0 0}
+  footer .site-footer [data-foldable] :is(.site-footer__newsletter-heading,.site-footer__heading,.footer-panel) {display:none!important}
+  footer .site-footer [data-foldable] .footer-panel.is-open {display:block!important;padding-bottom:16px}
+  footer .site-footer [data-foldable] .footer-panel>a {display:flex;align-items:center;min-height:42px;font:400 14px/1.4 Nunito,sans-serif;color:#ddd}
+  footer .site-footer [data-foldable] .site-footer__social {border-top:1px solid #ffffff26;bottom:0;padding-block:14px}
+}

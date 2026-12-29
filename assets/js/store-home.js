@@ -1,4 +1,17 @@
 (() => {
+  const countdown = document.querySelector('.sale-countdown');
+  if (countdown) {
+    const clock = countdown.querySelector('time');
+    const tick = () => {
+      const remaining = Math.ceil((Number(countdown.dataset.end)-Date.now())/1000);
+      if (!(remaining>0)) { countdown.remove(); return; }
+      const hours = Math.floor(remaining/3600);
+      clock.textContent = [hours,Math.floor(remaining/60)%60,remaining%60].map(n=>String(n).padStart(2,'0')).join(':');
+      countdown.hidden = false;
+      setTimeout(tick,1000);
+    };
+    tick();
+  }
   const header = document.querySelector('#store-header');
   const syncHeader = () => header.classList.toggle('past-top', window.scrollY > 12);
   window.addEventListener('scroll', syncHeader, { passive: true });

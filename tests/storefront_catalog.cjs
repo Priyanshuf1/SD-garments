@@ -28,6 +28,27 @@ server.listen(0,'127.0.0.1',async()=>{
       if (res.headers.get('content-type')==='image/jpeg') return Buffer.from(await res.arrayBuffer());
       return res.json();
     }
+    const email = 'sample@example.invalid';
+    const contact = {email,phone:'9876543210',whatsapp_consent:true};
+    await call('/api/newsletter','POST',{email,phone:'123'},null,400);
+    await call('/api/newsletter','POST',contact,null,201);
+    assert.equal((await call('/api/newsletter','POST',contact)).alreadySubscribed,true);
+    const audience=async()=>(await call('/api/admin/subscribers','GET',null,admin)).subscribers;
+    const subs=await audience();
+    assert.equal(subs.length,1);
+    assert.equal(subs[0].phone,'919876543210');
+    assert.equal(subs[0].whatsapp_consent,true);
+    await call('/api/admin/subscribers/'+subs[0].id,'DELETE',null,admin);
+    assert.equal((await audience()).length,0);
+    const customerPath='/api/admin/customers';
+    await call(customerPath,'POST',{name:'Customer'},admin,400);
+    const user=(await call(customerPath,'POST',{email,name:'Customer'},admin,201)).customer;
+    assert.equal(user.phone,'');
+    assert.equal(user.city,'');
+    await call(customerPath,'POST',{name:'Duplicate',email:email.toUpperCase()},admin,409);
+    await call(customerPath+'/'+user.id,'DELETE',null,admin);
+    assert.equal((await call(customerPath,'GET',null,admin)).customers.length,0);
+    console.log('PASS subscriber consent, duplicate signup, removal and customer directory');
     const base = '/api/admin/products';
     await call(base,'POST',{title:'Test',variants:[{title:'XL'},{title:'xl'}]},admin,400);
     const single = (await call(base,'POST',{title:'Single',price:900,stock:4},admin,201)).product;
@@ -44,6 +65,20 @@ server.listen(0,'127.0.0.1',async()=>{
       id:single.id,handle:single.handle,variantId:single.variants[0].id,quantity:1
     }]});
     assert.ok((await quote()).shipping > 0);
+    const free = (await call('/api/admin/discounts','POST',{code:'SHIP',type:'shipping',minOrderValue:0},admin,201)).discount;
+    const applyShipping = () => call('/api/checkout/calculate','POST',{code:'SHIP',items:[{id:single.id,variantId:single.variants[0].id,quantity:1}]});
+    assert.equal((await applyShipping()).shipping,0);
+    const route = '/api/admin/discounts/'+free.id;
+    await call(route,'PUT',{minOrderValue:-1},admin,400);
+    await call(route,'PUT',{isActive:false},admin);
+    assert.ok((await applyShipping()).shipping>0);
+    await call(route,'DELETE',null,admin);
+    assert.equal((await applyShipping()).coupon,null);
+    await call('/api/admin/settings','POST',{supportPhone:'9876543210',instagram:'@example_shop'},admin);
+    const support = await fetch(root+'/contact/whatsapp',{redirect:'manual'});
+    assert.equal(support.headers.get('location'),'https://wa.me/919876543210');
+    assert.ok((await (await fetch(root+'/')).text()).includes('instagram.com/example_shop'));
+    console.log('PASS free shipping lifecycle, storefront support and social destinations');
     const home = async () => (await fetch(root+'/')).text();
     assert.match(await home(),/name="shipping-threshold" content="1000"/);
     await call('/api/admin/settings','POST',{shippingThreshold:900,announcements:['New & limited']},admin);

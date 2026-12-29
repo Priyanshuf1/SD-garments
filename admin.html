@@ -2007,7 +2007,7 @@
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Email Address</th>
+                  <th>Contact</th>
                   <th>Source</th>
                   <th>Joined Date</th>
                   <th>Status</th>
@@ -2176,7 +2176,7 @@
               </div>
               <div class="form-group">
                 <label class="form-label">Tagline</label>
-                <input type="text" id="setting-tagline" value="HIGH-END STREETWEAR // ARCHITECTURAL SILHOUETTES">
+                <input type="text" id="setting-tagline" placeholder="Homepage description">
               </div>
             </div>
 
@@ -2187,18 +2187,18 @@
               </div>
               <div class="form-group">
                 <label class="form-label">Support Email</label>
-                <input type="email" id="setting-email" value="support@allyrich.com">
+                <input type="email" id="setting-email" placeholder="Support email">
               </div>
             </div>
 
             <div class="form-row">
               <div class="form-group">
                 <label class="form-label">Support WhatsApp / Phone</label>
-                <input type="text" id="setting-phone" value="+91 98765 43210">
+                <input type="text" id="setting-phone" placeholder="Support mobile number">
               </div>
               <div class="form-group">
                 <label class="form-label">Instagram Handle</label>
-                <input type="text" id="setting-instagram" value="@allyrichofficial">
+                <input type="text" id="setting-instagram" placeholder="@handle">
               </div>
             </div>
 
@@ -2210,10 +2210,10 @@
             <div class="form-row">
               <div class="form-group">
                 <label class="form-label">Flash Sale Countdown Title</label>
-                <input type="text" id="setting-flash-title" value="EXCLUSIVE DROP SALE ENDS IN">
+                <input type="text" id="setting-flash-title" placeholder="Optional countdown title">
               </div>
               <div class="form-group">
-                <label class="form-label">Flash Sale Target Date & Time</label>
+                <label class="form-label">Flash Sale End (India time)</label>
                 <input type="datetime-local" id="setting-flash-date">
               </div>
             </div>
@@ -3271,6 +3271,14 @@ const Admin = {
   async init() {
     this.setupNavigation();
     this.setupEventListeners();
+    const discountType = document.getElementById('disc-type');
+    const syncType = () => {
+      for (const id of ['disc-value','disc-max']) {
+        document.getElementById(id).closest('.form-group').hidden = discountType.value === 'shipping';
+      }
+    };
+    discountType.addEventListener('change',syncType);
+    syncType();
     await this.loadAllData();
     this.renderDashboard();
     this.renderProducts();
@@ -3701,11 +3709,11 @@ const Admin = {
 
     this.filteredProducts = this.products.filter(p => {
       const matchQuery = !query || 
-        p.title.toLowerCase().includes(query) ||
+        String(p.title || '').toLowerCase().includes(query) ||
         String(p.handle || '').toLowerCase().includes(query) ||
         (p.variants || []).some(v => String(v.sku || '').toLowerCase().includes(query)) ||
         (p.category && p.category.toLowerCase().includes(query)) ||
-        (p.tags && p.tags.some(t => t.toLowerCase().includes(query)));
+        String(p.tags || '').toLowerCase().includes(query);
 
       const matchCat = !category || category === 'all' ||
         (p.category && p.category.toLowerCase() === category.toLowerCase()) ||
@@ -4472,7 +4480,7 @@ const Admin = {
   filterCollections(query) {
     query = (query || '').toLowerCase().trim();
     this.filteredCollections = this.collections.filter(c =>
-      !query || c.title.toLowerCase().includes(query) || c.handle.toLowerCase().includes(query)
+      !query || [c.title,c.handle].some(value=>String(value || '').toLowerCase().includes(query))
     );
     this.renderCollections();
   },
@@ -4791,18 +4799,54 @@ const Admin = {
     }
   },
 
+  async orderRequest(url, options = {}) {
+    const response = await fetch(url, options);
+    if (response.status !== 403 || !(await response.clone().json().catch(() => ({}))).reauthRequired) return response;
+    if (document.getElementById('order-verification')) return null;
+    const dialog = document.createElement('dialog');
+    dialog.id = 'order-verification';
+    dialog.style.cssText = 'margin:auto;padding:24px;width:min(360px,92vw);border:1px solid #ccc;border-radius:12px;background:white;color:#171717';
+    dialog.setAttribute('aria-labelledby','verify-order-title');
+    dialog.innerHTML = `<form method="dialog" style="display:grid;gap:16px">
+      <h3 id="verify-order-title"></h3>
+      <label>Enter your six-digit authenticator code
+        <input required autofocus inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" style="margin-top:10px;width:100%;padding:12px;font-size:18px;letter-spacing:4px">
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:10px">
+        <button type="button" class="btn btn-secondary">Cancel</button>
+        <button value="verify" class="btn btn-primary">Verify</button>
+      </div>
+    </form>`;
+    dialog.querySelector('h3').textContent = options.method === 'DELETE' ? 'Confirm order deletion' :
+      options.method === 'PUT' ? 'Confirm order update' : 'Confirm order export';
+    dialog.querySelector('[type=button]').onclick = () => dialog.close();
+    document.body.append(dialog);
+    try {
+      const closed = new Promise(resolve => dialog.addEventListener('close',resolve,{once:true}));
+      dialog.showModal();
+      await closed;
+      if (dialog.returnValue !== 'verify') return null;
+      const headers = new Headers(options.headers);
+      headers.set('x-admin-totp',dialog.querySelector('input').value);
+      return fetch(url,{...options,headers,redirect:'error'});
+    } finally {
+      dialog.remove();
+    }
+  },
+
   async updateOrderStatusQuick(id, newStatus) {
     const order = this.orders.find(o => String(o.id) === String(id));
     const prevStatus = order ? order.orderStatus : null;
     try {
-      const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, {
+      const res = await this.orderRequest(`/api/admin/orders/${encodeURIComponent(id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderStatus: newStatus })
       });
+      if (!res) return this.renderOrders();
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        if (order) order.orderStatus = newStatus;
+        if (order) Object.assign(order,data.order || {orderStatus:newStatus});
         this.filterOrders(document.getElementById('order-filter-status').value);
         this.showToast(`✅ Order #${id} marked as ${newStatus}`);
         this.renderDashboard();
@@ -5053,11 +5097,12 @@ const Admin = {
     const tracking = document.getElementById('modal-order-tracking').value.trim();
 
     try {
-      const res = await fetch(`/api/admin/orders/${encodeURIComponent(this.activeOrderId)}`, {
+      const res = await this.orderRequest(`/api/admin/orders/${encodeURIComponent(this.activeOrderId)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderStatus: status, trackingNumber: tracking })
       });
+      if (!res) return;
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         const order = this.orders.find(o => String(o.id) === String(this.activeOrderId));
@@ -5079,7 +5124,8 @@ const Admin = {
   async deleteOrder(id) {
     if (!confirm('Are you sure you want to permanently delete this order?')) return;
     try {
-      const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const res = await this.orderRequest(`/api/admin/orders/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res) return;
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         this.orders = this.orders.filter(o => String(o.id) !== String(id));
@@ -5137,18 +5183,38 @@ const Admin = {
     }
   },
 
-  exportOrdersCSV() {
-    let csv = 'Order ID,Customer Name,Phone,Email,City,Total (INR),Payment Status,Fulfillment Status,Date\n';
-    this.orders.forEach(o => {
-      csv += `"${o.id}","${o.customer?.name || ''}","${o.customer?.phone || ''}","${o.customer?.email || ''}","${o.customer?.city || ''}",${o.total},"${o.paymentStatus}","${o.orderStatus}","${o.createdAt}"\n`;
-    });
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `alleyrich_orders_${Date.now()}.csv`;
-    a.click();
-    this.showToast('📥 Orders CSV exported.');
+  exportTable(filename, headers, rows) {
+    const cell = value => {
+      let text = String(value ?? '');
+      if (typeof value === 'string' && /^\s*[=+@-]/.test(text)) text = "'" + text;
+      return '"' + text.replaceAll('"','""') + '"';
+    };
+    const csv = [headers,...rows].map(row=>row.map(cell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename+'_'+Date.now()+'.csv';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+    this.showToast(rows.length+' rows exported.');
+  },
+
+  async exportOrdersCSV() {
+    try {
+      const res = await this.orderRequest('/api/admin/orders/export',{cache:'no-store'});
+      if (!res) return;
+      const data = await res.json();
+      if (!res.ok || !data.success) return this.showToast(data.message || 'Could not export orders.');
+      const contacts = new Map(this.orders.map(o => [String(o.id),o.customer]));
+      this.exportTable('alleyrich_orders',
+        ['Order ID','Customer Name','Phone','Email','City','Total (INR)','Payment Status','Fulfillment Status','Date'],
+        data.orders.map(o => {
+          const c = contacts.get(String(o.id));
+          return [o.id,c?.name,c?.phone,c?.email,c?.city,o.total,o.paymentStatus,o.orderStatus,o.createdAt];
+        }));
+    } catch {
+      this.showToast('Could not export orders. Please try again.');
+    }
   },
 
   printDirectInvoice(orderId) {
@@ -5245,10 +5311,7 @@ const Admin = {
     query = (query || '').toLowerCase().trim();
     this.filteredCustomers = this.customers.filter(c =>
       !query ||
-      c.name.toLowerCase().includes(query) ||
-      c.email.toLowerCase().includes(query) ||
-      c.phone.toLowerCase().includes(query) ||
-      c.city.toLowerCase().includes(query)
+      [c.name,c.email,c.phone,c.city].some(field=>String(field ?? '').toLowerCase().includes(query))
     );
     this.renderCustomers();
   },
@@ -5259,6 +5322,7 @@ const Admin = {
     if (!tbody) return;
 
     countEl.textContent = `${this.filteredCustomers.length} Customers`;
+    document.getElementById('sidebar-cust-count').textContent = this.customers.length;
 
     if (this.filteredCustomers.length === 0) {
       tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-muted);">No customers found.</td></tr>';
@@ -5275,12 +5339,12 @@ const Admin = {
           <div>${this.esc(c.phone || '-')}</div>
           <div style="font-size:13px;color:var(--text-muted);">${this.esc(c.email || '')}</div>
         </td>
-        <td>${this.esc(c.city || 'India')}</td>
-        <td style="font-weight:700;">${Number(c.ordersCount || 1)}</td>
+        <td>${this.esc(c.city || '—')}</td>
+        <td style="font-weight:700;">${Number(c.ordersCount ?? c.totalOrders ?? 0)}</td>
         <td style="font-weight:700;color:var(--accent-green);">₹${Number(c.totalSpent || 0).toLocaleString('en-IN')}</td>
         <td><span class="badge ${c.status === 'VIP' ? 'badge-success' : 'badge-dark'}">${this.esc(c.status || 'Active')}</span></td>
         <td>
-          ${(c.tags || []).map(t => `<span class="badge badge-dark" style="margin-right:2px;">${this.esc(t)}</span>`).join('')}
+          ${(Array.isArray(c.tags) ? c.tags : []).map(t => `<span class="badge badge-dark" style="margin-right:2px;">${this.esc(t)}</span>`).join('')}
         </td>
         <td>
           <button class="btn btn-sm" style="background:#25D366;color:#ffffff;border:none;padding:4px 8px;font-size:0.75rem;font-weight:700;margin-right:4px;border-radius:4px;cursor:pointer;" data-cust-id="${this.esc(c.id)}" onclick="Admin.openWhatsAppCustomerChat(this.getAttribute('data-cust-id'))" title="WhatsApp Customer">💬 WA</button>
@@ -5298,8 +5362,8 @@ const Admin = {
     const status = document.getElementById('cust-status').value;
     const tags = document.getElementById('cust-tags').value;
 
-    if (!name) {
-      this.showToast('⚠️ Please enter customer name.');
+    if (!name || !email || !document.getElementById('cust-email').checkValidity()) {
+      this.showToast('Enter the customer name and a valid email address.');
       return;
     }
 
@@ -5315,7 +5379,7 @@ const Admin = {
         this.filterCustomers(document.getElementById('cust-search-input').value);
         this.showToast('✅ Customer added successfully!');
         closeModal('customer-modal');
-      }
+      } else this.showToast(data.message || 'Could not save customer.');
     } catch (err) {
       this.showToast('❌ Error adding customer.');
     }
@@ -5330,24 +5394,16 @@ const Admin = {
         this.customers = this.customers.filter(c => String(c.id) !== String(id));
         this.filterCustomers(document.getElementById('cust-search-input').value);
         this.showToast('🗑️ Customer deleted.');
-      }
+      } else this.showToast(data.message || 'Could not delete customer.');
     } catch (err) {
       this.showToast('❌ Error deleting customer.');
     }
   },
 
   exportCustomersCSV() {
-    let csv = 'Customer ID,Name,Phone,Email,City,Orders Count,Total Spent (INR),Status\n';
-    this.customers.forEach(c => {
-      csv += `"${c.id}","${c.name}","${c.phone}","${c.email}","${c.city}",${c.ordersCount},${c.totalSpent},"${c.status}"\n`;
-    });
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `alleyrich_customers_${Date.now()}.csv`;
-    a.click();
-    this.showToast('📥 Customers CSV exported.');
+    this.exportTable('alleyrich_customers',
+      ['Customer ID','Name','Phone','Email','City','Orders Count','Total Spent (INR)','Status'],
+      this.customers.map(c=>[c.id,c.name,c.phone,c.email,c.city,c.ordersCount,c.totalSpent,c.status]));
   },
 
   // -------------------------------------------------------------
@@ -5398,7 +5454,7 @@ const Admin = {
       return `
         <tr>
           <td style="color:var(--text-muted);font-weight:700;">${index + 1}</td>
-          <td style="font-weight:700;color:var(--text-main);">${this.esc(email)}</td>
+          <td style="font-weight:700;color:var(--text-main);">${this.esc(email)}${s.phone ? '<div>'+this.esc(s.phone)+(s.whatsapp_consent ? ' · WhatsApp opted in' : '')+'</div>' : ''}</td>
           <td><span class="badge badge-dark">${this.esc(source)}</span></td>
           <td style="color:var(--text-muted);font-size:13px;">${this.esc(joinedDate)}</td>
           <td><span class="badge badge-success">Active Member</span></td>
@@ -5413,7 +5469,7 @@ const Admin = {
   filterSubscribers(query) {
     query = (query || '').toLowerCase().trim();
     this.filteredSubscribers = (this.subscribers || []).filter(s =>
-      !query || (s.email && s.email.toLowerCase().includes(query))
+      !query || (s.email && s.email.toLowerCase().includes(query)) || String(s.phone || '').includes(query)
     );
     this.renderSubscribers();
   },
@@ -5437,17 +5493,9 @@ const Admin = {
   },
 
   exportSubscribersCSV() {
-    let csv = 'ID,Email Address,Source,Joined Date,Status\n';
-    (this.subscribers || []).forEach((s, idx) => {
-      csv += `"${s.id || 'SUB-' + (idx+1)}","${s.email}","${s.source || 'footer_newsletter'}","${s.subscribedAt || ''}","${s.status || 'Active'}"\n`;
-    });
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `inner_circle_subscribers_${Date.now()}.csv`;
-    a.click();
-    this.showToast('📥 Inner Circle Subscribers CSV exported.');
+    this.exportTable('inner_circle_subscribers',
+      ['ID','Email Address','Phone','WhatsApp opt-in','Source','Joined Date','Status'],
+      this.subscribers.map(s=>[s.id,s.email,s.phone,s.whatsapp_consent ? 'Yes':'No',s.source,s.subscribedAt,s.status]));
   },
 
   broadcastChannel: 'all',
@@ -5731,12 +5779,13 @@ const Admin = {
     const tbody = document.getElementById('discounts-table-body');
     if (!tbody) return;
 
+    document.getElementById('sidebar-disc-count').textContent = this.discounts.length;
     tbody.innerHTML = this.discounts.map(d => {
       const safeCode = this.esc(d.code);
       const safeType = this.esc(d.type);
       const safeId = this.esc(d.id);
       const safeDesc = this.esc(d.description || '-');
-      const valDisplay = d.type === 'percentage' ? `${Number(d.value) || 0}%` : `₹${Number(d.value) || 0}`;
+      const valDisplay = d.type === 'shipping' ? 'Free shipping' : d.type === 'percentage' ? `${Number(d.value) || 0}%` : `₹${Number(d.value) || 0}`;
       return `
       <tr>
         <td style="font-weight:700;letter-spacing:0.06em;">
@@ -5783,7 +5832,7 @@ const Admin = {
         if (disc) disc.isActive = newStatus;
         this.renderDiscounts();
         this.showToast(`✅ Promo code ${disc?.code} is now ${newStatus ? 'Active' : 'Disabled'}`);
-      }
+      } else this.showToast(data.message || 'Discount could not be updated.');
     } catch (err) {
       this.showToast('❌ Error updating discount.');
     }
@@ -5834,7 +5883,7 @@ const Admin = {
         this.discounts = this.discounts.filter(d => String(d.id) !== String(id));
         this.renderDiscounts();
         this.showToast('🗑️ Discount code deleted.');
-      }
+      } else this.showToast(data.message || 'Discount could not be deleted.');
     } catch (err) {
       this.showToast('❌ Error deleting discount.');
     }
@@ -6077,11 +6126,12 @@ const Admin = {
     const storeName = document.getElementById('setting-storeName').value;
     const tagline = document.getElementById('setting-tagline').value;
     const shippingThreshold = document.getElementById('setting-shipping').value;
-    const supportEmail = document.getElementById('setting-email').value;
-    const supportPhone = document.getElementById('setting-phone').value;
-    const instagram = document.getElementById('setting-instagram').value;
+    const supportEmail = document.getElementById('setting-email').value.trim();
+    const supportPhone = document.getElementById('setting-phone').value.trim();
+    const instagram = document.getElementById('setting-instagram').value.trim();
     const flashSaleTitle = document.getElementById('setting-flash-title').value;
     const flashSaleDate = document.getElementById('setting-flash-date').value;
+    if (flashSaleDate && !flashSaleTitle.trim()) return this.showToast('Enter a countdown title or clear the end date.');
     if (!shippingThreshold.trim() || Number(shippingThreshold) < 0) return this.showToast('Enter a shipping threshold of zero or more.');
     const save = document.getElementById('btn-save-settings');
     if (save.disabled) return;
@@ -6156,7 +6206,7 @@ function navigateToSection(target) {
   document.getElementById('sidebar')?.classList.remove('mobile-open');
 
   Admin.refreshOrderData();
-  if (target === 'subscribers' && window.Admin?.fetchSubscribers) {
+  if (target === 'subscribers' && Admin.refreshEnabled) {
     Admin.fetchSubscribers();
   }
 }

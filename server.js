@@ -146,11 +146,28 @@ function storefrontHtml(filePath) {
   let html = fs.readFileSync(filePath, 'utf8')
     .replace(/<head>/i, '<head><meta name="shipping-threshold" content="' + amount + '">')
     .replace(/(ON ORDERS OF ₹|Add Rs\. )1,999/g, '$1' + amount.toLocaleString('en-IN'));
+  const handle = String(settings.instagram ?? settings.instagramHandle ?? '').trim().replace(/^@/,'');
+  if (/^[a-zA-Z0-9_.]{1,30}$/.test(handle)) {
+    html = html.replace(/(https:\/\/(?:www\.instagram\.com\/|ig\.me\/m\/))allyrich_\b/g,(_,prefix)=>prefix+handle);
+  }
+  if (path.basename(filePath)==='contact.html' && isValidEmail(settings.supportEmail || '')) {
+    html = html.replace(/care@allyrich\.com/gi,()=>escapeHtml(settings.supportEmail));
+  }
   if (path.basename(filePath) === 'checkout.html') {
     const config = getCashfreeConfig();
     const mode = !config ? 'disabled' : config.baseUrl.includes('sandbox.') ? 'sandbox' : 'production';
     html = html.replace('<head>', '<head><meta name="cashfree-mode" content="' + mode + '">');
     if (!config) html = html.replace(/<script[^>]+src="https:\/\/sdk\.cashfree\.com[^"]+"[^>]*><\/script>/,'');
+  }
+  if (path.basename(filePath) === 'index.html') {
+    if (settings.storeName) html = html.replace(/(<title>\s*)ALLEYRICH/,(_,prefix)=>prefix+escapeHtml(settings.storeName));
+    if (settings.tagline) html = html.replace(/<meta name="description" content="[^"]*">/,
+      ()=>'<meta name="description" content="'+escapeHtml(settings.tagline)+'">');
+    const end = Date.parse(String(settings.flashSaleDate || '')+'+05:30');
+    if (settings.flashSaleTitle && Number.isFinite(end)) {
+      html = html.replace('<div class="news-band">',()=>'<div class="sale-countdown" hidden data-end="'+end+'"><span>'+
+        escapeHtml(settings.flashSaleTitle)+'</span><time></time></div><div class="news-band">');
+    }
   }
   if (path.basename(filePath) === 'index.html' && Array.isArray(settings.homeTicker)) {
     const messages = settings.homeTicker.map(text => escapeHtml(String(text).trim())).filter(Boolean);
@@ -739,13 +756,9 @@ function writeJsonFile(filename, data) {
 }
 
 async function getUnifiedSubscribers() {
-  if (db && db.isConfigured) {
-    try {
-      const awsSubs = await db.subscribers.getAll();
-      if (Array.isArray(awsSubs) && awsSubs.length > 0) return awsSubs;
-    } catch (e) {
-      console.warn('AWS RDS subscribers fetch warning:', e.message);
-    }
+  if (db?.isConfigured) {
+    const rows = await db.subscribers.getAll();
+    return rows.map(row=>({...row,email:row.email || '',subscribedAt:row.subscribed_at || row.subscribedAt}));
   }
   let localSubs = readJsonFile('subscribers.json', []);
   if (supabase.isConfigured && supabase.subscribers) {
@@ -2865,13 +2878,11 @@ async function calculateAuthoritativeCart(cartData, client = null) {
         rule = await db.coupons.get(couponCode, client);
       } catch (dbErr) {
         console.warn('DB coupon lookup warning:', dbErr.message);
-        if (process.env.ALLOW_JSON_FALLBACK === 'false') {
-          throw { statusCode: 503, message: 'Unable to validate coupon right now. Please try again.' };
-        }
+        throw { statusCode: 503, message: 'Unable to validate coupon right now. Please try again.' };
       }
     }
 
-    if (!rule && (!db?.isConfigured || process.env.ALLOW_JSON_FALLBACK !== 'false')) {
+    if (!rule && !db?.isConfigured) {
       const discounts = readJsonFile('discounts.json', []);
       const localRule = discounts.find(d => d.isActive !== false && String(d.code || '').toUpperCase() === couponCode);
       if (localRule) {
@@ -4936,7 +4947,7 @@ async function appHandler(req, res) {
         try {
           if (db.coupons) {
             const rdsCoupons = await db.coupons.getAll();
-            if (Array.isArray(rdsCoupons) && rdsCoupons.length > 0) {
+            if (Array.isArray(rdsCoupons)) {
               discounts = rdsCoupons.map(c => ({ ...c, isActive: c.is_active !== false }));
             }
           }
@@ -5121,11 +5132,11 @@ async function appHandler(req, res) {
     if (apiRoute.startsWith('discounts')) {
       let discounts = readJsonFile('discounts.json', []);
 
-      if (req.method === 'GET' && apiRoute === 'discounts') {
-        if (db && db.isConfigured && db.coupons) {
+      // Use the same rule set for listing, editing and checkout, including DB-only codes.
+      if (db && db.isConfigured && db.coupons) {
           try {
             const rdsCoupons = await db.coupons.getAll();
-            if (Array.isArray(rdsCoupons) && rdsCoupons.length > 0) {
+            if (Array.isArray(rdsCoupons)) {
               const jsonByCode = new Map(discounts.map(d => [String(d.code || '').toUpperCase(), d]));
               discounts = rdsCoupons.map(c => {
                 const match = jsonByCode.get(String(c.code || '').toUpperCase()) || {};
@@ -5141,21 +5152,27 @@ async function appHandler(req, res) {
                   perUserLimit: Number(c.per_user_limit ?? match.perUserLimit ?? 1),
                   isActive: c.is_active !== false,
                   expiresAt: c.expires_at || match.expiresAt || null,
-                  description: match.description || `${c.value}${c.type === 'fixed' ? ' off' : '% off'}`,
+                  description: match.description || (c.type === 'shipping' ? 'Free shipping' : `${c.value}${c.type === 'fixed' ? ' off' : '% off'}`),
                   createdAt: c.created_at || match.createdAt
                 };
               });
             }
-          } catch (_) {}
-        }
+          } catch {
+            return sendJson(res,503,{success:false,message:'Discounts are temporarily unavailable.'});
+          }
+      }
+      if (req.method === 'GET' && apiRoute === 'discounts') {
         return sendJson(res, 200, { success: true, discounts });
       }
 
       if (req.method === 'POST' && apiRoute === 'discounts') {
         const payload = await parseBody(req);
         const code = String(payload.code || '').trim().toUpperCase();
-        if (!code || !['percentage','fixed'].includes(payload.type) ||
-            !Number.isFinite(Number(payload.value)) || Number(payload.value) <= 0 ||
+        if (payload.type === 'shipping') { payload.value = 0; payload.maxDiscount = 0; }
+        if (!/^[A-Z0-9_-]{1,50}$/.test(code) || !['percentage','fixed','shipping'].includes(payload.type) ||
+            !Number.isFinite(Number(payload.value)) || (payload.type !== 'shipping' && Number(payload.value) <= 0) ||
+            [payload.usageLimit,payload.perUserLimit].some(n=>n!=null && (!Number.isSafeInteger(Number(n)) || Number(n)<1)) ||
+            (payload.expiresAt && !Number.isFinite(Date.parse(payload.expiresAt))) ||
             (payload.type === 'percentage' && Number(payload.value) > 100) ||
             [payload.minOrderValue,payload.maxDiscount].some(n => n != null && (!Number.isFinite(Number(n)) || Number(n)<0)))
           return sendJson(res,400,{success:false,message:'Check the code, discount and order limits.'});
@@ -5191,7 +5208,14 @@ async function appHandler(req, res) {
         const discount = discounts.find(d => String(d.id) === String(id) || String(d.code || '').toUpperCase() === id.toUpperCase());
         if (!discount) return sendJson(res, 404, { success: false, message: 'Discount not found' });
 
-        if (payload.isActive !== undefined) discount.isActive = Boolean(payload.isActive);
+        if ((payload.code && String(payload.code).toUpperCase() !== discount.code) ||
+            (payload.isActive !== undefined && typeof payload.isActive !== 'boolean') ||
+            (payload.value !== undefined && (!Number.isFinite(Number(payload.value)) || Number(payload.value)<=0 ||
+             (discount.type==='percentage' && Number(payload.value)>100))) ||
+            [payload.minOrderValue,payload.maxDiscount].some(n=>n!=null && (!Number.isFinite(Number(n)) || Number(n)<0)) ||
+            (payload.expiresAt && !Number.isFinite(Date.parse(payload.expiresAt))))
+          return sendJson(res,400,{success:false,message:'Invalid discount update.'});
+        if (payload.isActive !== undefined) discount.isActive = payload.isActive;
         if (payload.value !== undefined) discount.value = Number(payload.value);
         if (payload.minOrderValue !== undefined) discount.minOrderValue = Number(payload.minOrderValue);
         if (payload.maxDiscount !== undefined) discount.maxDiscount = Number(payload.maxDiscount);
@@ -5207,11 +5231,15 @@ async function appHandler(req, res) {
       if (req.method === 'DELETE') {
         const id = apiRoute.replace('discounts/', '');
         const target = discounts.find(d => String(d.id) === String(id) || String(d.code || '').toUpperCase() === id.toUpperCase());
-        const filtered = discounts.filter(d => String(d.id) !== String(id) && String(d.code || '').toUpperCase() !== id.toUpperCase());
-        if (!writeJsonFile('discounts.json', filtered)) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
+        if (!target) return sendJson(res,404,{success:false,message:'Discount not found.'});
+        if (Number(target.usageCount)>0) return sendJson(res,409,{success:false,message:'This code has order history. Disable it to preserve that history.'});
+        const filtered = discounts.filter(d => d !== target);
         if (db && db.isConfigured && db.coupons) {
-          await db.coupons.delete(target ? target.code : id.replace(/^dsc_/i, '')).catch(() => { throw Error('Discount database sync failed'); });
+          // A redemption may have committed since the list was read. The DELETE checks usage under lock.
+          const removed = await db.coupons.delete(target.code);
+          if (!removed) return sendJson(res,409,{success:false,message:'The discount changed. Refresh before trying again.'});
         }
+        if (!writeJsonFile('discounts.json', filtered)) return sendJson(res,503,{success:false,message:'Discount file sync failed. Refresh to check the current status.'});
         return sendJson(res, 200, { success: true, message: 'Discount deleted' });
       }
     }
@@ -5221,6 +5249,7 @@ async function appHandler(req, res) {
       let settings = readJsonFile('settings.json', {});
       settings = {...settings, shippingThreshold:shippingThreshold(settings),
         tagline: settings.tagline ?? settings.brandTagline,
+        supportPhone: settings.supportPhone || settings.supportWhatsApp || '',
         instagram: settings.instagram ?? settings.instagramHandle,
         announcements: settings.homeTicker ?? ['SHIPS UNDER 48 HOURS','LIMITED QUANTITIES','NO RESTOCKS']};
 
@@ -5234,7 +5263,22 @@ async function appHandler(req, res) {
         if (payload.announcements !== undefined && (!Array.isArray(payload.announcements) || payload.announcements.length > 20 ||
             payload.announcements.some(v => typeof v !== 'string' || v.length > 180)))
           return sendJson(res,400,{success:false,message:'Use up to 20 announcement lines of 180 characters each.'});
-        settings = { ...readJsonFile('settings.json', {}), ...payload };
+        const original = readJsonFile('settings.json', {});
+        const phone = String(payload.supportPhone || '').replace(/[\s()+-]/g,'');
+        if (payload.supportPhone && !/^(?:91)?[6-9]\d{9}$/.test(phone))
+          return sendJson(res,400,{success:false,message:'Check the Indian support phone number.'});
+        if (payload.supportEmail && !isValidEmail(payload.supportEmail))
+          return sendJson(res,400,{success:false,message:'Check the support email.'});
+        if (payload.instagram && !/^@?[a-zA-Z0-9_.]{1,30}$/.test(payload.instagram))
+          return sendJson(res,400,{success:false,message:'Enter an Instagram handle, not a URL.'});
+        if (payload.flashSaleDate && (!payload.flashSaleTitle?.trim() ||
+            !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(payload.flashSaleDate) ||
+            !Number.isFinite(Date.parse(payload.flashSaleDate+'+05:30'))))
+          return sendJson(res,400,{success:false,message:'Check the countdown title and date.'});
+        settings = { ...original, ...payload };
+        const normalizedPhone = value=>String(value || '').replace(/\D/g,'').slice(-10);
+        if (phone && (!original.supportWhatsApp || normalizedPhone(original.supportPhone)===normalizedPhone(original.supportWhatsApp)))
+          settings.supportWhatsApp = '91'+phone.slice(-10);
         if (payload.announcements) settings.homeTicker = payload.announcements;
         if (payload.shippingThreshold != null) settings.shippingThreshold = settings.freeShippingThreshold = shippingThreshold(settings);
         if (payload.tagline !== undefined) settings.brandTagline = payload.tagline;
@@ -5283,26 +5327,34 @@ async function appHandler(req, res) {
 
       if (req.method === 'POST' && apiRoute === 'customers') {
         const payload = await parseBody(req);
+        const email = String(payload.email || '').trim().toLowerCase();
+        const name = cleanText(payload.name || '',100);
+        if (!name || !isValidEmail(email))
+          return sendJson(res,400,{success:false,message:'Enter the customer name and a valid email address.'});
+        if (customers.some(c=>String(c.email || '').trim().toLowerCase() === email))
+          return sendJson(res,409,{success:false,message:'A customer with this email already exists.'});
         const newCustomer = {
-          id: `CUST-${Date.now().toString().slice(-4)}`,
-          name: payload.name || 'New Customer',
-          email: (payload.email || 'customer@example.com').toLowerCase().trim(),
-          phone: payload.phone || '+91 99999 99999',
-          city: payload.city || 'Mumbai',
-          state: payload.state || 'Maharashtra',
+          id: 'CUST-'+crypto.randomUUID(),
+          name, email,
+          phone: cleanText(payload.phone || '',25),
+          city: cleanText(payload.city || '',80),
+          state: cleanText(payload.state || '',80),
           ordersCount: 0,
           totalSpent: 0,
-          lastOrderDate: new Date().toISOString(),
-          tags: Array.isArray(payload.tags) ? payload.tags : (payload.tags ? payload.tags.split(',').map(s => s.trim()) : ['Verified']),
+          lastOrderDate: null,
+          tags: Array.isArray(payload.tags) ? payload.tags : (payload.tags ? payload.tags.split(',').map(s => s.trim()) : []),
           status: payload.status || 'Active',
           wishlist: Array.isArray(payload.wishlist) ? payload.wishlist : [],
           cart: Array.isArray(payload.cart) ? payload.cart : []
         };
-        customers.unshift(newCustomer);
-        writeJsonFile('customers.json', customers);
-        if (db && db.isConfigured && db.customers) {
-          await db.customers.upsert(newCustomer).catch(() => {});
+        if (db?.isConfigured) {
+          const saved = await db.customers.upsert(newCustomer,{insertOnly:true});
+          if (!saved) return sendJson(res,409,{success:false,message:'This customer already exists.'});
         }
+        const local = readJsonFile('customers.json',[]);
+        local.unshift(newCustomer);
+        if (!writeJsonFile('customers.json',local) && !db?.isConfigured)
+          return sendJson(res,503,{success:false,message:'Unable to save this customer.'});
         return sendJson(res, 201, { success: true, customer: newCustomer });
       }
 
@@ -5314,7 +5366,8 @@ async function appHandler(req, res) {
         if (!customer) return sendJson(res, 404, { success: false, message: 'Customer not found' });
 
         if (payload.name) customer.name = payload.name;
-        if (payload.email) customer.email = payload.email;
+        if (payload.email && String(payload.email).trim().toLowerCase() !== String(customer.email).toLowerCase())
+          return sendJson(res,409,{success:false,message:'Account email changes require verification.'});
         if (payload.phone) customer.phone = payload.phone;
         if (payload.city) customer.city = payload.city;
         if (payload.state) customer.state = payload.state;
@@ -5326,23 +5379,27 @@ async function appHandler(req, res) {
 
         const idx = jsonCustomers.findIndex(c => String(c.id) === String(customer.id));
         if (idx >= 0) jsonCustomers[idx] = customer; else jsonCustomers.unshift(customer);
-        writeJsonFile('customers.json', jsonCustomers);
-        if (db && db.isConfigured && db.customers) {
-          await db.customers.upsert(customer).catch(() => {});
-          if (payload.wishlist !== undefined && customer.email) {
-            await db.customers.updateWishlist(customer.email, customer.wishlist).catch(() => {});
-          }
+        if (db?.isConfigured) {
+          // Directory edits must not write stale copies of credentials, bag or saved items.
+          const {cart,wishlist,password_hash,passwordHash,password,...profile} = customer;
+          await db.customers.upsert(profile);
+          if (payload.wishlist !== undefined && customer.email) await db.customers.updateWishlist(customer.email,customer.wishlist);
+          if (payload.status) await db.query('UPDATE customers SET status=$1 WHERE id=$2',[customer.status,customer.id]);
         }
-        return sendJson(res, 200, { success: true, customer });
+        if (!writeJsonFile('customers.json',jsonCustomers)) return sendJson(res,503,{success:false,message:'Customer changes could not be saved.'});
+        const view = {...customer};
+        delete view.password; delete view.passwordHash; delete view.password_hash;
+        return sendJson(res, 200, { success: true, customer:view });
       }
 
       if (req.method === 'DELETE') {
         const id = apiRoute.replace('customers/', '');
-        const filtered = readJsonFile('customers.json', []).filter(c => String(c.id) !== String(id));
-        writeJsonFile('customers.json', filtered);
-        if (db && db.isConfigured) {
-          await db.query('DELETE FROM customers WHERE id = $1 OR LOWER(email) = LOWER($1);', [String(id)]).catch(() => {});
-        }
+        const target = customers.find(c=>String(c.id)===id);
+        if (!target) return sendJson(res,404,{success:false,message:'Customer not found.'});
+        const filtered = readJsonFile('customers.json', []).filter(c=>String(c.id)!==id &&
+          !(target.email && c.email?.toLowerCase()===target.email.toLowerCase()));
+        if (db?.isConfigured) await db.query('DELETE FROM customers WHERE id = $1',[id]);
+        if (!writeJsonFile('customers.json',filtered)) return sendJson(res,503,{success:false,message:'Customer storage unavailable.'});
         return sendJson(res, 200, { success: true, message: 'Customer deleted' });
       }
     }
@@ -5746,20 +5803,18 @@ async function appHandler(req, res) {
       }
 
       if (req.method === 'DELETE') {
-        const subId = apiRoute.replace('subscribers/', '').replace('subscribers', '').trim();
-        if (db && db.isConfigured && db.subscribers && typeof db.subscribers.delete === 'function') {
-          try {
-            await db.subscribers.delete(subId);
-          } catch (e) {}
-        }
-        if (supabase.isConfigured && supabase.subscribers) {
-          try {
-            await supabase.subscribers.delete(subId);
-          } catch (e) {}
-        }
-        let subscribers = readJsonFile('subscribers.json', []);
-        subscribers = subscribers.filter(s => String(s.id) !== String(subId) && String(s.email || '').toLowerCase() !== subId.toLowerCase());
-        writeJsonFile('subscribers.json', subscribers);
+        const subId = apiRoute.slice('subscribers/'.length).trim();
+        const current = (await getUnifiedSubscribers()).find(s=>String(s.id)===subId || (s.email && s.email.toLowerCase()===subId.toLowerCase()));
+        if (!current) return sendJson(res,404,{success:false,message:'Subscriber not found.'});
+        const keep = s => String(s.id)!==String(current.id) &&
+          !(current.email && s.email?.toLowerCase()===current.email.toLowerCase()) && !(current.phone && s.phone===current.phone);
+        const local = readJsonFile('subscribers.json',[]);
+        const filtered = local.filter(keep);
+        if (filtered.length !== local.length && !writeJsonFile('subscribers.json',filtered))
+          return sendJson(res,503,{success:false,message:'Could not update the subscriber list.'});
+        if (supabase.isConfigured && supabase.subscribers) await supabase.subscribers.delete(current.email || current.id);
+        if (db?.isConfigured && !await db.subscribers.delete(current.id || subId))
+          return sendJson(res,409,{success:false,message:'Subscriber list changed. Refresh and retry.'});
         return sendJson(res, 200, { success: true, message: 'Subscriber removed' });
       }
     }
@@ -7451,15 +7506,17 @@ async function appHandler(req, res) {
       }
 
       const payload = await parseBody(req);
-      const email = (payload.email || '').toLowerCase().trim();
-      const rawPhone = payload.phone || payload.whatsapp || '';
+      const email = String(payload.email || '').toLowerCase().trim();
+      const rawPhone = String(payload.phone || payload.whatsapp || '').trim();
       const phone = rawPhone ? whatsapp.normalizeIndianPhoneNumber(rawPhone) : null;
-      const name = (payload.name || '').trim();
+      const name = cleanText(payload.name || '',100);
+      if (rawPhone && (!/^[+()\s\d-]+$/.test(rawPhone) || !/^91[6-9]\d{9}$/.test(phone || '')))
+        return sendJson(res,400,{success:false,message:'Please enter a valid Indian WhatsApp number.'});
 
       if (!email && !phone) {
         return sendJson(res, 400, { success: false, message: 'Valid email address or WhatsApp phone number is required' });
       }
-      if (email && !email.includes('@')) {
+      if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
         return sendJson(res, 400, { success: false, message: 'Valid email address is required' });
       }
 
@@ -7474,25 +7531,30 @@ async function appHandler(req, res) {
       }
 
       const newSub = {
-        id: `SUB-${Date.now()}`,
+        id: `SUB-${crypto.randomUUID()}`,
         email: email || '',
         phone: phone || '',
+        whatsapp_consent: !!phone && payload.whatsapp_consent === true,
         name: name || '',
         subscribedAt: new Date().toISOString(),
-        source: payload.source || (phone ? (email ? 'footer_email_and_whatsapp' : 'footer_whatsapp_vip') : 'footer_newsletter'),
+        source: cleanText(payload.source || '',64) || (phone ? (email ? 'footer_email_and_whatsapp' : 'footer_whatsapp_vip') : 'footer_newsletter'),
         status: 'Active'
       };
 
-      let localSubs = readJsonFile('subscribers.json', []);
-      localSubs.unshift(newSub);
-      writeJsonFile('subscribers.json', localSubs);
-
-      if (db && db.isConfigured) {
+      if (db?.isConfigured) {
         try {
-          await db.subscribers.add(email, payload.source || 'footer_newsletter');
-        } catch (e) {
-          console.warn('Newsletter AWS RDS insert notice:', e.message);
+          const saved = await db.subscribers.add(email,newSub.source,newSub);
+          if (!saved) return sendJson(res,200,{success:true,alreadySubscribed:true});
+        } catch {
+          return sendJson(res,503,{success:false,message:'Could not save your signup. Please try again.'});
         }
+      } else {
+        const localSubs = readJsonFile('subscribers.json', []);
+        if (localSubs.some(s=>(email && s.email===email) || (phone && s.phone===phone)))
+          return sendJson(res,200,{success:true,alreadySubscribed:true});
+        localSubs.unshift(newSub);
+        if (!writeJsonFile('subscribers.json',localSubs))
+          return sendJson(res,503,{success:false,message:'Could not save your signup. Please try again.'});
       }
 
       if (supabase.isConfigured && supabase.subscribers) {

@@ -81,6 +81,16 @@ async function test() {
     assert.ok(mail[0].htmlContent.includes(id));
     assert.ok(mail[0].htmlContent.includes(quote.total.toLocaleString('en-IN')));
     assert.equal(stock(),initial-1);
+    const {generateBase32Secret, generateTotp} = require('../lib/totp');
+    process.env.ADMIN_2FA_SECRET = generateBase32Secret();
+    try {
+      assert.equal((await call('admin/orders/export',null,403,staff)).reauthRequired,true);
+      const verified = {...staff, 'x-admin-totp': generateTotp(process.env.ADMIN_2FA_SECRET)};
+      const report = await call('admin/orders/export',null,200,verified);
+      assert.equal(report.orders.filter(o=>o.id===id && o.paymentStatus==='Paid').length,1);
+    } finally {
+      delete process.env.ADMIN_2FA_SECRET;
+    }
     const list = (await call('admin/orders',null,200,staff)).orders.filter(o=>o.id===id);
     assert.equal(list.length,1);
     await checkInventory();
