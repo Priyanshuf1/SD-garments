@@ -1,0 +1,124 @@
+name: ALLEYRICH Automated Production Backup
+
+on:
+  schedule:
+    # Daily at 21:00 UTC (02:30 IST off-peak)
+    - cron: '0 21 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: production-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Verified PostgreSQL & Files Backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Run verified backup on EC2 (plus optional encrypted off-site upload)
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          BACKUP_S3_REGION: ${{ secrets.BACKUP_S3_REGION }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_AWS_ACCESS_KEY_ID }}
+          BACKUP_AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_AWS_SECRET_ACCESS_KEY }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: BACKUP_S3_BUCKET,BACKUP_S3_REGION,BACKUP_S3_ENDPOINT,BACKUP_AWS_ACCESS_KEY_ID,BACKUP_AWS_SECRET_ACCESS_KEY,BACKUP_ENCRYPTION_PASSPHRASE
+          script: |
+            set -euo pipefail
+            umask 077
+            cd ~/SD-garments
+
+            BACKUP_ROOT=/home/ubuntu/backups
+            mkdir -p "$BACKUP_ROOT"
+            chmod 700 "$BACKUP_ROOT"
+
+            # Guard against filling EC2 disk before dumping.
+            FREE_MB=$(df -Pm "$BACKUP_ROOT" | awk 'NR==2 {print $4}')
+            echo "Free disk before backup: ${FREE_MB} MB"
+            if [ "${FREE_MB:-0}" -lt 1024 ]; then
+              echo "::error::Less than 1024 MB free on EC2 disk (${FREE_MB} MB). Aborting backup to protect PostgreSQL."
+              exit 1
+            fi
+
+            if docker info >/dev/null 2>&1; then
+              USE_SUDO_DOCKER=no
+            elif sudo -n docker info >/dev/null 2>&1; then
+              USE_SUDO_DOCKER=yes
+            else
+              echo "::error::Cannot access Docker daemon on EC2."
+              exit 1
+            fi
+
+            # Run existing checksum + pg_restore verified backup (pruning >7d only after verification succeeds).
+            OUTPUT=$(BACKUP_DIR="$BACKUP_ROOT" BACKUP_RETENTION_DAYS=7 PRUNE_BACKUPS=yes USE_SUDO_DOCKER="$USE_SUDO_DOCKER" bash scripts/backup_db.sh)
+            echo "$OUTPUT"
+            LATEST_DIR=$(printf '%s\n' "$OUTPUT" | sed -n 's/^Verified full backup: //p' | tail -n 1)
+            [ -n "$LATEST_DIR" ] && [ -d "$LATEST_DIR" ] || { echo "::error::Could not locate newly verified backup directory."; exit 1; }
+            ls -lh "$LATEST_DIR"
+
+            # Off-site encrypted copy to AWS S3 or Cloudflare R2 (activated automatically when secrets exist).
+            if [ -z "${BACKUP_S3_BUCKET:-}" ] || [ -z "${BACKUP_AWS_ACCESS_KEY_ID:-}" ] || [ -z "${BACKUP_AWS_SECRET_ACCESS_KEY:-}" ]; then
+              echo "::warning::EC2 verified backup succeeded, but OFF-SITE backup is not configured yet. Add BACKUP_S3_BUCKET, BACKUP_AWS_ACCESS_KEY_ID, BACKUP_AWS_SECRET_ACCESS_KEY, and BACKUP_ENCRYPTION_PASSPHRASE in GitHub Secrets so backups survive EC2 loss."
+              echo "Disk after backup:"
+              df -h "$BACKUP_ROOT"
+              exit 0
+            fi
+
+            if ! command -v aws >/dev/null 2>&1; then
+              echo "::error::AWS CLI is not installed on EC2. Install awscli to enable S3/R2 off-site backups."
+              exit 1
+            fi
+
+            GEN_NAME=$(basename "$LATEST_DIR")
+            UPLOAD_STAGE=$(mktemp -d "$BACKUP_ROOT/.upload.XXXXXXXX")
+            trap 'rm -rf -- "$UPLOAD_STAGE"' EXIT
+
+            if [ -n "${BACKUP_ENCRYPTION_PASSPHRASE:-}" ]; then
+              echo "Encrypting backup client-side with AES-256-CBC (PBKDF2)..."
+              export BACKUP_ENCRYPTION_PASSPHRASE
+              openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+                -in "$LATEST_DIR/postgres.dump" \
+                -out "$UPLOAD_STAGE/postgres.dump.enc" \
+                -pass env:BACKUP_ENCRYPTION_PASSPHRASE
+              openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+                -in "$LATEST_DIR/files.tar.gz" \
+                -out "$UPLOAD_STAGE/files.tar.gz.enc" \
+                -pass env:BACKUP_ENCRYPTION_PASSPHRASE
+              (cd "$UPLOAD_STAGE" && sha256sum postgres.dump.enc files.tar.gz.enc > SHA256SUMS.enc)
+              cp -f "$LATEST_DIR/SHA256SUMS" "$UPLOAD_STAGE/SHA256SUMS.plain"
+              ENCRYPTED=true
+            else
+              echo "::warning::Uploading without client-side passphrase encryption (add BACKUP_ENCRYPTION_PASSPHRASE to encrypt before leaving EC2)."
+              cp -f "$LATEST_DIR/postgres.dump" "$LATEST_DIR/files.tar.gz" "$LATEST_DIR/SHA256SUMS" "$UPLOAD_STAGE/"
+              ENCRYPTED=false
+            fi
+
+            printf '{"generation":"%s","encrypted":%s,"verified":true,"createdAt":"%s"}\n' \
+              "$GEN_NAME" "$ENCRYPTED" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$UPLOAD_STAGE/manifest.json"
+
+            export AWS_ACCESS_KEY_ID="$BACKUP_AWS_ACCESS_KEY_ID"
+            export AWS_SECRET_ACCESS_KEY="$BACKUP_AWS_SECRET_ACCESS_KEY"
+            export AWS_DEFAULT_REGION="${BACKUP_S3_REGION:-ap-south-1}"
+            S3_DEST="s3://${BACKUP_S3_BUCKET}/alleyrich/${GEN_NAME}/"
+
+            if [ -n "${BACKUP_S3_ENDPOINT:-}" ]; then
+              aws s3 cp "$UPLOAD_STAGE/" "$S3_DEST" --recursive --only-show-errors --endpoint-url "$BACKUP_S3_ENDPOINT"
+              aws s3 ls "$S3_DEST" --endpoint-url "$BACKUP_S3_ENDPOINT"
+            else
+              aws s3 cp "$UPLOAD_STAGE/" "$S3_DEST" --recursive --only-show-errors
+              aws s3 ls "$S3_DEST"
+            fi
+
+            echo "Off-site backup uploaded and listed: $S3_DEST (encrypted=$ENCRYPTED)"
+            df -h "$BACKUP_ROOT"

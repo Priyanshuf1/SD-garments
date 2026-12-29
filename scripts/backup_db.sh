@@ -4,6 +4,11 @@ set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 container=${DB_CONTAINER:-alleyrich-db}
+if [[ ${USE_SUDO_DOCKER:-no} == yes ]]; then
+  run_docker=(sudo docker)
+else
+  run_docker=(docker)
+fi
 
 verify() (
   cd "$1"
@@ -13,7 +18,7 @@ verify() (
   gzip -t files.tar.gz
   tar -tzf files.tar.gz >/dev/null
   if [[ -e postgres.dump ]]; then
-    docker exec -i "$container" pg_restore --file=/dev/null < postgres.dump
+    "${run_docker[@]}" exec -i "$container" pg_restore --file=/dev/null < postgres.dump
   fi
 )
 
@@ -37,7 +42,7 @@ files=(files.tar.gz)
 kind=files
 if [[ $# == 0 ]]; then
   kind=full
-  docker exec "$container" sh -ec 'exec pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > postgres.dump
+  "${run_docker[@]}" exec "$container" sh -ec 'exec pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > postgres.dump
   test -s postgres.dump
   files+=(postgres.dump)
 fi
@@ -53,10 +58,11 @@ cd "$dir"
 mv -T "$stage" "$dest"
 echo "Verified $kind backup: $dest"
 # Only prune complete, matching generations when explicitly enabled.
+retention_days=${BACKUP_RETENTION_DAYS:-7}
 if [[ ${PRUNE_BACKUPS:-no} == yes ]]; then
   for old in "$dir"/alleyrich-"$kind"-????????T??????Z-????????; do
     [[ -d "$old" && ! -L "$old" && "$old" != "$dest" && -f "$old/SHA256SUMS" ]] || continue
-    [[ -n $(find "$old" -maxdepth 0 -mtime +7 -print) ]] || continue
+    [[ -n $(find "$old" -maxdepth 0 -mtime +"$retention_days" -print) ]] || continue
     (cd "$old"; sha256sum --status -c SHA256SUMS && rm -- "${files[@]}" SHA256SUMS)
     rmdir "$old"
   done
