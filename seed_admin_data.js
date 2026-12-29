@@ -11,7 +11,7 @@ const ordersFile = path.join(dataDir, 'orders.json');
 if (!fs.existsSync(ordersFile)) {
   const orders = [
     {
-      id: "GR-9842",
+      id: "AR-9842",
       customer: {
         name: "Aarav Sharma",
         email: "aarav.sharma@gmail.com",
@@ -28,7 +28,7 @@ if (!fs.existsSync(ordersFile)) {
           size: "L",
           price: 1599,
           quantity: 1,
-          image: "https://cdn.shopify.com/s/files/1/0633/9339/9022/files/1_cd34702d-ac3b-4ee4-a9d4-1733e518d430.png?v=1792222977"
+          image: "/assets/photo-pending.svg"
         },
         {
           id: 9581723900001,
@@ -52,7 +52,7 @@ if (!fs.existsSync(ordersFile)) {
       updatedAt: "2026-10-18T01:10:00+05:30"
     },
     {
-      id: "GR-9841",
+      id: "AR-9841",
       customer: {
         name: "Rohan Kapoor",
         email: "rohan.kapoor@outlook.com",
@@ -69,7 +69,7 @@ if (!fs.existsSync(ordersFile)) {
           size: "XL",
           price: 1299,
           quantity: 2,
-          image: "https://cdn.shopify.com/s/files/1/0633/9339/9022/files/sinutation-unisex-grey-boxy-oversized-tshirt-alleyrich-1_140x140.png?v=1788528958"
+          image: "/assets/photo-pending.svg"
         }
       ],
       subtotal: 2598,
@@ -85,7 +85,7 @@ if (!fs.existsSync(ordersFile)) {
       updatedAt: "2026-10-17T19:30:00+05:30"
     },
     {
-      id: "GR-9840",
+      id: "AR-9840",
       customer: {
         name: "Ishaan Verma",
         email: "ishaan.v@gmail.com",
@@ -102,7 +102,7 @@ if (!fs.existsSync(ordersFile)) {
           size: "M",
           price: 1599,
           quantity: 1,
-          image: "https://cdn.shopify.com/s/files/1/0633/9339/9022/files/1_cd34702d-ac3b-4ee4-a9d4-1733e518d430.png?v=1792222977"
+          image: "/assets/photo-pending.svg"
         }
       ],
       subtotal: 1599,
@@ -118,7 +118,7 @@ if (!fs.existsSync(ordersFile)) {
       updatedAt: "2026-10-17T18:15:00+05:30"
     },
     {
-      id: "GR-9839",
+      id: "AR-9839",
       customer: {
         name: "Meera Nair",
         email: "meera.nair@yahoo.com",
@@ -135,7 +135,7 @@ if (!fs.existsSync(ordersFile)) {
           size: "30",
           price: 1999,
           quantity: 1,
-          image: "https://cdn.shopify.com/s/files/1/0633/9339/9022/files/dawn-unisex-straight-fit-baggy-pants-alleyrich-1_140x140.png?v=1788529016"
+          image: "/assets/photo-pending.svg"
         }
       ],
       subtotal: 1999,
@@ -151,7 +151,7 @@ if (!fs.existsSync(ordersFile)) {
       updatedAt: "2026-10-17T20:05:00+05:30"
     },
     {
-      id: "GR-9838",
+      id: "AR-9838",
       customer: {
         name: "Karan Malhotra",
         email: "karan.malhotra@gmail.com",
@@ -168,7 +168,7 @@ if (!fs.existsSync(ordersFile)) {
           size: "L",
           price: 1199,
           quantity: 2,
-          image: "https://cdn.shopify.com/s/files/1/0633/9339/9022/files/1_cd34702d-ac3b-4ee4-a9d4-1733e518d430.png?v=1792222977"
+          image: "/assets/photo-pending.svg"
         }
       ],
       subtotal: 2398,

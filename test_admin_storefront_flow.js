@@ -142,7 +142,7 @@ async function runTests() {
       category: 'T-Shirts & Boxy Tees',
       homepage_section: 'just_dropped',
       stock: 45,
-      image: 'https://cdn.shopify.com/s/files/1/0633/9339/9022/files/1_cd34702d-ac3b-4ee4-a9d4-1733e518d430.png'
+      image: 'https://alleyrich.com/assets/photo-pending.svg'
     };
 
     const createProdRes = await makeRequest('POST', '/api/admin/products', newProdPayload);

@@ -285,7 +285,6 @@ function getBearerToken(req) {
   const cookies = security.parseCookies ? security.parseCookies(req) : {};
   if (cookies['__Host-alleyrich_session']) return cookies['__Host-alleyrich_session'];
   if (cookies['alleyrich_session']) return cookies['alleyrich_session'];
-  if (cookies['genrage_session']) return cookies['genrage_session']; // Legacy session until expiry
 
   return '';
 }
@@ -4531,19 +4530,6 @@ async function appHandler(req, res) {
       }
     }
 
-  // Handle Shopify dummy telemetry, web-pixels & monorail to keep console clean
-  if (
-    pathname.startsWith('/web-pixels') ||
-    pathname.startsWith('/.well-known/shopify') ||
-    pathname.includes('monorail') ||
-    pathname.includes('shopify-app-pixel')
-  ) {
-    res.writeHead(200, {
-      'Content-Type': 'application/javascript; charset=utf-8'
-    });
-    return res.end('// Shopify telemetry stub');
-  }
-
   // Inject Global Defense-in-Depth HTTP Security Headers
   const isStore3dViewer = pathname.startsWith('/sd-garments-3d/');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -8379,7 +8365,7 @@ async function appHandler(req, res) {
     return fs.createReadStream(localPath).pipe(res);
   }
 
-  // Shopify Storefront JSON endpoints
+  // Storefront JSON endpoints
   if (pathname === '/cart.js' || pathname === '/cart.json') {
     return sendJson(res, 200, {
       token: "cart_token_local",

@@ -44,7 +44,7 @@ assert(!indexHtml.includes('<button type="submit" class="product-card__quick-add
 
 // 4. Footer modernization & reduction
 assert(!indexHtml.includes('forumcases'), 'index.html has NO forumcases links');
-assert(!indexHtml.includes('instagram.com/gen.rage'), 'index.html has NO old gen.rage instagram link');
+assert(!/instagram\.com\/(?:g[ei]n[._-]?rage)/i.test(indexHtml), 'index.html has NO old legacy instagram link');
 assert(indexHtml.includes('instagram.com/allyrich_'), 'index.html has official allyrich_ instagram link');
 assert(indexHtml.includes('JOIN THE INNER CIRCLE'), 'index.html footer has Inner Circle newsletter');
 assert(!indexHtml.includes('COLLECTIONS</p>'), 'index.html footer does NOT have Collections column');

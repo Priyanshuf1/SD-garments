@@ -34,7 +34,6 @@ const AuthEngine = {
   },
 
   clearSession() {
-    window.clearLegacyStoreSession?.();
     for (const key of [this.USER_KEY,this.TOKEN_KEY,'alleyrich_refresh_token','bag_pending','alleyrich_cart','alleyrich_cart_v1','wishlist','alleyrich_wishlist','alleyrich_wishlist_v1']) localStorage.removeItem(key);
     if (window.AlleyRichApp) { window.AlleyRichApp.cart = []; window.AlleyRichApp.wishlist = []; }
     if (window.CollectionEngine) window.CollectionEngine.cart = [];
@@ -313,7 +312,7 @@ const AuthEngine = {
 
   updateHeader() {
     const user = this.getUser();
-    document.querySelectorAll('.header-account-link, shopify-account, [data-account-trigger]').forEach(el => {
+    document.querySelectorAll('.header-account-link, [data-account-trigger]').forEach(el => {
       if (user) {
         const firstName = (user.name || user.full_name || 'Account').split(' ')[0];
         el.setAttribute('href', '/account');

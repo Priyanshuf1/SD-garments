@@ -59,8 +59,8 @@ async function run() {
     category: 'Pants & Bottoms',
     price: 1999,
     compare_at_price: 2999,
-    image: 'https://cdn.shopify.com/s/files/1/0633/9339/9022/files/test.png',
-    hoverImage: 'https://cdn.shopify.com/s/files/1/0633/9339/9022/files/test_hover.png',
+    image: 'https://alleyrich.com/assets/photo-pending.svg',
+    hoverImage: 'https://alleyrich.com/assets/photo-pending.svg',
     homepage_section: 'just_dropped',
     inventory_quantity: 50
   };

@@ -161,7 +161,7 @@ CREATE TABLE IF NOT EXISTS public.coupons (
 -- ------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.orders (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    order_no VARCHAR(50) UNIQUE NOT NULL,   -- e.g. 'GR-2610-8492'
+    order_no VARCHAR(50) UNIQUE NOT NULL,   -- e.g. 'AR-2610-8492'
     user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
     guest_email VARCHAR(255),
     guest_phone VARCHAR(20),

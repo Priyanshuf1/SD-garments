@@ -108,7 +108,7 @@ async function verifyLive() {
     assert(res.status === 200, `Live page ${page} returned HTTP 200 OK`);
     assert(res.raw && res.raw.includes('ALLYRICH'), `${page} contains unified brand name ALLYRICH`);
     assert(res.raw && res.raw.includes('ar-logo.png'), `${page} uses official AR logo`);
-    assert(res.raw && !res.raw.includes('logo.png?v='), `${page} contains no broken shopify logo`);
+    assert(res.raw && !res.raw.includes('logo.png?v='), `${page} contains no broken legacy logo`);
     assert(res.raw && res.raw.includes('footer-ruins.webp'), `${page} renders ruins footer`);
     assert(res.raw && res.raw.includes('id="mobile-menu-trigger"'), `${page} renders mobile menu trigger in header`);
     assert(res.raw && res.raw.includes('id="mobile-drawer"'), `${page} renders mobile drawer navigation`);

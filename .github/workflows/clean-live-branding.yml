@@ -1,0 +1,94 @@
+name: ALLEYRICH Live Branding Audit & Cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "audit (read-only) or apply (backup + transactional cleanup)"
+        required: true
+        default: "audit"
+        type: choice
+        options:
+          - audit
+          - apply
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-branding-cleanup
+  cancel-in-progress: false
+
+jobs:
+  live-branding:
+    name: Live EC2 & PostgreSQL Branding ${{ inputs.mode }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Run live audit / cleanup over SSH
+        uses: appleboy/ssh-action@029f5b4aeeeb58fdfe1410a5d17f967dacf36262 # v1.0.3
+        env:
+          CLEAN_MODE: ${{ inputs.mode }}
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: CLEAN_MODE
+          script: |
+            set -euo pipefail
+            cd ~/SD-garments
+            if docker info >/dev/null 2>&1; then
+              DOCKER_CMD=(docker)
+              USE_SUDO_DOCKER=no
+            else
+              DOCKER_CMD=(sudo -n docker)
+              USE_SUDO_DOCKER=yes
+            fi
+
+            if [ "$CLEAN_MODE" = "apply" ]; then
+              echo "Taking verified pre-cleanup backup first..."
+              BACKUP_DIR="$HOME/backups" USE_SUDO_DOCKER="$USE_SUDO_DOCKER" bash scripts/backup_db.sh
+            fi
+
+            echo "=== HOST DISK SCAN (PII-free counts & filenames only) ==="
+            echo "uploads matching genrage*:"
+            find assets/uploads -iname '*gen*rage*' 2>/dev/null | wc -l
+            echo "videos matching genrage*:"
+            find assets/videos -iname '*gen*rage*' 2>/dev/null | wc -l
+            echo "data/*.json matching brand/shopify tokens (counts):"
+            for f in data/*.json; do
+              [ -f "$f" ] || continue
+              cnt=$(grep -ioE 'gen[-_ .]?rage|0633/9339/9022|63393399022|cdn\.shopify|myshopify|judge\.me|notify[-_]me\.app|(^|[^A-Za-z0-9])GR-[A-Za-z0-9]+' "$f" 2>/dev/null | wc -l || true)
+              echo "  $f: $cnt"
+            done
+
+            if [ "$CLEAN_MODE" = "apply" ]; then
+              echo "Renaming any genrage_* files in assets/uploads (if present)..."
+              find assets/uploads -maxdepth 1 -type f -name 'genrage_*' 2>/dev/null | while IFS= read -r f; do
+                base=$(basename "$f")
+                mv -n "$f" "assets/uploads/alleyrich_${base#genrage_}"
+                echo "  Renamed $base"
+              done
+            fi
+
+            echo "=== POSTGRESQL SCAN / CLEANUP ==="
+            "${DOCKER_CMD[@]}" exec -i alleyrich-storefront node - "--${CLEAN_MODE}" < scripts/clean_live_branding.js
+
+            if [ "$CLEAN_MODE" = "apply" ]; then
+              echo "=== FLUSH REDIS CATALOG CACHE & RESTART WEB ==="
+              "${DOCKER_CMD[@]}" exec alleyrich-redis sh -c 'redis-cli --scan --pattern "alleyrich:catalog:*" | xargs -r redis-cli DEL' >/dev/null || true
+              "${DOCKER_CMD[@]}" compose restart web
+              HEALTH_OK=0
+              for i in $(seq 1 30); do
+                if curl --fail --silent --max-time 5 http://localhost:3000/api/health; then
+                  HEALTH_OK=1
+                  break
+                fi
+                sleep 2
+              done
+              [ "$HEALTH_OK" -eq 1 ] || { echo "::error::Web healthcheck failed after restart"; exit 1; }
+              echo ""
+              echo "=== POST-RESTART VERIFY ==="
+              { curl -fsS http://localhost:3000/api/products | grep -ioE 'gen[-_ .]?rage|0633/9339/9022|63393399022|cdn\.shopify|"sku":"GR-' || true; } | wc -l
+            fi

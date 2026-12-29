@@ -182,7 +182,7 @@ async function runNewFeatureTests() {
   }, {
     title: 'Cyberpunk Artisan Capsule',
     handle: 'cyberpunk-artisan-capsule',
-    image: 'https://cdn.shopify.com/s/files/1/0633/9339/9022/files/1_cd34702d-ac3b-4ee4-a9d4-1733e518d430.png?v=1792222977',
+    image: 'https://alleyrich.com/assets/photo-pending.svg',
     description: 'High octane cyberpunk streetwear limited run.'
   });
 

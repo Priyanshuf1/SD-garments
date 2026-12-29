@@ -211,10 +211,10 @@ async function runTests() {
       const pagePath = path.resolve(__dirname, 'pages', file);
       const content = fs.readFileSync(pagePath, 'utf8');
       assert(content.includes('allyrich.css'), `${file} links to /assets/css/allyrich.css`);
-      assert(!content.includes('logo.png?v='), `${file} has no broken shopify cdn logo`);
+      assert(!content.includes('logo.png?v='), `${file} has no broken legacy cdn logo`);
       assert(content.includes('/assets/ar-logo.png'), `${file} uses official AR logo`);
       assert(content.includes('site-header__inner'), `${file} uses luxury sticky header`);
-      assert(content.includes('shopify-section-sections--footer'), `${file} uses ruins footer`);
+      assert(content.includes('site-footer'), `${file} uses ruins footer`);
       assert(content.includes('footer-ruins.webp'), `${file} includes ruins background`);
       assert(content.includes('wishlist.js') && content.includes('auth.js') && content.includes('quick-buy.js'), `${file} includes required engine scripts`);
       assert(content.includes('id="mobile-menu-trigger"'), `${file} includes mobile menu hamburger trigger in header`);

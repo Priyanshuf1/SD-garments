@@ -30,7 +30,7 @@
       "variants": [
         {
           "id": 1793648108933,
-          "sku": "GR-3642",
+          "sku": "AR-3642",
           "price": "1199",
           "compare_at_price": "2000",
           "title": "Default",
@@ -86,7 +86,7 @@
           "title": "Default",
           "price": "1299",
           "compare_at_price": "2599",
-          "sku": "GR-2317",
+          "sku": "AR-2317",
           "available": true,
           "inventory_quantity": 100
         }
@@ -138,7 +138,7 @@
           "title": "Default",
           "price": "1499",
           "compare_at_price": "2999",
-          "sku": "GR-7750",
+          "sku": "AR-7750",
           "available": true,
           "inventory_quantity": 100
         }
@@ -191,7 +191,7 @@
           "title": "Default",
           "price": "1799",
           "compare_at_price": "2999",
-          "sku": "GR-5985",
+          "sku": "AR-5985",
           "available": true,
           "inventory_quantity": 100
         }
@@ -244,7 +244,7 @@
           "title": "Default",
           "price": "1199",
           "compare_at_price": "2399",
-          "sku": "GR-9664",
+          "sku": "AR-9664",
           "available": true,
           "inventory_quantity": 100
         }
@@ -293,7 +293,7 @@
           "title": "Default",
           "price": "1000",
           "compare_at_price": "2000",
-          "sku": "GR-6589",
+          "sku": "AR-6589",
           "available": true,
           "inventory_quantity": 10
         }
@@ -344,7 +344,7 @@
           "title": "Default",
           "price": "1599",
           "compare_at_price": "2499",
-          "sku": "GR-ZARAKI-01",
+          "sku": "AR-ZARAKI-01",
           "available": true,
           "inventory_quantity": 85
         }
@@ -25380,7 +25380,7 @@
           "title": "Default",
           "price": "1499",
           "compare_at_price": "2299",
-          "sku": "GR-BWBP-1",
+          "sku": "AR-BWBP-1",
           "available": true,
           "inventory_quantity": 100
         }

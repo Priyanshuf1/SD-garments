@@ -113,7 +113,7 @@ async function runMigration() {
     const prodId = dbProductMap.get(p.handle);
     if (!prodId) continue;
 
-    const variants = p.variants || [{ price: '1599.00', compare_at_price: '2499.00', sku: `GR-${p.handle}` }];
+    const variants = p.variants || [{ price: '1599.00', compare_at_price: '2499.00', sku: `AR-${p.handle}` }];
     for (const v of variants) {
       const priceNum = Math.round(parseFloat(v.price || '1599') * 100);
       const mrpNum = Math.round(parseFloat(v.compare_at_price || v.price || '2499') * 100);
