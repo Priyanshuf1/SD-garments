@@ -431,6 +431,10 @@
         cart[existingIndex].stockLimit = matchedVariant.inventory_quantity;
         cart[existingIndex].quantity = Number(cart[existingIndex].quantity) + this.quantity;
       } else {
+        if (cart.length >= Number(document.querySelector('meta[name=cart-limit]')?.content || 50)) {
+          document.getElementById('qb-stock-feedback').textContent='Your bag is full. Remove an item before adding another.';
+          return;
+        }
         cart.push({
           id: p.id || Date.now(),
           handle: p.handle || 'product',

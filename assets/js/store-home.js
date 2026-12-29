@@ -76,7 +76,7 @@
     add.setAttribute('aria-label','Quick add '+title);
     row.append(name,add);
     info.append(row);
-    const variant = product.variants?.[0];
+    const variant = product.variants?.find(v=>v.available!==false && Number(v.inventory_quantity)>0) || product.variants?.[0];
     const price = Number(variant?.price ?? product.price);
     const original = Number(variant?.compare_at_price || product.compare_at_price);
     const discount = original > price;

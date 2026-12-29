@@ -49,6 +49,8 @@ jobs:
           node tests/storefront_reviews.cjs
           node tests/storefront_fulfillment.cjs
           node tests/storefront_payment.cjs
+          node tests/checkout_recovery.cjs
+          node tests/verification_widget.cjs
 
       - name: Test PostgreSQL Adapter, Security & E2E Fixes
         run: node tests/test_db_adapter_and_e2e_fixes.js
@@ -138,6 +140,7 @@ jobs:
       - name: Deploy to EC2 via SSH
         uses: appleboy/ssh-action@029f5b4aeeeb58fdfe1410a5d17f967dacf36262 # v1.0.3
         env:
+          RELEASE_SHA: ${{ github.sha }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
@@ -158,7 +161,7 @@ jobs:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          envs: GEMINI_API_KEY,RESEND_API_KEY,BREVO_API_KEY,DB_NAME,DB_USER,DB_PASSWORD,CASHFREE_ENV,DELHIVERY_WAREHOUSE_PHONE,CASHFREE_APP_ID,CASHFREE_SECRET_KEY,ADMIN_SECRET_KEY,ADMIN_USERNAME,ADMIN_PASSWORD,ADMIN_2FA_SECRET,AUTH_SESSION_SECRET,DELHIVERY_API_TOKEN
+          envs: RELEASE_SHA,GEMINI_API_KEY,RESEND_API_KEY,BREVO_API_KEY,DB_NAME,DB_USER,DB_PASSWORD,CASHFREE_ENV,DELHIVERY_WAREHOUSE_PHONE,CASHFREE_APP_ID,CASHFREE_SECRET_KEY,ADMIN_SECRET_KEY,ADMIN_USERNAME,ADMIN_PASSWORD,ADMIN_2FA_SECRET,AUTH_SESSION_SECRET,DELHIVERY_API_TOKEN
           script: |
             set -e
             : "${DB_PASSWORD:?Missing required deployment secret DB_PASSWORD}"
@@ -168,6 +171,12 @@ jobs:
             : "${ADMIN_2FA_SECRET:?Missing required deployment secret ADMIN_2FA_SECRET}"
             : "${AUTH_SESSION_SECRET:?Missing required deployment secret AUTH_SESSION_SECRET}"
             cd ~/SD-garments
+            printf '%s\n' "$RELEASE_SHA" | grep -Eq '^[0-9a-f]{40}$'
+            git fetch --no-tags origin main
+            if [ "$(git rev-parse FETCH_HEAD)" != "$RELEASE_SHA" ]; then
+              echo "Superseded release. Only the tested revision may be deployed."
+              exit 0
+            fi
             BACKUP_TS=$(date -u +"%Y%m%dT%H%M%SZ")
             BACKUP_DIR=~/SD-garments-data-backup/"$BACKUP_TS"
             mkdir -p "$BACKUP_DIR" ~/SD-garments-data-backup ~/SD-garments-uploads-backup assets/uploads
@@ -197,27 +206,20 @@ jobs:
             # Keep only the 10 most recent timestamped backups to prevent EC2 disk fill
             ls -1dt ~/SD-garments-data-backup/*/ 2>/dev/null | tail -n +11 | xargs -r rm -rf || true
             cp -rn assets/uploads/* ~/SD-garments-uploads-backup/ 2>/dev/null || true
-            git fetch origin main
-            # Preserve dashboard edits unless the same catalog file changed upstream.
-            for f in products.json collections.json settings.json; do
-              if ! git diff --quiet HEAD -- "data/$f"; then
-                if ! git diff --quiet HEAD origin/main -- "data/$f"; then
-                  echo "Both the store and repository edited data/$f. Resolve before deploying."
-                  exit 1
-                fi
-                touch "$BACKUP_DIR/restore-$f"
+            # Never replace a live volume with a pre-deploy snapshot. Only
+            # initialize missing defaults. Migrate existing store data separately.
+            git diff --quiet HEAD -- . ':(exclude)data' ':(exclude)assets/uploads' ':(exclude).env' ||
+              { echo "Local code edits need review before deploying."; exit 1; }
+            git restore --source="$RELEASE_SHA" --staged --worktree -- . ':(exclude)data' ':(exclude)assets/uploads' ':(exclude).env'
+            git reset --mixed "$RELEASE_SHA"
+            test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+            mkdir -p data assets/uploads
+            for f in products.json collections.json settings.json reviews.json discounts.json; do
+              if [ ! -e "data/$f" ]; then
+                git show "$RELEASE_SHA:data/$f" > "$BACKUP_DIR/default-$f"
+                cp -n "$BACKUP_DIR/default-$f" "data/$f"
               fi
             done
-            git reset --hard origin/main
-            for f in products.json collections.json settings.json; do
-              if [ -f "$BACKUP_DIR/restore-$f" ]; then cp -f "$BACKUP_DIR/$f" "data/$f"; fi
-            done
-            # Restore transactional user records & uploaded media from the timestamped snapshot
-            for f in orders.json customers.json subscribers.json reviews.json discounts.json; do
-              if [ -f "$BACKUP_DIR/$f" ]; then cp -f "$BACKUP_DIR/$f" "data/$f"; fi
-            done
-            mkdir -p assets/uploads
-            cp -rn ~/SD-garments-uploads-backup/* assets/uploads/ 2>/dev/null || true
             [ -f .env ] || touch .env
             chmod 600 .env
             write_env() { sed -i "/^$1=/d" .env; printf '%s=%s\n' "$1" "$2" >> .env; }
@@ -256,9 +258,11 @@ jobs:
             sed -i '/^BREVO_SENDER_NAME=/d' .env
             echo "BREVO_SENDER_NAME=ALLEYRICH" >> .env
             # Build before replacing the running storefront. Keep unrelated services running.
-            sudo docker compose config --quiet
-            sudo docker compose build web
-            sudo docker compose up -d
+            sudo env RELEASE_SHA="$RELEASE_SHA" docker compose config --quiet
+            sudo env RELEASE_SHA="$RELEASE_SHA" docker compose build web
+            sudo env RELEASE_SHA="$RELEASE_SHA" docker compose up -d
+            running=$(sudo docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' alleyrich-storefront)
+            test "$running" = "$RELEASE_SHA"
             HEALTH_OK=0
             for i in $(seq 1 30); do
               if curl --fail --silent --show-error --max-time 5 http://localhost:3000/api/health; then

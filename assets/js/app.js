@@ -275,6 +275,10 @@ const AlleyRichApp = {
       this.cart[existingIndex].stockLimit = variant.inventory_quantity;
       this.cart[existingIndex].quantity = Number(this.cart[existingIndex].quantity) + quantity;
     } else {
+      if (this.cart.length >= Number(document.querySelector('meta[name=cart-limit]')?.content || 50)) {
+        this.showToast('Your bag is full. Remove an item before adding another.');
+        return false;
+      }
       this.cart.push({
         id: product.id,
         handle: product.handle,

@@ -23,6 +23,7 @@
     "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "autocannon": "^9.0.0"
   }
 }

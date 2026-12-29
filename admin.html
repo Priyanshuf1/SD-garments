@@ -4300,7 +4300,7 @@ const Admin = {
       return;
     }
 
-    if (!Number.isFinite(Number(price)) || Number(price) <= 0 || (compare_at_price && Number(compare_at_price) < 0)) {
+    if (!/^\d+(?:\.\d{1,2})?$/.test(price) || !Number.isSafeInteger(Math.round(Number(price)*100)) || Number(price) <= 0 || (compare_at_price && Number(compare_at_price) < 0)) {
       return this.showToast('Enter a positive selling price and a valid original price.');
     }
     if (!/^\d+$/.test(stock)) return this.showToast('Enter a whole stock quantity of zero or more.');
@@ -4368,7 +4368,13 @@ const Admin = {
           new Set(sizes.map(v => v.title.toLowerCase())).size !== sizes.length)
         return this.showToast('Enter unique sizes and whole stock quantities.');
       if (!isEdit) payload.variants = sizes;
-      else payload.sizeChanges = sizes.filter(v => !v.id || v.inventory_quantity !== v.original);
+      else {
+        payload.sizeChanges = sizes.filter(v => !v.id || v.inventory_quantity !== v.original);
+        const original=previous?.variants?.[0];
+        if (previous?.variants?.length===1 && /^default( title)?$/i.test(original.title) && payload.sizeChanges[0]) {
+          Object.assign(payload.sizeChanges[0],{convertFrom:original.id,original:original.inventory_quantity});
+        }
+      }
     }
     saveButton.disabled = true;
     const url = isEdit ? `/api/admin/products/${id}` : '/api/admin/products';
@@ -4715,7 +4721,7 @@ const Admin = {
           </td>
           <td>${this.esc(o.customer?.city || 'India')}</td>
           <td style="font-weight:700;">₹${Number(o.total).toLocaleString('en-IN')}</td>
-          <td><span class="badge ${o.paymentStatus === 'Paid' ? 'badge-success' : 'badge-warning'}">${this.esc(o.paymentStatus)}</span></td>
+          <td><span class="badge ${o.paymentStatus === 'Paid' ? 'badge-success' : 'badge-warning'}">${this.esc(o.paymentStatus)}</span>${o.paymentReview ? '<strong> Review payment '+this.esc(o.paymentReview.reference)+'</strong>' : ''}</td>
           <td>
             <select style="width:130px;padding:3px 6px;font-size:13px;" data-order-id="${this.esc(o.id)}" onchange="Admin.updateOrderStatusQuick(this.getAttribute('data-order-id'), this.value)">
               <option value="Processing" ${o.orderStatus === 'Processing' ? 'selected' : ''}>Processing</option>
@@ -4872,12 +4878,14 @@ const Admin = {
     const cashfreeOrder = !!order.cashfreeOrderId || /cashfree/i.test(order.paymentMethod);
     const currentAwb = order.delhiveryWaybill || order.trackingNumber || order.awb || '';
     const closed = [order.orderStatus,order.status,order.paymentStatus].some(s => /^(cancelled|canceled|delivered|fulfilled|returned|refunded)$/i.test(s));
-    const dispatchReady = !closed && order.items?.length && !order.inventoryReleasedAt && !/^(failed|pending cod confirmation)$/i.test(order.paymentStatus) &&
+    const dispatchReady = !order.paymentReview && !closed && order.items?.length && !order.inventoryReleasedAt && !/^(failed|pending cod confirmation)$/i.test(order.paymentStatus) &&
       (/\bcod\b|cash on delivery/i.test(order.paymentMethod) || /^paid$/i.test(order.paymentStatus));
 
     const items = Array.isArray(order.items) ? order.items : [];
 
     container.innerHTML = `
+      ${order.paymentReview ? '<p class="badge badge-warning">Payment review required · '+
+        (order.paymentReviews || [order.paymentReview]).map(r=>this.esc(r.reference)+' · ₹'+this.esc(r.amount)).join('<br>')+'</p>' : ''}
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 1rem; background: rgba(255,255,255,0.03); padding: 1rem; border-radius: var(--radius-sm); border:1px solid var(--border-color);">
         <div>
           <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;">Customer & Delivery Details</span>
@@ -4927,13 +4935,13 @@ const Admin = {
             Waybill (AWB): <strong style="color:var(--accent-blue);">${this.esc(currentAwb || 'Not Generated')}</strong>
           </div>
           <div id="shipment-scan" role="status" style="font-size:12px;line-height:1.6;margin:8px 0;color:var(--text-sub);overflow-wrap:anywhere">
-            ${order.syntheticShipment ? 'Test shipment' : currentAwb ? 'Check the latest scan before changing fulfillment.' :
+            ${order.manualTracking ? 'Manual tracking reference' : order.syntheticShipment ? 'Test shipment' : currentAwb ? 'Check the latest scan before changing fulfillment.' :
               closed ? 'Order closed' : !order.items?.length ? 'Item details unavailable.' : !dispatchReady ? 'Check payment or COD confirmation before booking.' :
               order.lastCancelledShipment ? 'Previous cancellation accepted. Check AWB ' + this.esc(order.lastCancelledShipment.awb) + ' before rebooking.' : 'No shipment booked'}
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
             ${!currentAwb && dispatchReady ? `<button type="button" class="btn btn-primary btn-sm" data-order-id="${this.esc(order.id)}" onclick="Admin.generateDelhiveryAwb(this.dataset.orderId,this)">Generate AWB</button>` : ''}
-            ${currentAwb ? `
+            ${currentAwb && !order.manualTracking ? `
               <button type="button" class="btn btn-secondary btn-sm" data-order-id="${this.esc(order.id)}" onclick="Admin.checkShipment(this.dataset.orderId,this)">Latest scan</button>
               <button data-order-id="${this.esc(order.id)}" onclick="Admin.printLabel(this.dataset.orderId)" class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:13px;" title="Print Official Delhivery Barcode Label">
                  🖨️ Label
@@ -5173,25 +5181,52 @@ const Admin = {
     const payload = {...this.manualQuote,customer};
     this.manualSaving = button.disabled = true;
     try {
-      const res = await fetch('/api/admin/orders', {
-        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
-      });
-      const data = await res.json();
+      // Persist only a digest and a random retry key, never the buyer's address.
+      const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)));
+      const slot='ar_manual_'+Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+      const pending=JSON.parse(sessionStorage.getItem(slot) || 'null') || {key:crypto.randomUUID()};
+      const submit=async()=>{
+        if (pending.fee) {
+          payload.confirmedFeePaise=pending.fee;
+          payload.total=(Math.round(this.manualQuote.total*100)+pending.fee)/100;
+          document.getElementById('order-total').value=payload.total;
+        }
+        sessionStorage.setItem(slot,JSON.stringify(pending));
+        const res=await fetch('/api/admin/orders',{
+          method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':pending.key},body:JSON.stringify(payload)
+        });
+        return {res,data:await res.json()};
+      };
+      let {res,data}=await submit();
+      if (res.status===409 && data.feePaise>0) {
+        const total=(Math.round(this.manualQuote.total*100)+data.feePaise)/100;
+        if (!confirm('COD adds ₹'+data.feePaise/100+'. Confirm the customer accepts the total of ₹'+total+'?')) {
+          sessionStorage.removeItem(slot);
+          note.textContent='Confirm the COD fee with the customer before continuing.';
+          return;
+        }
+        pending.fee=data.feePaise;
+        ({res,data}=await submit());
+      }
       if (!res.ok || !data.success) {
         note.textContent = data.message || 'Could not create order.';
-        if (res.status === 409) this.manualQuote = null;
+        if (res.status===409 && !data.retrySameKey) {
+          sessionStorage.removeItem(slot);
+          this.manualQuote=null;
+        }
         return;
       }
-      this.manualQuote = null;
-      this.orders.unshift(data.order);
+      sessionStorage.removeItem(slot);
+      this.manualQuote=null;
+      note.textContent='';
+      this.orders=[data.order,...this.orders.filter(o=>o.id!==data.order.id)];
       this.filterOrders(document.getElementById('order-filter-status').value);
       this.renderDashboard();
       this.showToast('Order #' + data.order.id + ' created.');
       for (const key of Object.keys(customer)) document.getElementById('order-cust-' + key).value = '';
       closeModal('manual-order-modal');
     } catch (err) {
-      this.manualQuote = null;
-      note.textContent = 'Order unconfirmed. Refresh orders before trying again.';
+      note.textContent = 'Order unconfirmed. Refresh orders or retry this exact order.';
     } finally {
       this.manualSaving = false;
       button.disabled = !this.manualQuote;

@@ -1957,6 +1957,9 @@
   <script src="/assets/js/catalog-match.js?v=2"></script>
   <script>
     const CollectionEngine = {
+      displayVariant(p) {
+        return p.variants?.find(v=>v.available!==false && Number(v.inventory_quantity)>0) || p.variants?.[0];
+      },
       esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); },
       safeUrl(v, fallback = '/assets/photo-pending.svg') {
         const raw = String(v ?? '').trim();
@@ -2421,7 +2424,7 @@
           }
 
           // 2. Price Filter
-          const price = Number(p.variants?.[0]?.price || p.price || 1899);
+        const price = Number(this.displayVariant(p)?.price ?? p.price ?? 0);
           if (this.activePriceFilter === 'under1500' && price >= 1500) return false;
           if (this.activePriceFilter === '1500to2500' && (price < 1500 || price > 2500)) return false;
           if (this.activePriceFilter === 'above2500' && price <= 2500) return false;
@@ -2451,9 +2454,9 @@
       sortAndRender() {
         const sort = this.activeSort;
         if (sort === 'price-asc') {
-          this.filteredProducts.sort((a, b) => Number(a.variants?.[0]?.price || a.price || 0) - Number(b.variants?.[0]?.price || b.price || 0));
+          this.filteredProducts.sort((a, b) => Number(this.displayVariant(a)?.price || a.price || 0) - Number(this.displayVariant(b)?.price || b.price || 0));
         } else if (sort === 'price-desc') {
-          this.filteredProducts.sort((a, b) => Number(b.variants?.[0]?.price || b.price || 0) - Number(a.variants?.[0]?.price || a.price || 0));
+          this.filteredProducts.sort((a, b) => Number(this.displayVariant(b)?.price || b.price || 0) - Number(this.displayVariant(a)?.price || a.price || 0));
         } else if (sort === 'title-asc') {
           this.filteredProducts.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
         } else if (sort === 'newest') {
@@ -2565,8 +2568,9 @@
         grid.innerHTML = pageProducts.map((p, idx) => {
           const primaryImg = p.images?.[0]?.src || p.image || '/assets/photo-pending.svg';
           const secondaryImg = p.images?.[1]?.src || p.hoverImage || '';
-          const rawPrice = Number(p.variants?.[0]?.price || p.price || 1000);
-          const rawCompare = p.variants?.[0]?.compare_at_price ? Number(p.variants[0].compare_at_price) : (p.compare_at_price ? Number(p.compare_at_price) : 0);
+          const selected = this.displayVariant(p);
+          const rawPrice = Number(selected?.price ?? p.price ?? 0);
+          const rawCompare = Number(selected?.compare_at_price ?? p.compare_at_price ?? 0);
           
           const hasDiscount = rawCompare > rawPrice && rawCompare > 0;
           const discountPct = hasDiscount ? Math.round(((rawCompare - rawPrice) / rawCompare) * 100) : 0;
@@ -2797,6 +2801,10 @@
           if (Number(existing.quantity) >= Math.min(10, firstVar.inventory_quantity)) return;
           existing.quantity = Number(existing.quantity || 1) + 1;
         } else {
+        if (this.cart.length >= Number(document.querySelector('meta[name=cart-limit]')?.content || 50)) {
+          window.AlleyRichApp?.showToast?.('Your bag is full. Remove an item before adding another.');
+          return;
+        }
           this.cart.push({
             id: prod.id,
             handle: prod.handle || undefined,

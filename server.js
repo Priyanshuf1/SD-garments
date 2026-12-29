@@ -97,7 +97,11 @@ async function createReview(req, res, customer = null) {
 // Serialize synchronous read/modify/write operations across workers on one volume.
 // Fail closed on storage errors. A lock left by a killed worker requires operator cleanup.
 async function withReviewWriter(res, mutate) {
-  const lock = path.join(DATA_DIR, '.reviews.lock');
+  return withFileWriter('reviews',res,mutate);
+}
+
+async function withFileWriter(name,res,mutate) {
+  const lock=path.join(DATA_DIR,'.'+name+'.lock');
   // Writers perform only synchronous local operations. Reclaim abandoned locks after 15 minutes.
   try {
     if (Date.now()-fs.statSync(lock).mtimeMs > 900000) fs.rmdirSync(lock);
@@ -111,12 +115,12 @@ async function withReviewWriter(res, mutate) {
       continue;
     }
     try {
-      return mutate();
+      return await mutate();
     } finally {
       fs.rmdirSync(lock);
     }
   }
-  return sendJson(res,503,{success:false,message:'Reviews are busy. Please retry shortly.'});
+  return sendJson(res,503,{success:false,message:'Updates are busy. Please retry shortly.'});
 }
 const otpCache = new Map();
 let orderMutationQueue = Promise.resolve();
@@ -148,8 +152,12 @@ function storefrontHtml(filePath) {
   const settings = readJsonFile('settings.json', {});
   const amount = shippingThreshold(settings);
   let html = fs.readFileSync(filePath, 'utf8')
-    .replace(/<head>/i, '<head><meta name="shipping-threshold" content="' + amount + '">')
+    .replace(/<head>/i, '<head><meta name="shipping-threshold" content="' + amount + '"><meta name="cart-limit" content="'+MAX_CART_ITEMS+'">')
     .replace(/(ON ORDERS OF ₹|Add Rs\. )1,999/g, '$1' + amount.toLocaleString('en-IN'));
+  if (process.env.TURNSTILE_ENABLED==='true' && process.env.TURNSTILE_SITE_KEY) {
+    const key=escapeHtml(process.env.TURNSTILE_SITE_KEY);
+    html=html.replace(/<head>/i,()=>'<head><script src="/assets/js/turnstile.js" data-sitekey="'+key+'"></script>');
+  }
   const handle = String(settings.instagram ?? settings.instagramHandle ?? '').trim().replace(/^@/,'');
   if (/^[a-zA-Z0-9_.]{1,30}$/.test(handle)) {
     html = html.replace(/(https:\/\/(?:www\.instagram\.com\/|ig\.me\/m\/))allyrich_\b/g,(_,prefix)=>prefix+handle);
@@ -429,6 +437,8 @@ function customerOrderView(order) {
   if (!order || typeof order !== 'object') return order;
   const safe = { ...order, customer: publicCustomer(order.customer) };
   delete safe.checkoutTokenHash;
+  delete safe.recoveryCart;
+  delete safe.archivedAt;
   delete safe.raw_data;
   delete safe.checkoutToken;
   delete safe.paymentSessionId;
@@ -437,6 +447,7 @@ function customerOrderView(order) {
   delete safe.cashfreeOrderId;
   delete safe.cashfreePaymentId;
   delete safe.paymentReview;
+  delete safe.paymentReviews;
   delete safe.inventoryReservedAt;
   delete safe.inventoryReleasedAt;
   delete safe.cod_confirmation_code_hash;
@@ -558,6 +569,7 @@ async function releaseInventory(items) {
 }
 
 async function refreshStockCaches() {
+  catalogRevision++;
   memoryProducts = null;
   memoryProductsLastFetch = 0;
   await redis.cacheDel('alleyrich:catalog:products:*');
@@ -898,6 +910,7 @@ function sendJson(res, statusCode, data, extraHeaders = {}, req = null) {
 // =============================================================
 // Memory Cache & Supabase Dual-Sync Engine
 // =============================================================
+let catalogRevision=0;
 let memoryProducts = null;
 let memoryProductsLastFetch = 0;
 const PRODUCTS_CACHE_TTL_MS = 60000; // 60 seconds (sub-millisecond serving from RAM, invalidated on admin edit)
@@ -989,11 +1002,17 @@ async function getAllProducts() {
     return await inFlightProductsPromise;
   }
 
-  inFlightProductsPromise = Promise.resolve().then(async () => {
+  const readRevision=catalogRevision;
+  const request = Promise.resolve().then(async () => {
     try {
       if (db && db.isConfigured && (Date.now() - lastAwsDbErrorTime > AWS_DB_ERROR_COOLDOWN_MS)) {
         try {
           const awsProducts = await db.products.getAll();
+          if (readRevision!==catalogRevision) {
+            // Re-read after a sale or edit overtook this database read.
+            inFlightProductsPromise=null;
+            return getAllProducts();
+          }
           if (Array.isArray(awsProducts)) {
             const filtered = filterOutGiftCards(awsProducts);
             memoryProducts = filtered;
@@ -1029,11 +1048,12 @@ async function getAllProducts() {
 
       return localList;
     } finally {
-      inFlightProductsPromise = null;
+      if (inFlightProductsPromise===request) inFlightProductsPromise = null;
     }
   });
 
-  return await inFlightProductsPromise;
+  inFlightProductsPromise=request;
+  return request;
 }
 
 function getMemoryOrders(forceReload = false) {
@@ -1230,9 +1250,15 @@ async function syncProductToSupabase(product, { createOnly = false, stockVariant
   if (db?.isConfigured) {
     storedId = await db.runInTransaction(async client => {
       for (const v of expectedStock) {
-        const locked = await client.query('SELECT inventory_quantity FROM product_variants WHERE id=$1 FOR UPDATE',[String(v.id)]);
-        if (Number(locked.rows[0]?.inventory_quantity) !== Number(v.inventory_quantity))
+        const locked = await client.query('SELECT inventory_quantity,title FROM product_variants WHERE id=$1 FOR UPDATE',[String(v.id)]);
+        const row = locked.rows[0];
+        if (!row || Number(row.inventory_quantity)!==Number(v.inventory_quantity) || row.title!==v.title)
           throw Object.assign(Error('Stock changed. Reload before editing.'),{statusCode:409});
+        if (product.variants.find(next=>String(next.id)===String(v.id))?.title !== v.title) {
+          const holds=await client.query("SELECT raw_data FROM orders WHERE fulfillment_status NOT IN ('Delivered','Cancelled','Refunded')");
+          if (holds.rows.some(r=>reservesVariant(r.raw_data,v.id)))
+            throw Object.assign(Error('Finish active orders before converting this size.'),{statusCode:409});
+        }
       }
       const saved = await db.products.upsert(product, client, { createOnly });
       if (!saved) return null;
@@ -2006,8 +2032,9 @@ function displayProduct(product) {
 async function handleGetSingleProduct(req, res, idOrHandle) {
   const queryStr = decodeURIComponent(idOrHandle).trim().toLowerCase();
   const cacheKey = `alleyrich:catalog:products:public2:handle:${queryStr}`;
+  const version=catalogRevision;
   const cached = await redis.cacheGet(cacheKey);
-  if (cached) return sendJson(res, 200, cached);
+  if (cached && version===catalogRevision) return sendJson(res, 200, cached);
 
   const products = await getAllProducts();
   const product = products.find(p =>
@@ -2020,7 +2047,7 @@ async function handleGetSingleProduct(req, res, idOrHandle) {
   }
 
   const responseData = { success: true, product:displayProduct(product) };
-  await redis.cacheSet(cacheKey, responseData, 300);
+  if (version===catalogRevision) await redis.cacheSet(cacheKey, responseData, 300);
   return sendJson(res, 200, responseData);
 }
 
@@ -2034,7 +2061,7 @@ async function handleGetSingleOrder(req, res, orderId) {
     (o.delhiveryWaybill && o.delhiveryWaybill.toLowerCase() === queryStr)
   );
 
-  if (!order) {
+  if (!db?.isConfigured && !order) {
     const freshOrders = readJsonFile('orders.json', []);
     order = freshOrders.find(o =>
       String(o.id).toLowerCase() === queryStr ||
@@ -2086,9 +2113,10 @@ async function handleGetProducts(req, res, parsedUrl) {
   const adminCatalog = req.url.startsWith('/api/admin/');
   const minimalFields = !adminCatalog && parsedUrl.searchParams.get('fields') === 'id,title';
   const isDefaultQuery = !adminCatalog && !minimalFields && !query && !collection && !category && !stock && !homepage_section && !sort;
+  const version=catalogRevision;
   if (isDefaultQuery) {
     const cached = await redis.cacheGet('alleyrich:catalog:products:public2:all');
-    if (cached) return sendJson(res, 200, cached);
+    if (cached && version===catalogRevision) return sendJson(res, 200, cached);
   }
 
   const products = await getAllProducts();
@@ -2131,11 +2159,23 @@ async function handleGetProducts(req, res, parsedUrl) {
     count: filtered.length,
     products: adminCatalog ? filtered : (minimalFields ? filtered.map(({id, title}) => ({id, title})) : filtered.map(displayProduct))
   };
-  if (isDefaultQuery) {
+  if (isDefaultQuery && version===catalogRevision) {
     await redis.cacheSet('alleyrich:catalog:products:public2:all', responseData, 300);
   }
 
   return sendJson(res, 200, responseData);
+}
+
+function reservesVariant(order,id) {
+  return order?.inventoryReservedAt && !order.inventoryReleasedAt &&
+    !['Delivered','Cancelled','Refunded'].includes(order.orderStatus) &&
+    order.items?.some(item=>String(item.variantId)===String(id));
+}
+
+function validSellingPrice(value) {
+  const raw=String(value).trim();
+  const paise=Math.round(Number(raw)*100);
+  return /^\d+(?:\.\d{1,2})?$/.test(raw) && Number.isSafeInteger(paise) && paise>0;
 }
 
 // Serialize catalog writes within a worker so overlapping requests keep both changes.
@@ -2157,8 +2197,8 @@ async function changeProduct(req, res, operation, id) {
   if (quantities.some(q => q !== undefined && (!/^\d+$/.test(String(q)) || Number(q) > 2147483647))) {
     return sendJson(res, 400, { success: false, message: 'Enter a whole stock quantity of zero or more.' });
   }
-  if (prices.some(price => price != null && (!Number.isFinite(Number(price)) || Number(price) <= 0))) {
-    return sendJson(res, 400, { success: false, message: 'Enter a positive selling price.' });
+  if (prices.some(price => price != null && !validSellingPrice(price))) {
+    return sendJson(res,400,{success:false,message:'Enter a positive selling price with up to two decimal places.'});
   }
   const task = pendingCatalogWrite.then(() => operation(payload, res, id));
   pendingCatalogWrite = task.catch(() => {});
@@ -2166,7 +2206,16 @@ async function changeProduct(req, res, operation, id) {
 }
 
 async function publishCatalog(products) {
-  if (!writeJsonFile('products.json', { products }) && !db?.isConfigured && !supabase.isConfigured) {
+  if (db?.isConfigured) {
+    // The admin form was opened before intervening reservations. Never
+    // publish that whole snapshot to another worker or a customer.
+    await refreshStockCaches();
+    await redis.cacheDel('alleyrich:catalog:collections:all');
+    try { writeJsonFile('products.json',{products:await db.products.getAll()}); }
+    catch { console.warn('Catalog mirror refresh deferred'); }
+    return;
+  }
+  if (!writeJsonFile('products.json', { products }) && !supabase.isConfigured) {
     throw new Error('Catalog write failed');
   }
   memoryProducts = products;
@@ -2349,6 +2398,10 @@ async function handleUpdateProduct(payload, res, id) {
           return sendJson(res,409,{success:false,message:'Size already exists.'});
         if (current.variants.length === 1 && /^default( title)?$/i.test(current.variants[0].title)) {
           variant = current.variants[0];
+          if (String(change.convertFrom || '')!==String(variant.id) ||
+              Number(change.original)!==Number(variant.inventory_quantity ?? 0) ||
+              (!db?.isConfigured && (await getAllOrders()).some(row=>reservesVariant(row,variant.id))))
+            return sendJson(res,409,{success:false,message:'Reload stock and finish active orders before converting to sizes.'});
           variant.title = variant.size = title;
         } else {
           variant = {id:crypto.randomUUID(), sku:'AR-'+crypto.randomUUID(), title, size:title,
@@ -2589,6 +2642,8 @@ async function createCashfreeOrder(req, order) {
   if (!response.ok || !body.payment_session_id) {
     const error = new Error('Cashfree order creation failed');
     error.statusCode = response.status >= 400 && response.status < 500 ? 400 : 502;
+    // Timeouts, duplicate references and upstream failures can mean "accepted".
+    error.definitive = [400,401,403,422].includes(response.status);
     throw error;
   }
   return {
@@ -2596,6 +2651,28 @@ async function createCashfreeOrder(req, order) {
     cashfreeOrderId: body.cf_order_id || order.id,
     paymentSessionId: body.payment_session_id
   };
+}
+
+// Bind recovery to both the original request key and this order. Never put the
+// session or the plaintext token into order exports, backups or notifications.
+const recoverySecret = process.env.AUTH_SESSION_SECRET || crypto.randomBytes(32);
+function checkoutCredential(id,key) {
+  return crypto.createHmac('sha256',recoverySecret).update(JSON.stringify(['checkout',id,key])).digest('base64url');
+}
+
+async function recoverPaymentSession(order,key) {
+  const config = getCashfreeConfig();
+  const token = checkoutCredential(order.id,key);
+  if (!config || !isCheckoutTokenValid(order,token)) return null;
+  try {
+    const response = await cashfreeFetch(config,'/orders/'+encodeURIComponent(order.id));
+    if (!response.ok) return null;
+    const remote = await response.json();
+    if (remote.order_id !== order.id || remote.order_currency !== 'INR' ||
+        Math.round(Number(remote.order_amount)*100) !== Math.round(Number(order.total)*100) ||
+        remote.order_status !== 'ACTIVE' || !remote.payment_session_id) return null;
+    return {id:order.id,checkoutToken:token,paymentSessionId:remote.payment_session_id};
+  } catch { return null; }
 }
 
 // The browser, admin and signed webhook all settle against the same locked order.
@@ -2624,17 +2701,24 @@ async function settleCashfree(res, id, payment, webhook) {
     if (!/cashfree/i.test(order.paymentMethod) || !paymentMatches(order,payment))
       return {error:400,message:'Payment does not match this order.'};
     if (closedForPayment(order) || (order.paymentStatus==='Paid' && String(order.cashfreePaymentId)!==String(payment.cf_payment_id))) {
-      const paymentReview = {reference:String(payment.cf_payment_id),amount:Number(payment.payment_amount),receivedAt:new Date().toISOString()};
+      const paymentReviews = Array.isArray(order.paymentReviews) ? [...order.paymentReviews] :
+        order.paymentReview ? [order.paymentReview] : [];
+      const reference = String(payment.cf_payment_id);
+      if (paymentReviews.some(row=>row.reference===reference))
+        return {error:409,message:'Payment requires manual reconciliation.'};
+      const paymentReview = {reference,amount:Number(payment.payment_amount),receivedAt:new Date().toISOString(),state:'open'};
+      paymentReviews.push(paymentReview);
       if (client) {
-        await client.query("UPDATE orders SET raw_data=COALESCE(raw_data,'{}'::jsonb)||$1::jsonb,updated_at=NOW() WHERE id=$2",[JSON.stringify({paymentReview}),id]);
+        await client.query("UPDATE orders SET raw_data=COALESCE(raw_data,'{}'::jsonb)||$1::jsonb,updated_at=NOW() WHERE id=$2",[JSON.stringify({paymentReview,paymentReviews}),id]);
       } else {
         const rows = readJsonFile('orders.json',[]);
         const target = rows.find(row=>row.id===order.id);
         if (!target) throw Error('Missing order');
-        target.paymentReview=paymentReview;
+        Object.assign(target,{paymentReview,paymentReviews});
         if (!writeJsonFile('orders.json',rows)) throw Error('Payment review unavailable');
       }
       memoryOrders=null;
+      if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
       return {error:409,message:'Payment requires manual reconciliation.'};
     }
     if (order.paymentStatus === 'Paid') {
@@ -2847,7 +2931,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
       unitPricePaise = Math.round(Number(prod.price) * 100);
     }
 
-    if (!Number.isSafeInteger(unitPricePaise) || unitPricePaise < 0) {
+    if (!validSellingPrice(variant?.price ?? prod.price) || !Number.isSafeInteger(unitPricePaise) || unitPricePaise <= 0) {
       throw { statusCode: 400, message: 'A cart item has an invalid catalog price.' };
     }
 
@@ -2896,6 +2980,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
 
     const itemSubtotalPaise = unitPricePaise * qty;
     subtotalPaise += itemSubtotalPaise;
+    if (!Number.isSafeInteger(subtotalPaise)) throw {statusCode:400,message:'Invalid order amount.'};
 
     processedItems.push({
       id: prod.id,
@@ -3042,7 +3127,7 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
   const clientIp = security.getClientIp(req);
   const turnstileCheck = await security.verifyTurnstileToken(req.headers['cf-turnstile-response'] || '', clientIp);
   if (!turnstileCheck.success) {
-    return sendJson(res, 400, { success: false, message: turnstileCheck.message });
+    return sendJson(res, 400, { success: false, retrySameKey: true, message: turnstileCheck.message });
   }
   const createLimit = await redis.checkRateLimit(`order_create:${clientIp}`, 10, 300);
   if (!createLimit.allowed) {
@@ -3058,18 +3143,42 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
   const checkoutFingerprint = hashSecret(JSON.stringify([manual,isCheckout,payload]));
   async function replayOrder() {
     const cached = await redis.cacheGet('idempotency:'+idempotencyKey).catch(()=>null);
-    const record = typeof cached === 'string' ? JSON.parse(cached) : cached;
+    let record = typeof cached === 'string' ? JSON.parse(cached) : cached;
     const found = db?.isConfigured ? await db.orders.getByIdempotencyKey(idempotencyKey)
       : readJsonFile('orders.json',[]).find(row=>row.idempotency_key===idempotencyKey);
     if (!found && !record) return false;
     const order = found && db?.isConfigured ? await db.orders.getById(found.id) : found;
-    if (!order || order.checkoutFingerprint !== checkoutFingerprint || closedForPayment(order)) {
+    if (order && !closedForPayment(order) && order.checkoutFingerprint !== checkoutFingerprint) {
+      if (/cashfree/i.test(order.paymentMethod) && order.paymentStatus==='Pending' && db?.isConfigured) {
+        const expired = await mayReleasePaymentHold(order).catch(()=>false);
+        if (expired && await cancelUnpaidReservation(order)) {
+          sendJson(res,409,{success:false,restartCheckout:true,message:'The previous payment expired. Review the current order and try again.'});
+          return true;
+        }
+      }
+      sendJson(res,409,{success:false,retrySameKey:true,message:'A previous order is still on file. Check its status before changing the payment method or delivery details.'});
+      return true;
+    }
+    if (!order || closedForPayment(order)) {
       sendJson(res,409,{success:false,message:'This checkout has changed or closed. Review your order before trying again.'});
       return true;
     }
     const view = customerOrderView(order);
     if (order.paymentStatus === 'Pending' && /cashfree/i.test(order.paymentMethod)) {
       if (record?.id !== order.id || !record.paymentSessionId || !isCheckoutTokenValid(order,record.checkoutToken)) {
+        record = await recoverPaymentSession(order,idempotencyKey);
+        if (record) await redis.cacheSet('idempotency:'+idempotencyKey,record,1800).catch(()=>{});
+      }
+      if (!record) {
+        if (db?.isConfigured && await mayReleasePaymentHold(order).catch(()=>false) && await cancelUnpaidReservation(order)) {
+          sendJson(res,409,{success:false,restartCheckout:true,message:'Payment expired. Review your bag and try again.'});
+          return true;
+        }
+        const current=await loadPaymentOrder(order.id);
+        if (current?.paymentStatus==='Paid') {
+          sendJson(res,200,{success:true,idempotentReplay:true,orderId:order.id,order:customerOrderView(current)});
+          return true;
+        }
         sendJson(res,409,{success:false,retrySameKey:true,message:'Payment session unavailable for '+order.id+'. Check its status before placing another order.'});
         return true;
       }
@@ -3141,7 +3250,9 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
   if ((isCheckout || isCashfree) && payload.total != null && Math.round(Number(payload.total)*100) !== cart.total_paise + Number(payload.confirmedFeePaise||0))
     return sendJson(res,409,{success:false,message:'Your total changed. Review it before continuing.'});
   const orderId = generateOrderId();
-  const checkoutToken = crypto.randomBytes(32).toString('base64url');
+  const checkoutToken = checkoutCredential(orderId,idempotencyKey);
+  const recoveryCart=hashSecret(JSON.stringify([customer.email,customer.phone,
+    byVariant(cart.items).map(line=>[String(line.variantId),line.quantity])]));
   const identity = await getAuthenticatedIdentity(req);
 
   const newOrder = {
@@ -3163,6 +3274,7 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
     total_paise: cart.total_paise,
     idempotency_key: idempotencyKey || null,
     checkoutFingerprint,
+    ...(isCashfree ? {recoveryCart} : {}),
     discountCode: cart.coupon?.code || null,
     paymentMethod: isCashfree ? 'Cashfree Online Payment' : 'Cash on Delivery (COD)',
     paymentStatus: isCashfree ? 'Pending' : 'Pending COD',
@@ -3241,6 +3353,11 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
             throw {statusCode:409,message:'This size or price has changed. Please refresh your bag.'};
           }
         }
+        // Even a different client key must not duplicate an uncertain gateway
+        // creation. The variant locks serialize competing reservations.
+        const unresolved=await client.query("SELECT id FROM orders WHERE status='payment_pending' AND raw_data->>'recoveryCart'=$1 AND COALESCE(raw_data->>'cashfreeOrderId','')='' LIMIT 1",[recoveryCart]);
+        if (unresolved.rows?.length)
+          throw {statusCode:409,message:'A payment is still being confirmed. Check the previous order before retrying.'};
         // Record coupon usage in ledger
         if (cart.coupon) {
           await db.coupons.recordUsage({
@@ -3308,19 +3425,30 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
       gatewayOrder = await createCashfreeOrder(req, newOrder);
       if (!gatewayOrder.configured) throw Error('Payment unavailable');
     } catch (error) {
-      if (dbTxSucceeded) await cancelUnpaidReservation(newOrder);
-      else {
-        await releaseInventory(cart.items);
-        releaseLocalCoupon(newOrder);
+      if (!error.definitive && dbTxSucceeded) {
+        memoryOrders = null;
+        if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
+        const recovered = await recoverPaymentSession(newOrder,idempotencyKey);
+        if (!recovered)
+          return sendJson(res,503,{success:false,retrySameKey:true,orderId,
+            message:'Payment is unconfirmed for '+orderId+'. Retry this checkout or check the order status.'});
+        gatewayOrder={paymentSessionId:recovered.paymentSessionId,cashfreeOrderId:null};
+      } else {
+        if (dbTxSucceeded) await cancelUnpaidReservation(newOrder);
+        else {
+          await releaseInventory(cart.items);
+          releaseLocalCoupon(newOrder);
+        }
+        return sendJson(res,error.statusCode || 502,{success:false,restartCheckout:true,message:'Unable to initialise the payment gateway. Please try again.'});
       }
-      return sendJson(res,error.statusCode || 502,{success:false,restartCheckout:true,message:'Unable to initialise the payment gateway. Please try again.'});
     }
     newOrder.cashfreeOrderId = gatewayOrder.cashfreeOrderId;
     paymentSessionId = gatewayOrder.paymentSessionId;
     if (dbTxSucceeded && db && db.isConfigured && db.orders) {
-      await db.orders.create(newOrder).catch(e => {
-        console.warn('Failed to persist cashfreeOrderId to DB:', e.message);
-      });
+      // A webhook may have settled the order while the provider call was in flight.
+      await db.query("UPDATE orders SET raw_data=COALESCE(raw_data,'{}'::jsonb)||$1::jsonb WHERE id=$2",
+        [JSON.stringify({cashfreeOrderId:newOrder.cashfreeOrderId}),orderId])
+        .catch(()=>console.warn('Provider reference pending reconciliation',orderId));
     }
   }
 
@@ -3416,7 +3544,10 @@ async function handleUpdateOrder(req, res, id) {
   }
 
   if (shipmentWrites.has(String(id))) return sendJson(res,409,{success:false,message:'A shipment update is in progress.'});
-  const activeAwb = order.delhiveryWaybill || order.awb;
+  const activeAwb = !order.manualTracking && (order.delhiveryWaybill || order.awb);
+  if (shipmentConflict(order) || (activeAwb && payload.customer) ||
+      (order.paymentReview && (payload.trackingNumber || ['Shipped','Delivered'].includes(payload.orderStatus))))
+    return sendJson(res,409,{success:false,message:'Resolve the payment or shipment before updating this order.'});
   if (activeAwb && ((payload.trackingNumber !== undefined && String(payload.trackingNumber) !== String(activeAwb)) ||
       ['Processing','Pending','Cancelled'].includes(payload.orderStatus))) {
     return sendJson(res,409,{success:false,message:'Cancel the active Delhivery shipment before changing its waybill or resetting the order.'});
@@ -3514,7 +3645,11 @@ async function handleUpdateOrder(req, res, id) {
     order.status = nextCanonical;
   }
   if (payload.paymentMethod && payload.paymentMethod !== order.paymentMethod) return sendJson(res,409,{success:false,message:'The payment method cannot be changed after checkout.'});
-  if (payload.trackingNumber !== undefined) order.trackingNumber = cleanText(payload.trackingNumber, 80);
+  if (payload.trackingNumber !== undefined && !activeAwb) {
+    order.trackingNumber = cleanText(payload.trackingNumber,80);
+    order.manualTracking = !!order.trackingNumber;
+    order.awb = order.delhiveryWaybill = '';
+  }
   if (payload.customer && typeof payload.customer === 'object') {
     const allowedCustomerFields = ['name', 'phone', 'email', 'city', 'state', 'address', 'locality', 'pincode', 'country'];
     const customerPatch = {};
@@ -3530,7 +3665,7 @@ async function handleUpdateOrder(req, res, id) {
     try {
       const saved = await db.runInTransaction(async client => {
         const current = await db.orders.getById(id,client);
-        if (!current || new Date(current.updatedAt || 0).getTime() !== new Date(original.updatedAt || 0).getTime() ||
+        if (!current || shipmentConflict(current) || current.paymentReview && !original.paymentReview || new Date(current.updatedAt || 0).getTime() !== new Date(original.updatedAt || 0).getTime() ||
             ['status','paymentStatus','orderStatus','trackingNumber','inventoryReleasedAt']
               .some(field => (current[field] || '') !== (original[field] || ''))) return false;
         if (release) {
@@ -3584,6 +3719,21 @@ async function handleUpdateOrder(req, res, id) {
 const fulfillment = require('./lib/fulfillment');
 const shipmentWrites = new Set();
 
+function shipmentFile(id) { return 'booking-'+hashSecret(String(id))+'.json'; }
+function shipmentJournal(id) {
+  const key=shipmentFile(id);
+  if (!fs.existsSync(path.join(DATA_DIR,key))) return null;
+  return readJsonFile(key,null) || {unreadable:true};
+}
+// The carrier can accept a request before the local database commits. Consult
+// the shared journal under the same order lock as stock releases and deletes.
+function shipmentConflict(order) {
+  const entry=shipmentJournal(order.id);
+  if (!entry || entry.declined || entry.waybill && entry.waybill===order.lastCancelledShipment?.awb) return false;
+  return !!(entry.booking || entry.unreadable || entry.cancelling || entry.cancelAccepted ||
+    entry.waybill !== (order.delhiveryWaybill || order.awb || order.trackingNumber));
+}
+
 async function handleShipment(res, id, action) {
   const changing = action !== 'track';
   if (shipmentWrites.has(id)) return sendJson(res,409,{success:false,message:'Shipment update in progress. Refresh shortly.'});
@@ -3604,18 +3754,43 @@ async function handleShipment(res, id, action) {
         const orders = readJsonFile('orders.json',[]);
         order = orders.find(o => String(o.id) === id);
       }
+      if (order?.manualTracking)
+        return sendConflict('Manual tracking is recorded. Verify or clear it before using Delhivery.');
+      const journal = shipmentJournal(id);
+      if (journal?.booking || journal?.unreadable || (order && shipmentConflict(order) &&
+          (journal?.cancelAccepted || journal?.cancelling ? action!=='cancel' : action!=='book')))
+        return sendConflict('Reconcile the previous carrier operation before continuing.');
+      if (order?.paymentReview && action==='book') return sendConflict('Review the payment before dispatch.');
+      function sendConflict(message) { return {status:409,body:{success:false,message}}; }
       const result = await fulfillment.run(order, action, {
         ...delhivery,
         async createShipment(parcel) {
-          const key = 'booking-'+hashSecret(String(parcel.id))+'.json';
+          const key = shipmentFile(parcel.id);
           const previous = readJsonFile(key,null);
           if (previous?.waybill && previous.waybill!==parcel.lastCancelledShipment?.awb) return previous;
+          // Record intent before contacting the carrier, so a process crash
+          // between acceptance and the waybill write cannot release stock.
+          if (!writeJsonFile(key,{booking:true,startedAt:new Date().toISOString()}))
+            throw Error('Cannot record booking intent');
           const booked = await delhivery.createShipment(parcel);
+          if (!booked?.success && !booked?.uncertain && !writeJsonFile(key,{declined:true}))
+            throw Error('Cannot record booking rejection');
           if (booked?.success && booked.waybill) {
             accepted = booked.waybill;
             if (!writeJsonFile(key,booked)) throw Error('Unable to journal shipment');
           }
           return booked;
+        },
+        async cancelShipment(waybill) {
+          const key=shipmentFile(id);
+          if (journal?.cancelAccepted && journal.waybill===waybill) return {success:true};
+          if (!writeJsonFile(key,{waybill,cancelling:true})) throw Error('Cannot record cancellation');
+          const response=await delhivery.cancelShipment(waybill);
+          if (response?.success) {
+            accepted=waybill;
+            if (!writeJsonFile(key,{waybill,cancelAccepted:true})) throw Error('Cannot journal cancellation');
+          }
+          return response;
         }
       });
       if (action==='track' && result.body?.tracking?.status==='Delivered' && order.orderStatus==='Shipped' && db?.isConfigured) {
@@ -3644,10 +3819,8 @@ async function handleShipment(res, id, action) {
       return result;
     };
     const result = db?.isConfigured && changing ? await db.runInTransaction(execute) : await execute(null);
-    if (result.patch && action==='cancel') {
-      const file=path.join(DATA_DIR,'booking-'+hashSecret(String(id))+'.json');
-      try { fs.unlinkSync(file); } catch (err) { if(err.code!=='ENOENT') console.warn('Could not clear booking record',id); }
-    }
+    // Retain the cancellation journal. lastCancelledShipment makes it inert
+    // after commit. A new booking replaces it under the same database lock.
     if (result.patch) {
       memoryOrders = null;
       memoryOrdersLastFetch = 0;
@@ -3900,7 +4073,7 @@ async function handleShippingLabel(req, res, id) {
   let orders = await getAllOrders();
   let order = orders.find(o => String(o.id) === cleanId);
 
-  if (!order) {
+  if (!db?.isConfigured && !order) {
     const freshOrders = readJsonFile('orders.json', []);
     order = freshOrders.find(o => String(o.id) === cleanId);
     if (order) {
@@ -3914,7 +4087,7 @@ async function handleShippingLabel(req, res, id) {
   if (!order && cleanId.startsWith('awb-')) {
     const rawAwb = cleanId.replace('awb-', '').trim();
     order = orders.find(o => o.trackingNumber === rawAwb || o.delhiveryWaybill === rawAwb);
-    if (!order) {
+    if (!db?.isConfigured && !order) {
       const freshOrders = readJsonFile('orders.json', []);
       order = freshOrders.find(o => o.trackingNumber === rawAwb || o.delhiveryWaybill === rawAwb);
       if (order) {
@@ -3928,7 +4101,7 @@ async function handleShippingLabel(req, res, id) {
   // If still not found, check if id is a waybill directly
   if (!order) {
     order = orders.find(o => o.trackingNumber === cleanId || o.delhiveryWaybill === cleanId);
-    if (!order) {
+    if (!db?.isConfigured && !order) {
       const freshOrders = readJsonFile('orders.json', []);
       order = freshOrders.find(o => o.trackingNumber === cleanId || o.delhiveryWaybill === cleanId);
       if (order) {
@@ -3939,6 +4112,8 @@ async function handleShippingLabel(req, res, id) {
     }
   }
 
+  if (order && (order.manualTracking || shipmentConflict(order) || order.paymentReview))
+    return sendJson(res,409,{success:false,message:'Resolve the shipment and payment before printing a carrier label.'});
   let waybill = (order && (order.trackingNumber || order.delhiveryWaybill))
     ? String(order.trackingNumber || order.delhiveryWaybill).trim()
     : (cleanId.startsWith('awb-') ? cleanId.replace('awb-', '').trim() : (/^\d{10,}$/.test(cleanId) ? cleanId : ''));
@@ -4265,6 +4440,8 @@ async function handleDeleteOrder(req, res, id) {
   if (!order) {
     return sendJson(res, 404, { success: false, message: 'Order not found' });
   }
+  if (order.paymentReview || shipmentConflict(order))
+    return sendJson(res,409,{success:false,message:'Unresolved payment or carrier event. Keep this order for reconciliation.'});
   if (shipmentWrites.has(String(id)) || order.delhiveryWaybill || order.trackingNumber || order.awb) {
     return sendJson(res,409,{success:false,message:'Resolve the active shipment before deleting this order.'});
   }
@@ -4289,23 +4466,32 @@ async function handleDeleteOrder(req, res, id) {
     });
   }
   const filtered = orders.filter(o => String(o.id) !== String(id));
-  if (!writeJsonFile('orders.json', filtered) && process.env.ALLOW_JSON_FALLBACK !== 'false' && !db?.isConfigured) {
-    return sendJson(res, 500, { success: false, message: 'Unable to delete order.' });
-  }
-  if (order?.inventoryReservedAt && !order.inventoryReleasedAt) {
-    await releaseInventory(order.items);
-  }
-  memoryOrders = filtered;
-  memoryOrdersLastFetch = Date.now();
-  if (db && db.isConfigured && db.orders && typeof db.orders.delete === 'function') {
+  if (db?.isConfigured) {
     try {
-      await db.orders.delete(id);
-    } catch (e) {
-      console.warn('DB order delete warning:', e.message);
-      if (process.env.ALLOW_JSON_FALLBACK === 'false') {
-        return sendJson(res, 500, { success: false, message: 'Unable to delete order from database.' });
-      }
+      const deleted=await db.runInTransaction(async client=>{
+        const row=await db.orders.getById(id,client);
+        if (!row || row.archivedAt || row.paymentReview || shipmentConflict(row) ||
+            row.trackingNumber || row.delhiveryWaybill || row.awb || row.paymentStatus==='Paid' ||
+            ['paid','fulfilled'].includes(row.status) || row.inventoryReservedAt && !row.inventoryReleasedAt) return false;
+        // Keep the merchant reference reachable by late webhooks. A new
+        // payment exception makes an archived order visible to staff again.
+        if (/cashfree/i.test(row.paymentMethod)) {
+          if (row.paymentStatus==='Pending') return false;
+          const result=await client.query("UPDATE orders SET raw_data=COALESCE(raw_data,'{}'::jsonb)||$2::jsonb,updated_at=NOW() WHERE id=$1",
+            [id,JSON.stringify({archivedAt:new Date().toISOString()})]);
+          return result.rowCount===1;
+        }
+        return db.orders.delete(id,client);
+      });
+      if (!deleted) return sendJson(res,409,{success:false,message:'Order changed. Refresh before deleting.'});
+    } catch {
+      return sendJson(res,503,{success:false,message:'Order deletion failed. Refresh and retry.'});
     }
+    memoryOrders=null;
+    memoryOrdersLastFetch=0;
+    if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
+  } else if (!writeJsonFile('orders.json',filtered)) {
+    return sendJson(res,500,{success:false,message:'Unable to delete order.'});
   }
   await deleteOrderFromSupabase(id);
 
@@ -5114,59 +5300,68 @@ async function appHandler(req, res) {
         })) });
       }
 
-      // POST /api/admin/collections (Create Collection)
-      if (req.method === 'POST' && apiRoute === 'collections') {
-        const payload = await parseBody(req);
-        const handle = String(payload.handle || payload.title || '').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-        if (!handle || !String(payload.title || '').trim()) return sendJson(res,400,{success:false,message:'Enter a title and URL handle.'});
-        if (Object.hasOwn(require('./assets/js/catalog-match').labels,handle) || collections.some(c => c.handle.toLowerCase() === handle))
-          return sendJson(res,409,{success:false,message:'This collection URL already exists.'});
-        const newCollection = {
-          id: Date.now(),
-          title: payload.title || 'New Streetwear Drop',
-          handle,
-          description: payload.description || '',
-          published_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-          image: payload.image ? { src: payload.image } : { src: '/assets/photo-pending.svg' },
-          products_count: Number(payload.products_count) || 0
-        };
-        collections.unshift(newCollection);
-        if (!writeJsonFile('collections.json', { collections })) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
-        await redis.cacheDel('alleyrich:catalog:collections:*');
-        return sendJson(res, 201, { success: true, collection: newCollection });
-      }
-
-      // PUT /api/admin/collections/:id (Update Collection)
-      if (req.method === 'PUT') {
-        const id = apiRoute.replace('collections/', '');
-        const payload = await parseBody(req);
-        const col = collections.find(c => String(c.id) === String(id) || c.handle === id);
-        if (!col) return sendJson(res, 404, { success: false, message: 'Collection not found' });
-
-        if (payload.title) col.title = payload.title;
-        if (payload.handle) col.handle = payload.handle;
-        if (payload.description !== undefined) col.description = payload.description;
-        if (payload.image) col.image = { src: payload.image };
-        if (payload.products_count !== undefined) col.products_count = Number(payload.products_count);
-        col.updated_at = new Date().toISOString();
-
-        if (!writeJsonFile('collections.json', { collections })) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
-        await redis.cacheDel('alleyrich:catalog:collections:*');
-        return sendJson(res, 200, { success: true, collection: col });
-      }
-
-      // DELETE /api/admin/collections/:id (Delete Collection)
-      if (req.method === 'DELETE') {
-        const id = apiRoute.replace('collections/', '');
-        const filtered = collections.filter(c => String(c.id) !== String(id) && c.handle !== id);
-        if (filtered.length === collections.length) {
-          return sendJson(res, 404, { success: false, message: 'Collection not found' });
+      if (!['POST','PUT','DELETE'].includes(req.method)) return sendJson(res,405,{success:false});
+      const payload=req.method==='DELETE' ? {} : await parseBody(req);
+      return withFileWriter('collections',res,async()=>{
+        const {collections=[]}=readJsonFile('collections.json',{collections:[]});
+        if (req.method === 'POST' && apiRoute === 'collections') {
+          const handle = String(payload.handle || payload.title || '').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+          if (!handle || !String(payload.title || '').trim()) return sendJson(res,400,{success:false,message:'Enter a title and URL handle.'});
+          if (Object.hasOwn(require('./assets/js/catalog-match').labels,handle) || collections.some(c => c.handle.toLowerCase() === handle))
+            return sendJson(res,409,{success:false,message:'This collection URL already exists.'});
+          const newCollection = {
+            id: Date.now(),
+            title: payload.title || 'New Streetwear Drop',
+            handle,
+            description: payload.description || '',
+            published_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            image: payload.image ? { src: payload.image } : { src: '/assets/photo-pending.svg' },
+            products_count: Number(payload.products_count) || 0
+          };
+          collections.unshift(newCollection);
+          if (!writeJsonFile('collections.json', { collections })) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
+          await redis.cacheDel('alleyrich:catalog:collections:*');
+          return sendJson(res, 201, { success: true, collection: newCollection });
         }
-        if (!writeJsonFile('collections.json', { collections: filtered })) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
-        await redis.cacheDel('alleyrich:catalog:collections:*');
-        return sendJson(res, 200, { success: true, message: 'Collection deleted' });
-      }
+
+        // PUT /api/admin/collections/:id (Update Collection)
+        if (req.method === 'PUT') {
+          const id = apiRoute.replace('collections/', '');
+          const col = collections.find(c => String(c.id) === String(id) || c.handle === id);
+          if (!col) return sendJson(res, 404, { success: false, message: 'Collection not found' });
+
+          if (payload.title) col.title = payload.title;
+          if (payload.handle !== undefined) {
+            const handle=String(payload.handle || '').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+            if (!handle) return sendJson(res,400,{success:false,message:'Enter a URL handle.'});
+            if (handle!==col.handle && (Object.hasOwn(require('./assets/js/catalog-match').labels,handle) ||
+                collections.some(c=>c!==col && c.handle.toLowerCase()===handle)))
+              return sendJson(res,409,{success:false,message:'This collection URL already exists.'});
+            col.handle=handle;
+          }
+          if (payload.description !== undefined) col.description = payload.description;
+          if (payload.image) col.image = { src: payload.image };
+          if (payload.products_count !== undefined) col.products_count = Number(payload.products_count);
+          col.updated_at = new Date().toISOString();
+
+          if (!writeJsonFile('collections.json', { collections })) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
+          await redis.cacheDel('alleyrich:catalog:collections:*');
+          return sendJson(res, 200, { success: true, collection: col });
+        }
+
+        // DELETE /api/admin/collections/:id (Delete Collection)
+        if (req.method === 'DELETE') {
+          const id = apiRoute.replace('collections/', '');
+          const filtered = collections.filter(c => String(c.id) !== String(id) && c.handle !== id);
+          if (filtered.length === collections.length) {
+            return sendJson(res, 404, { success: false, message: 'Collection not found' });
+          }
+          if (!writeJsonFile('collections.json', { collections: filtered })) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
+          await redis.cacheDel('alleyrich:catalog:collections:*');
+          return sendJson(res, 200, { success: true, message: 'Collection deleted' });
+        }
+      });
     }
 
     // 4. Orders CRUD
@@ -5233,7 +5428,7 @@ async function appHandler(req, res) {
                   minOrderValue: c.min_order_paise !== undefined ? Number(c.min_order_paise) / 100 : Number(match.minOrderValue || 0),
                   maxDiscount: c.max_discount_paise !== undefined ? Number(c.max_discount_paise) / 100 : Number(match.maxDiscount || 0),
                   usageCount: Number(c.usage_count ?? match.usageCount ?? 0),
-                  usageLimit: c.global_usage_limit ?? match.usageLimit ?? null,
+                  usageLimit: c.global_usage_limit === undefined ? (match.usageLimit ?? null) : c.global_usage_limit,
                   perUserLimit: Number(c.per_user_limit ?? match.perUserLimit ?? 1),
                   isActive: c.is_active !== false,
                   expiresAt: c.expires_at || match.expiresAt || null,
@@ -5300,6 +5495,14 @@ async function appHandler(req, res) {
             [payload.minOrderValue,payload.maxDiscount].some(n=>n!=null && (!Number.isFinite(Number(n)) || Number(n)<0)) ||
             (payload.expiresAt && !Number.isFinite(Date.parse(payload.expiresAt))))
           return sendJson(res,400,{success:false,message:'Invalid discount update.'});
+        for (const field of ['usageLimit','perUserLimit']) {
+          if (!Object.hasOwn(payload,field)) continue;
+          const limit=payload[field];
+          if (limit===null && field==='usageLimit') {discount[field]=null;continue;}
+          if (!Number.isSafeInteger(Number(limit)) || Number(limit)<1 || Number(limit)>2147483647)
+            return sendJson(res,400,{success:false,message:'Enter a positive whole usage limit.'});
+          discount[field]=Number(limit);
+        }
         if (payload.isActive !== undefined) discount.isActive = payload.isActive;
         if (payload.value !== undefined) discount.value = Number(payload.value);
         if (payload.minOrderValue !== undefined) discount.minOrderValue = Number(payload.minOrderValue);
@@ -5397,7 +5600,7 @@ async function appHandler(req, res) {
         const totals = customerOrderTotals(await getAllOrders());
         let filtered = customers.map(customer=>{
           const row = totals.get(String(customer.email || '').trim().toLowerCase());
-          return row ? {...customer,ordersCount:row.ordersCount,totalSpent:row.spentPaise/100} : customer;
+          return {...customer,ordersCount:row?.ordersCount ?? 0,totalSpent:(row?.spentPaise ?? 0)/100};
         });
         if (query) {
           filtered = filtered.filter(c =>
@@ -6373,13 +6576,13 @@ async function appHandler(req, res) {
           const rdsProfile = await db.customers.getByEmail(email) || await db.customers.getById(authedUser.id);
           if (rdsProfile) {
             if (rdsProfile.name) authedUser.name = rdsProfile.name;
-            if (rdsProfile.phone) authedUser.phone = rdsProfile.phone;
-            if (rdsProfile.address) authedUser.address = rdsProfile.address;
-            if (rdsProfile.locality) authedUser.locality = rdsProfile.locality;
-            if (rdsProfile.city) authedUser.city = rdsProfile.city;
-            if (rdsProfile.state) authedUser.state = rdsProfile.state;
-            if (rdsProfile.pincode) authedUser.pincode = rdsProfile.pincode;
-            if (rdsProfile.country) authedUser.country = rdsProfile.country;
+            if (rdsProfile.phone != null) authedUser.phone = rdsProfile.phone;
+            if (rdsProfile.address != null) authedUser.address = rdsProfile.address;
+            if (rdsProfile.locality != null) authedUser.locality = rdsProfile.locality;
+            if (rdsProfile.city != null) authedUser.city = rdsProfile.city;
+            if (rdsProfile.state != null) authedUser.state = rdsProfile.state;
+            if (rdsProfile.pincode != null) authedUser.pincode = rdsProfile.pincode;
+            if (rdsProfile.country != null) authedUser.country = rdsProfile.country;
             if (Array.isArray(rdsProfile.wishlist)) authedUser.wishlist = rdsProfile.wishlist;
             if (Array.isArray(rdsProfile.cart)) authedUser.cart = rdsProfile.cart;
           }
@@ -6646,13 +6849,13 @@ async function appHandler(req, res) {
             const rdsProfile = await db.customers.getByEmail(email) || await db.customers.getById(localCust.id);
             if (rdsProfile) {
               if (rdsProfile.name && (localCust.name === 'Storefront Member' || !localCust.name)) localCust.name = rdsProfile.name;
-              if (rdsProfile.phone) localCust.phone = rdsProfile.phone;
-              if (rdsProfile.address) localCust.address = rdsProfile.address;
-              if (rdsProfile.locality) localCust.locality = rdsProfile.locality;
-              if (rdsProfile.city) localCust.city = rdsProfile.city;
-              if (rdsProfile.state) localCust.state = rdsProfile.state;
-              if (rdsProfile.pincode) localCust.pincode = rdsProfile.pincode;
-              if (rdsProfile.country) localCust.country = rdsProfile.country;
+              if (rdsProfile.phone != null) localCust.phone = rdsProfile.phone;
+              if (rdsProfile.address != null) localCust.address = rdsProfile.address;
+              if (rdsProfile.locality != null) localCust.locality = rdsProfile.locality;
+              if (rdsProfile.city != null) localCust.city = rdsProfile.city;
+              if (rdsProfile.state != null) localCust.state = rdsProfile.state;
+              if (rdsProfile.pincode != null) localCust.pincode = rdsProfile.pincode;
+              if (rdsProfile.country != null) localCust.country = rdsProfile.country;
               if (Array.isArray(rdsProfile.wishlist)) {
                 localCust.wishlist = rdsProfile.wishlist;
               }
@@ -6664,7 +6867,7 @@ async function appHandler(req, res) {
         }
 
         // Hydrate cart from Redis distributed cache if available
-        try {
+        if (!db?.isConfigured) try {
           let redisCart = await redis.getUserCart(email);
           if (redisCart === null) redisCart = await redis.getUserCart(localCust.id);
           if (redisCart !== null && Array.isArray(redisCart)) {
@@ -6673,7 +6876,7 @@ async function appHandler(req, res) {
         } catch (e) {}
 
         // Full profile hydration from Supabase PostgreSQL
-        if (supabase.isConfigured) {
+        if (!db?.isConfigured && supabase.isConfigured) {
           try {
             const supaProfile = await supabase.profiles.getByEmail(email) || await supabase.profiles.get(localCust.id, email);
             if (supaProfile) {
@@ -7152,13 +7355,13 @@ async function appHandler(req, res) {
           const rdsProfile = await db.customers.getByEmail(customer.email) || (customer.id ? await db.customers.getById(customer.id) : null);
           if (rdsProfile) {
             if (rdsProfile.name && (customer.name === 'Storefront Member' || !customer.name)) customer.name = rdsProfile.name;
-            if (rdsProfile.phone) customer.phone = rdsProfile.phone;
-            if (rdsProfile.address) customer.address = rdsProfile.address;
-            if (rdsProfile.locality) customer.locality = rdsProfile.locality;
-            if (rdsProfile.city) customer.city = rdsProfile.city;
-            if (rdsProfile.state) customer.state = rdsProfile.state;
-            if (rdsProfile.pincode) customer.pincode = rdsProfile.pincode;
-            if (rdsProfile.country) customer.country = rdsProfile.country;
+            if (rdsProfile.phone != null) customer.phone = rdsProfile.phone;
+            if (rdsProfile.address != null) customer.address = rdsProfile.address;
+            if (rdsProfile.locality != null) customer.locality = rdsProfile.locality;
+            if (rdsProfile.city != null) customer.city = rdsProfile.city;
+            if (rdsProfile.state != null) customer.state = rdsProfile.state;
+            if (rdsProfile.pincode != null) customer.pincode = rdsProfile.pincode;
+            if (rdsProfile.country != null) customer.country = rdsProfile.country;
             if (Array.isArray(rdsProfile.wishlist)) {
               customer.wishlist = rdsProfile.wishlist;
             }
@@ -7170,7 +7373,7 @@ async function appHandler(req, res) {
       }
 
       // Merge latest cart from Redis cache
-      try {
+      if (!db?.isConfigured) try {
         let redisCart = await redis.getUserCart(customer.email);
         if (redisCart === null && customer.id) redisCart = await redis.getUserCart(customer.id);
         if (redisCart !== null && Array.isArray(redisCart)) {
@@ -7179,7 +7382,7 @@ async function appHandler(req, res) {
       } catch (e) {}
 
       // Merge latest cloud wishlist, address, locality, country & cart from Supabase
-      if (supabase.isConfigured && (customer.id || customer.email)) {
+      if (!db?.isConfigured && supabase.isConfigured) {
         try {
           const supaProfile = await supabase.profiles.getByEmail(customer.email) || (customer.id ? await supabase.profiles.get(customer.id, customer.email) : null);
           if (supaProfile) {
@@ -7239,7 +7442,7 @@ async function appHandler(req, res) {
       }
 
       if (payload.name) customer.name = payload.name;
-      if (payload.phone) customer.phone = payload.phone;
+      if (payload.phone !== undefined) customer.phone = payload.phone;
       if (payload.city !== undefined) customer.city = payload.city;
       if (payload.state !== undefined) customer.state = payload.state;
       if (payload.address !== undefined) customer.address = payload.address;
@@ -7258,7 +7461,7 @@ async function appHandler(req, res) {
       if (db?.isConfigured) {
         try {
           const saved = await db.customers.upsert({...customer, cart:undefined, password_hash:undefined,
-            wishlist:Array.isArray(payload.wishlist) ? payload.wishlist : undefined});
+            wishlist:Array.isArray(payload.wishlist) ? payload.wishlist : undefined},{profileFields:Object.keys(payload)});
           if (!saved) throw Error('Profile not saved');
           customer.id = saved.id;
           if (Array.isArray(payload.wishlist) && customer.email)
@@ -7921,7 +8124,9 @@ async function appHandler(req, res) {
       if (!identity) return sendJson(res, 401, { success: false, message: 'Not authenticated' });
       const userId = identity.id;
       const email = identity.email;
-      if (!Array.isArray(payload.cart) || payload.cart.length > 100 ||
+      if (Array.isArray(payload.cart) && payload.cart.length > MAX_CART_ITEMS)
+        return sendJson(res,400,{success:false,message:'Your bag allows up to '+MAX_CART_ITEMS+' lines. Remove an item and try again.'});
+      if (!Array.isArray(payload.cart) ||
           payload.cart.some(i => !i || (!i.id && !i.handle) || !Number.isSafeInteger(Number(i.quantity)) || Number(i.quantity) < 1 || Number(i.quantity) > MAX_QTY_PER_ITEM))
         return sendJson(res,400,{success:false,message:'Invalid bag contents.'});
       const cart = payload.cart;
@@ -7969,6 +8174,15 @@ async function appHandler(req, res) {
       const email = identity.email;
 
       const lookupId = userId || email;
+      if (db?.isConfigured) {
+        try {
+          const profile=await db.customers.getByEmail(email) || await db.customers.getById(lookupId);
+          const cart=Array.isArray(profile?.cart) ? profile.cart : [];
+          return sendJson(res,200,{success:true,count:cart.length,cart});
+        } catch {
+          return sendJson(res,503,{success:false,message:'Your bag is temporarily unavailable.'});
+        }
+      }
       let cart = await redis.getUserCart(lookupId);
       if (!cart && email) {
         cart = await redis.getUserCart(email);
@@ -7979,14 +8193,6 @@ async function appHandler(req, res) {
         const cust = customers.find(c => String(c.id) === String(lookupId) || (email && c.email && c.email.toLowerCase() === email.toLowerCase()));
         if (cust && Array.isArray(cust.cart)) cart = cust.cart;
 
-        if (db && db.isConfigured) {
-          try {
-            const rdsCust = await db.customers.getByEmail(email) || await db.customers.getById(lookupId);
-            if (rdsCust && Array.isArray(rdsCust.cart)) {
-              cart = rdsCust.cart;
-            }
-          } catch (e) {}
-        }
 
         if (!db?.isConfigured && supabase.isConfigured) {
           try {
@@ -8324,6 +8530,7 @@ if (!process.env.VERCEL && require.main === module) {
           memoryOrdersLastFetch = 0;
         }
         if (msg?.type === 'catalog-updated') {
+          catalogRevision++;
           memoryProducts = null;
           memoryProductsLastFetch = 0;
           redis.clearLocalCatalog();

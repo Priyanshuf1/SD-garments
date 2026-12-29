@@ -9,6 +9,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      labels:
+        org.opencontainers.image.revision: "${RELEASE_SHA:-local}"
     container_name: alleyrich-storefront
     restart: always
     ports:
@@ -17,6 +19,11 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - TRUST_PROXY=true
+      - ALLOW_JSON_FALLBACK=false
+      - TURNSTILE_ENABLED=${TURNSTILE_ENABLED:-false}
+      - TURNSTILE_SITE_KEY=${TURNSTILE_SITE_KEY:-}
+      - TURNSTILE_SECRET_KEY=${TURNSTILE_SECRET_KEY:-}
+      - TURNSTILE_FAIL_MODE=closed
       - DB_TYPE=postgres
       - DATABASE_URL=postgres://${DB_USER:-alleyrich_admin}:${DB_PASSWORD:?Set DB_PASSWORD}@postgres:5432/${DB_NAME:-alleyrich_production}?sslmode=disable
       - DB_HOST=postgres

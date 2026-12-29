@@ -79,9 +79,8 @@ for attempt in 1 2 3; do
     rm -f -- files.tar.gz
     sleep 1
   elif [[ $tar_rc -eq 1 ]]; then
-    echo "WARNING: tar reported file change on final attempt $attempt/3; validating archive integrity..." >&2
-    tar_ok=1
-    break
+    echo "ERROR: Source changed on all three attempts. Previous backups retained." >&2
+    exit 1
   else
     echo "ERROR: tar failed with exit code $tar_rc" >&2
     exit "$tar_rc"

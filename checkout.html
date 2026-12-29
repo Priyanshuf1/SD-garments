@@ -349,6 +349,7 @@
     let selectedPayment = onlineEnabled ? 'cashfree' : 'cod';
     let paymentBusy = false;
     let lastRequest = '', resumed = false, extraFeePaise = 0;
+    let intentSent = false;
     const paymentDialog = document.getElementById('cashfree-modal');
     const payMessage = document.getElementById('pay-message');
     paymentDialog.addEventListener('cancel',event => { if (paymentBusy) event.preventDefault(); });
@@ -362,7 +363,7 @@
       if (mode !== selectedPayment) resetCheckoutIdempotency();
       selectedPayment = mode;
       document.getElementById('pay-' + mode + '-input').checked = true;
-      if (checkoutItems.length) refreshQuote();
+      if (!resumed && checkoutItems.length) refreshQuote();
       document.getElementById('opt-cashfree').classList.toggle('active', mode === 'cashfree');
       document.getElementById('opt-cod').classList.toggle('active', mode === 'cod');
       document.getElementById('btn-submit-order').textContent = mode === 'cashfree' ? 'COMPLETE ORDER & PAY' : 'CONFIRM CASH ON DELIVERY ORDER';
@@ -431,10 +432,13 @@
       }
       try {
         const stored = JSON.parse(sessionStorage.getItem('ar_pending_checkout'));
-        if (stored && stored.cart===cartSnapshot && stored.until>Date.now() &&
-            stored.mode===selectedPayment && (!methodParam || methodParam!=='cod')) {
+        if (stored && stored.cart===cartSnapshot && stored.until>Date.now() && stored.key &&
+            (stored.mode==='cod' || (stored.mode==='cashfree' && onlineEnabled))) {
           checkoutIdempotencyKey=stored.key;
-          resumed=true;
+          intentSent = resumed = true;
+          selectedPayment=stored.mode;
+          selectPayment(stored.mode);
+          extraFeePaise=stored.extraFeePaise || 0;
           quote=stored.quote;
           checkoutItems=quote.items;
           appliedDiscountCode=quote.coupon?.code || '';
@@ -482,6 +486,7 @@
         fees.hidden = !(next.tax || next.cod_fee);
         fees.textContent = 'Tax and fees: Rs. ' + (next.tax + next.cod_fee).toLocaleString('en-IN');
         notice.textContent = code && !next.coupon ? 'This code does not apply to your bag.' : '';
+        if (extraFeePaise) notice.textContent='Additional COD fee ₹'+extraFeePaise/100;
         renderSummary();
         return true;
       } catch (error) {
@@ -538,7 +543,7 @@
 
       const escChk = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       container.innerHTML = checkoutItems.map(item => {
-        const price = Number(item.price || item.variants?.[0]?.price || 1899);
+        const price = Number(item.price ?? item.variants?.[0]?.price ?? 0);
         const qty = Number(item.quantity || 1);
         subtotal += price * qty;
         const img = escChk(item.image || item.images?.[0]?.src || '/assets/photo-pending.svg');
@@ -561,7 +566,7 @@
       }
 
       const shippingFee = quote.shipping;
-      const total = quote.total;
+      const total = (quote.total_paise + extraFeePaise)/100;
 
       document.getElementById('chk-subtotal').textContent = `Rs. ${subtotal.toLocaleString('en-IN')}`;
       const shipEl = document.getElementById('chk-shipping');
@@ -610,11 +615,14 @@
     }
 
     let checkoutIdempotencyKey = generateIdempKey();
-    function resetCheckoutIdempotency() {
-      try { sessionStorage.removeItem('ar_pending_checkout'); } catch {}
-      resumed = false;
+    function resetCheckoutIdempotency(definitive=false) {
+      if (definitive) intentSent=false;
+      if (!intentSent) {
+        try { sessionStorage.removeItem('ar_pending_checkout'); } catch {}
+        checkoutIdempotencyKey = generateIdempKey();
+      }
+      resumed=false;
       extraFeePaise=0;
-      checkoutIdempotencyKey = generateIdempKey();
       currentCreatedOrderId = cashfreePaymentSessionId = checkoutVerificationToken = null;
     }
 
@@ -714,10 +722,14 @@
 
       try {
         const authToken = window.AuthEngine?.getToken?.() || localStorage.getItem('alleyrich_token');
-        try {
-          sessionStorage.setItem('ar_pending_checkout',JSON.stringify({cart:cartSnapshot,mode:selectedPayment,
-            key:checkoutIdempotencyKey,quote,until:Date.now()+30*60*1000}));
-        } catch {}
+        const previouslySent=intentSent;
+        intentSent=true;
+        if (!previouslySent) {
+          try {
+            sessionStorage.setItem('ar_pending_checkout',JSON.stringify({cart:cartSnapshot,mode:selectedPayment,
+              key:checkoutIdempotencyKey,quote,extraFeePaise,until:Date.now()+24*60*60*1000}));
+          } catch {}
+        }
         const res = await fetch('/api/checkout/create-order', {
           method: 'POST',
           credentials: 'same-origin',
@@ -758,7 +770,9 @@
             window.location.href = `/order-success?orderId=${currentCreatedOrderId}`;
           }
         } else {
-          if (!data.retrySameKey && (res.status < 500 || data.restartCheckout)) resetCheckoutIdempotency();
+          if (data.restartCheckout || (!data.retrySameKey && res.status < 500 && ![408,429].includes(res.status)))
+            resetCheckoutIdempotency(true);
+          else resumed=intentSent;
           if (data.feePaise && selectedPayment==='cod') {
             if (confirm('COD adds ₹'+data.feePaise/100+'. Total ₹'+(quote.total_paise+data.feePaise)/100+'. Accept this fee and submit again to confirm?')) {
               extraFeePaise=data.feePaise;
@@ -770,6 +784,7 @@
           alert('Failed to create order: ' + (data.message || 'Unknown error'));
         }
       } catch (err) {
+        resumed=intentSent;
         alert('Order processing error: ' + err.message);
       } finally {
         submitting = false;

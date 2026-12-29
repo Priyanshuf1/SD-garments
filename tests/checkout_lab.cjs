@@ -49,7 +49,10 @@ async function start(port = 0) {
         return Response.json({cf_order_id:'cf-'+id,payment_session_id:session});
       }
       const id = route.split('/')[3];
-      if (gateway.has(id) && route === '/pg/orders/'+id) return Response.json({order_id:id,order_status:gateway.get(id).status || 'ACTIVE'});
+      if (gateway.has(id) && route === '/pg/orders/'+id) {
+        const state=gateway.get(id);
+        return Response.json({...state.order,payment_session_id:state.session,order_status:state.status || 'ACTIVE'});
+      }
       if (route.endsWith('/payments') && gateway.has(id)) return Response.json(gateway.get(id).attempts);
     }
     if (target.hostname === 'api.brevo.com') {

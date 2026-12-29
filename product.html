@@ -1242,7 +1242,7 @@
           "@type": "Offer",
           "url": `https://alleyrich.com/products/${currentProduct.handle}`,
           "priceCurrency": "INR",
-          "price": parseFloat(((currentProduct.variants && currentProduct.variants[0]) || {}).price ?? currentProduct.price ?? 1000),
+          "price": parseFloat((currentProduct.variants?.find(v=>v.available!==false && Number(v.inventory_quantity)>0) || currentProduct.variants?.[0] || {}).price ?? currentProduct.price ?? 0),
           "availability": (currentProduct.variants || []).some(v => v.available !== false && Number(v.inventory_quantity) > 0) ? "https://schema.org/InStock" : "https://schema.org/OutOfStock"
         }
       });
@@ -1260,7 +1260,7 @@
 
       const formatCurrency = (val) => '₹ ' + Number(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-      const defaultVariant = (currentProduct.variants && currentProduct.variants[0]) || {};
+      const defaultVariant = currentProduct.variants?.find(v=>v.available!==false && Number(v.inventory_quantity)>0) || currentProduct.variants?.[0] || {};
       const basePrice = parseFloat(defaultVariant.price ?? currentProduct.price ?? 1000);
       const rawBaseCompare = defaultVariant.compare_at_price !== undefined ? defaultVariant.compare_at_price : currentProduct.compare_at_price;
       const baseComparePrice = (rawBaseCompare !== undefined && rawBaseCompare !== null && rawBaseCompare !== '') ? parseFloat(rawBaseCompare) : 0;

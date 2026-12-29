@@ -45,5 +45,16 @@ test -d "$1"
 # 5. Damaged backup must still be rejected on restore.
 if bash scripts/backup_db.sh restore-files "$1" "$tmp/bad" 2>/dev/null; then exit 1; fi
 test ! -e "$tmp/bad"
+# A readable but unstable final generation must never be published.
+before=$(find "$BACKUP_DIR" -maxdepth 1 -name 'alleyrich-*' | sort)
+tar() {
+  command tar "$@" || return $?
+  if [[ $1 == -C ]]; then return 1; fi
+}
+export -f tar
+if PRUNE_BACKUPS=yes bash scripts/backup_db.sh files-only; then exit 1; fi
+unset -f tar
+test "$before" = "$(find "$BACKUP_DIR" -maxdepth 1 -name 'alleyrich-*' | sort)"
+! compgen -G "$BACKUP_DIR/.partial.*" || exit 1
 
 echo "PASS failed dump, trap cleanup, otps exclusion, isolated restore, overwrite refusal, stale partial cleanup, non-fatal corrupt prune, and damaged backup rejection"
