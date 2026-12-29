@@ -32,11 +32,6 @@
     #stage { position:relative;cursor:grab;display: block; width: 100%; height: 100%; outline: none; touch-action: pan-y !important; }
 
     #stage:active {cursor:grabbing}
-    #reset-view {
-      position:fixed;left:14px;top:14px;width:42px;height:42px;display:grid;place-items:center;
-      border:1px solid #ead3a485;border-radius:50%;background:#101115c9;color:#ffe9bd;cursor:pointer;
-    }
-    #reset-view[hidden]{display:none}
     #btn-theme {
       position: fixed; top: 16px; right: 16px; z-index: 10;
       appearance: none; cursor: pointer;
@@ -70,16 +65,15 @@
   </style>
 </head>
 <body>
-  <canvas id="stage" tabindex="0" aria-label="SD Garments. Drag or use arrow keys to rotate. Pinch or use plus and minus to zoom. Double tap or press Home to reset."></canvas>
-  <button id="reset-view" type="button" aria-label="Reset store view" hidden>
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 9a9 9 0 1 1 1.2 9M3 3v6h6"/></svg>
-  </button>
+  <canvas id="stage" tabindex="0" aria-label="SD Garments, parent company of ALLEYRICH. Drag or use arrow keys to rotate. Pinch or use plus and minus to zoom. Double tap or press Home to reset."></canvas>
   <button id="btn-theme" hidden type="button" aria-label="Toggle day and night lighting">Night</button>
   <div id="loading" class="loading" role="img" aria-label="SD Garments storefront"></div>
 
   <script type="module">
     import * as THREE from 'three';
     import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+    import { FontLoader } from 'three/examples/jsm/loaders/FontLoader.js';
+    import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
     import { buildSDGarmentsStore } from './scene/buildStore.js';
 
     const canvas = document.getElementById('stage');
@@ -95,6 +89,57 @@
       }, {rootMargin:'350px'});
       watch.observe(canvas);
     });
+
+    function createSubtitleTexture(text, fillStyle, maxAnisotropy) {
+      const width = 2048;
+      const height = 192;
+      const texCanvas = document.createElement('canvas');
+      texCanvas.width = width;
+      texCanvas.height = height;
+      const ctx = texCanvas.getContext('2d');
+      ctx.clearRect(0, 0, width, height);
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = fillStyle;
+
+      const chars = Array.from(text);
+      let fontSize = 54;
+      let tracking = 13;
+      const measureTotal = () => chars.reduce((sum, ch, idx) => (
+        sum + ctx.measureText(ch).width + (idx < chars.length - 1 ? tracking : 0)
+      ), 0);
+
+      ctx.font = `600 ${fontSize}px Georgia, "Liberation Serif", "Times New Roman", serif`;
+      let total = measureTotal();
+      if (total > width - 120) {
+        const scale = (width - 120) / total;
+        fontSize = Math.floor(fontSize * scale);
+        tracking = tracking * scale;
+        ctx.font = `600 ${fontSize}px Georgia, "Liberation Serif", "Times New Roman", serif`;
+        total = measureTotal();
+      }
+
+      let x = (width - total) / 2;
+      const y = height / 2 + 2;
+      for (const ch of chars) {
+        ctx.fillText(ch, x, y);
+        x += ctx.measureText(ch).width + tracking;
+      }
+
+      const tex = new THREE.CanvasTexture(texCanvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = Math.min(8, maxAnisotropy || 4);
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      return tex;
+    }
+
+    function wrapAngleDelta(current, target) {
+      let delta = (target - current) % (Math.PI * 2);
+      if (delta > Math.PI) delta -= Math.PI * 2;
+      if (delta < -Math.PI) delta += Math.PI * 2;
+      return delta;
+    }
 
     async function initViewer() {
       const mobile = matchMedia('(pointer: coarse), (max-width: 768px)').matches;
@@ -113,10 +158,10 @@
       renderer.toneMappingExposure = 1.00;
 
       const scene = new THREE.Scene();
-      const resetBtn = document.getElementById('reset-view');
-      scene.fog = new THREE.Fog(0xbdd0e4, 38, 86);
+      scene.fog = new THREE.Fog(0xbdd0e4, 44, 96);
 
       const envLoader = new THREE.TextureLoader();
+      const fontLoader = new FontLoader();
       const pmrem = new THREE.PMREMGenerator(renderer);
       pmrem.compileEquirectangularShader();
       let envDayRT = null, envNightRT = null;
@@ -130,7 +175,7 @@
         }, undefined, reject);
       });
 
-      const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 160);
+      const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 180);
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = !prefersReducedMotion;
       controls.dampingFactor = 0.08;
@@ -150,9 +195,19 @@
       controls.autoRotateSpeed = 0;
       let resumeTimer = null;
       let userMoved = false;
+      let entranceDone = prefersReducedMotion;
+      let entranceT = prefersReducedMotion ? 1 : 0;
+      let heroFit = 20;
+      let ambientTime = 0;
+
       controls.addEventListener('start', () => {
         userMoved = true;
-        resetBtn.hidden = false;
+        if (!entranceDone) {
+          entranceDone = true;
+          entranceT = 1;
+          controls.maxDistance = heroFit;
+          headerGroup.scale.setScalar(1);
+        }
         if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
         controls.autoRotate = false;
       });
@@ -230,31 +285,153 @@
       addWingLights(Math.PI / 2);
 
       let currentMode = new URLSearchParams(location.search).get('mode') === 'night' ? 'night' : 'day';
+      let targetNight = currentMode === 'night' ? 1 : 0;
+      let nightBlend = targetNight;
       let storeAPI = null;
 
-      function frameInitialView(keepPose = false) {
-        const target = new THREE.Vector3(0,1.84,0);
-        const offset = keepPose ? camera.position.clone().sub(controls.target) : new THREE.Vector3(1,.245,1);
-        const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * .5));
-        const previousFit = controls.maxDistance;
-        const zoom = keepPose ? Math.min(1,offset.length()/previousFit) : 1;
-        // Both the initial position and the wheel / pinch limit follow the same framing.
-        const fit = Math.max(5.92 / tanV, 8.6 / (tanV * camera.aspect));
-        controls.maxDistance = fit;
-        camera.position.copy(offset.normalize().multiplyScalar(Math.max(controls.minDistance,fit*zoom)).add(target));
-        controls.target.copy(target);
-        controls.update(0);
+      // Palette tokens matched strictly to the studio backdrop and brass plinth trim.
+      const dayTitleFace = new THREE.Color(0x26201a);
+      const nightTitleFace = new THREE.Color(0xf3dfb2);
+      const dayTitleSide = new THREE.Color(0xb49154);
+      const nightTitleSide = new THREE.Color(0xc4a15b);
+      const dayTitleEmissive = new THREE.Color(0x000000);
+      const nightTitleEmissive = new THREE.Color(0xb89045);
+      const daySideEmissive = new THREE.Color(0x000000);
+      const nightSideEmissive = new THREE.Color(0x5e451b);
+      const dayBaseColor = new THREE.Color(0xdacdb8);
+      const nightBaseColor = new THREE.Color(0x30333c);
+      const dayTrimColor = new THREE.Color(0xb79862);
+      const nightTrimColor = new THREE.Color(0xffd795);
+
+      // Architectural 3D header group hovering cleanly above the rooftop solar array (apex Y = 6.45 m).
+      const headerBaseY = 7.62;
+      const headerGroup = new THREE.Group();
+      headerGroup.name = 'Brand_Header_3D';
+      headerGroup.position.set(0, headerBaseY, 0);
+      scene.add(headerGroup);
+
+      const headerTitleFaceMat = new THREE.MeshStandardMaterial({
+        color: dayTitleFace.clone(),
+        roughness: 0.42,
+        metalness: 0.48,
+        emissive: dayTitleEmissive.clone(),
+        emissiveIntensity: 0,
+      });
+      const headerTitleSideMat = new THREE.MeshStandardMaterial({
+        color: dayTitleSide.clone(),
+        roughness: 0.30,
+        metalness: 0.80,
+        emissive: daySideEmissive.clone(),
+        emissiveIntensity: 0,
+      });
+      const headerRuleMat = new THREE.MeshStandardMaterial({
+        color: dayTrimColor.clone(),
+        roughness: 0.32,
+        metalness: 0.78,
+        emissive: daySideEmissive.clone(),
+        emissiveIntensity: 0,
+      });
+
+      const subDayTex = createSubtitleTexture(
+        'PARENT COMPANY OF ALLEYRICH',
+        '#26201a',
+        renderer.capabilities.getMaxAnisotropy()
+      );
+      const subNightTex = createSubtitleTexture(
+        'PARENT COMPANY OF ALLEYRICH',
+        '#f2e6cf',
+        renderer.capabilities.getMaxAnisotropy()
+      );
+      const subDayMat = new THREE.MeshBasicMaterial({
+        map: subDayTex,
+        transparent: true,
+        opacity: 1 - nightBlend,
+        depthWrite: false,
+      });
+      const subNightMat = new THREE.MeshBasicMaterial({
+        map: subNightTex,
+        transparent: true,
+        opacity: nightBlend,
+        depthWrite: false,
+      });
+
+      const ruleGeo = new THREE.BoxGeometry(5.6, 0.026, 0.042);
+      const ruleMesh = new THREE.Mesh(ruleGeo, headerRuleMat);
+      ruleMesh.position.set(0, -0.02, 0);
+      headerGroup.add(ruleMesh);
+
+      const subGeo = new THREE.PlaneGeometry(7.2, 0.675);
+      const subDayMesh = new THREE.Mesh(subGeo, subDayMat);
+      subDayMesh.position.set(0, -0.44, 0.02);
+      headerGroup.add(subDayMesh);
+      const subNightMesh = new THREE.Mesh(subGeo, subNightMat);
+      subNightMesh.position.set(0, -0.44, 0.021);
+      headerGroup.add(subNightMesh);
+
+      let headerTitleGeo = null;
+      let headerTitleMesh = null;
+
+      function syncHeaderPalette(blend, pulse = 0) {
+        headerTitleFaceMat.color.lerpColors(dayTitleFace, nightTitleFace, blend);
+        headerTitleFaceMat.emissive.lerpColors(dayTitleEmissive, nightTitleEmissive, blend);
+        headerTitleFaceMat.emissiveIntensity = blend * (0.62 + pulse * 0.045);
+        headerTitleFaceMat.roughness = THREE.MathUtils.lerp(0.42, 0.34, blend);
+        headerTitleFaceMat.metalness = THREE.MathUtils.lerp(0.48, 0.25, blend);
+
+        headerTitleSideMat.color.lerpColors(dayTitleSide, nightTitleSide, blend);
+        headerTitleSideMat.emissive.lerpColors(daySideEmissive, nightSideEmissive, blend);
+        headerTitleSideMat.emissiveIntensity = blend * (0.34 + pulse * 0.025);
+        headerTitleSideMat.metalness = THREE.MathUtils.lerp(0.80, 0.42, blend);
+
+        headerRuleMat.color.lerpColors(dayTrimColor, nightTrimColor, blend);
+        headerRuleMat.emissive.lerpColors(daySideEmissive, nightSideEmissive, blend);
+        headerRuleMat.emissiveIntensity = blend * 0.45;
+
+        base.material.color.lerpColors(dayBaseColor, nightBaseColor, blend);
+        trim.color.lerpColors(dayTrimColor, nightTrimColor, blend);
+        renderer.toneMappingExposure = THREE.MathUtils.lerp(1.00, 1.08, blend);
+        const subFade = entranceDone ? 1 : (1 - Math.pow(1 - entranceT, 3));
+        subDayMat.opacity = (1 - blend) * subFade;
+        subNightMat.opacity = blend * subFade;
       }
 
-      function applyEnvironment(mode) {
+      function faceHeaderToCamera(snap = false) {
+        const yaw = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
+        if (snap || prefersReducedMotion) {
+          headerGroup.rotation.y = yaw;
+          return false;
+        }
+        const delta = wrapAngleDelta(headerGroup.rotation.y, yaw);
+        headerGroup.rotation.y += delta * 0.12;
+        return Math.abs(delta) > 0.001;
+      }
+
+      function frameInitialView(keepPose = false) {
+        const target = new THREE.Vector3(0, 3.02, 0);
+        const offset = keepPose ? camera.position.clone().sub(controls.target) : new THREE.Vector3(1, 0.19, 1);
+        const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * .5));
+        const previousFit = controls.maxDistance;
+        const zoom = keepPose ? Math.min(1, offset.length() / previousFit) : 1;
+        // Both the initial position and the wheel / pinch limit follow the same framing.
+        const fit = Math.max(6.48 / tanV, 8.75 / (tanV * camera.aspect));
+        heroFit = fit;
+        controls.maxDistance = fit;
+        const dist = Math.max(controls.minDistance, fit * zoom);
+        camera.position.copy(offset.normalize().multiplyScalar(dist).add(target));
+        controls.target.copy(target);
+        controls.update(0);
+        faceHeaderToCamera(true);
+      }
+
+      function applyEnvironment(mode, instant = false) {
         currentMode = mode;
         const isNight = mode === 'night';
-        document.body.classList.toggle('night',isNight);
+        targetNight = isNight ? 1 : 0;
+        if (instant || prefersReducedMotion) nightBlend = targetNight;
+        document.body.classList.toggle('night', isNight);
         scene.fog.color.setHex(isNight ? 0x0b0f18 : 0xbdd0e4);
         if (isNight && envNightRT) scene.environment = envNightRT.texture;
         if (!isNight && envDayRT) scene.environment = envDayRT.texture;
-        base.material.color.setHex(isNight ? 0x30333c : 0xdacdb8);
-        trim.color.setHex(isNight ? 0xffd795 : 0xb79862);
         hemi.intensity = isNight ? 0.8 : 0.50;
         hemi.color.setHex(isNight ? 0x304260 : 0x9dc6f4);
         hemi.groundColor.setHex(isNight ? 0x100e0c : 0x5c554a);
@@ -262,24 +439,49 @@
         sun.color.setHex(isNight ? 0x7c96c8 : 0xfff1d6);
         fillL.intensity = isNight ? 0.67 : 0.65;
         fillBack.intensity = isNight ? 0.14 : 0.42;
-        renderer.toneMappingExposure = isNight ? 1.08 : 1.00;
         for (const s of storeLights) s.l.intensity = isNight ? s.night : s.day;
         if (storeAPI) storeAPI.applyMode(mode);
+        syncHeaderPalette(nightBlend, 0);
         themeBtn.textContent = isNight ? 'Day' : 'Night';
         renderer.shadowMap.needsUpdate = true;
         renderer.render(scene, camera);
       }
 
-      [envDayRT, envNightRT, storeAPI] = await Promise.all([
+      let mainFont = null;
+      [envDayRT, envNightRT, storeAPI, mainFont] = await Promise.all([
         loadEnv('env_day_sky.png'),
         loadEnv('env_night_sky.png'),
         buildSDGarmentsStore(currentMode),
+        fontLoader.loadAsync('./assets/fonts/sd_main.json'),
       ]);
+
+      // Real extruded 3D lettering using the storefront's own display font (covers all letters in SD GARMENTS).
+      headerTitleGeo = new TextGeometry('SD GARMENTS', {
+        font: mainFont,
+        size: 0.72,
+        depth: 0.14,
+        curveSegments: 10,
+        bevelEnabled: true,
+        bevelThickness: 0.018,
+        bevelSize: 0.012,
+        bevelSegments: 3,
+      });
+      headerTitleGeo.computeBoundingBox();
+      const bb = headerTitleGeo.boundingBox;
+      const tw = bb.max.x - bb.min.x;
+      const th = bb.max.y - bb.min.y;
+      headerTitleGeo.translate(-bb.min.x - tw / 2, -bb.min.y - th / 2 + 0.48, -0.07);
+      headerTitleGeo.scale(1.04, 1, 1);
+      headerTitleMesh = new THREE.Mesh(headerTitleGeo, [headerTitleFaceMat, headerTitleSideMat]);
+      headerTitleMesh.castShadow = false;
+      headerTitleMesh.receiveShadow = false;
+      headerGroup.add(headerTitleMesh);
+
       scene.environment = currentMode === 'night' ? envNightRT.texture : envDayRT.texture;
       scene.add(storeAPI.root);
 
       frameInitialView();
-      applyEnvironment(currentMode);
+      applyEnvironment(currentMode, true);
       const { signal } = abortCtrl;
       const reveal = () => {
         loadingEl.classList.add('done');
@@ -293,23 +495,24 @@
         const next = Math.round(100 * controls.maxDistance / controls.getDistance());
         if (zoomPercent !== next) {
           zoomPercent = next;
-          canvas.setAttribute('aria-description',next+'% zoom');
+          canvas.setAttribute('aria-description', next + '% zoom');
         }
       }
-      controls.addEventListener('change',describeZoom);
+      controls.addEventListener('change', describeZoom);
       describeZoom();
       const resetView = () => {
         clearTimeout(resumeTimer);
         controls.reset();
         phase = 0;
+        entranceDone = true;
+        entranceT = 1;
+        headerGroup.scale.setScalar(1);
         controls.autoRotate = shouldAutoRotate;
-        resetBtn.hidden = true;
         userMoved = false;
         frameInitialView();
         invalidate();
       };
-      resetBtn.addEventListener('click',resetView,{signal});
-      canvas.addEventListener('dblclick',resetView,{signal});
+      canvas.addEventListener('dblclick', resetView, {signal});
       canvas.addEventListener('keydown', event => {
         if (event.key === 'Home') resetView();
         else if (['+','=','-'].includes(event.key)) {
@@ -328,6 +531,7 @@
       }, {signal});
       themeBtn.addEventListener('click', () => {
         applyEnvironment(currentMode === 'day' ? 'night' : 'day');
+        invalidate();
       }, { signal });
 
       function syncSize() {
@@ -339,12 +543,12 @@
         describeZoom();
         invalidate();
       }
-      window.addEventListener('resize',syncSize,{signal,passive:true});
+      window.addEventListener('resize', syncSize, {signal, passive:true});
       function watchDensity() {
-        matchMedia('(resolution: '+devicePixelRatio+'dppx)').addEventListener('change',()=>{
+        matchMedia('(resolution: '+devicePixelRatio+'dppx)').addEventListener('change', () => {
           syncSize();
           watchDensity();
-        },{signal,once:true});
+        }, {signal, once:true});
       }
       watchDensity();
 
@@ -361,16 +565,65 @@
         if (elapsed < frameMs - 1) { schedule(); return; }
         previous = now;
         const dt = Math.min(elapsed / 1000, .06);
+        let animating = false;
+
+        if (!prefersReducedMotion) {
+          ambientTime += dt;
+          if (!entranceDone && !userMoved) {
+            entranceT = Math.min(1, entranceT + dt / 1.15);
+            const eased = 1 - Math.pow(1 - entranceT, 3);
+            const scaleVal = 0.94 + 0.06 * eased;
+            headerGroup.scale.setScalar(scaleVal);
+            // Subtle calm settle without exceeding controls.maxDistance once settled.
+            const offsetDir = camera.position.clone().sub(controls.target).normalize();
+            const settleDist = heroFit * (1 + 0.045 * (1 - eased));
+            controls.maxDistance = Math.max(heroFit, settleDist);
+            camera.position.copy(offsetDir.multiplyScalar(settleDist).add(controls.target));
+            if (entranceT >= 1) {
+              entranceDone = true;
+              controls.maxDistance = heroFit;
+              headerGroup.scale.setScalar(1);
+            }
+            animating = true;
+          }
+          const settleLift = entranceDone ? 0 : 0.36 * Math.pow(1 - entranceT, 3);
+          headerGroup.position.y = headerBaseY + settleLift + Math.sin(ambientTime * 0.95) * 0.055;
+          headerGroup.rotation.x = Math.sin(ambientTime * 0.58) * 0.014;
+          animating = true;
+        } else {
+          headerGroup.position.y = headerBaseY;
+          headerGroup.rotation.x = 0;
+          headerGroup.scale.setScalar(1);
+        }
+
+        if (Math.abs(nightBlend - targetNight) > 0.002) {
+          const step = prefersReducedMotion ? 1 : Math.min(1, dt * 3.8);
+          nightBlend = THREE.MathUtils.lerp(nightBlend, targetNight, step);
+          if (Math.abs(nightBlend - targetNight) <= 0.002) nightBlend = targetNight;
+          animating = true;
+        }
+
+        const nightPulse = (!prefersReducedMotion && nightBlend > 0.05) ? Math.sin(ambientTime * 1.1) : 0;
+        if (nightBlend > 0.05 && !prefersReducedMotion) {
+          const lightBreath = 1 + nightPulse * 0.04;
+          for (const s of storeLights) {
+            const targetInt = THREE.MathUtils.lerp(s.day, s.night, nightBlend);
+            s.l.intensity = targetInt * (nightBlend > 0.5 ? lightBreath : 1);
+          }
+        }
+        syncHeaderPalette(nightBlend, nightPulse);
+
         if (controls.autoRotate) {
           phase += dt * .135;
           controls.autoRotateSpeed = .93 * Math.cos(phase);
         }
         const changed = controls.update(dt);
-        if (dirty || changed) renderer.render(scene,camera);
+        const turned = faceHeaderToCamera(false);
+        if (dirty || changed || turned || animating) renderer.render(scene, camera);
         dirty = false;
-        if (shouldAutoRotate || changed) schedule();
+        if (shouldAutoRotate || changed || turned || animating) schedule();
       }
-      controls.addEventListener('change',invalidate);
+      controls.addEventListener('change', invalidate);
       const observer = new IntersectionObserver(([entry]) => {
         visible = entry.isIntersecting;
         if (visible) {
@@ -379,26 +632,38 @@
         }
       });
       observer.observe(canvas);
-      document.addEventListener('visibilitychange',invalidate,{signal});
-      canvas.addEventListener('webglcontextlost',() => {
+      document.addEventListener('visibilitychange', invalidate, {signal});
+      canvas.addEventListener('webglcontextlost', () => {
         visible = false;
-        resetBtn.hidden = true;
         loadingEl.classList.remove('done');
         loadingEl.removeAttribute('aria-hidden');
         themeBtn.hidden = true;
-      },{signal});
-      canvas.addEventListener('webglcontextrestored',() => {
-        applyEnvironment(currentMode);
+      }, {signal});
+      canvas.addEventListener('webglcontextrestored', () => {
+        applyEnvironment(currentMode, true);
         reveal();
         observer.unobserve(canvas);
         observer.observe(canvas);
-      },{signal});
+      }, {signal});
       window.addEventListener('pagehide', event => {
         if (event.persisted) return;
         if (resumeTimer) clearTimeout(resumeTimer);
         cancelAnimationFrame(rafId);
         observer.disconnect();
         abortCtrl.abort();
+        headerTitleGeo?.dispose();
+        headerTitleFaceMat.dispose();
+        headerTitleSideMat.dispose();
+        ruleGeo.dispose();
+        headerRuleMat.dispose();
+        subGeo.dispose();
+        subDayTex.dispose();
+        subNightTex.dispose();
+        subDayMat.dispose();
+        subNightMat.dispose();
+        pmrem.dispose();
+        envDayRT?.dispose();
+        envNightRT?.dispose();
         controls.dispose();
         renderer.dispose();
       }, {signal});

@@ -2375,10 +2375,13 @@ body .product-card__title-row .product-card__quick-add-button {
     body:has(.pdp-mobile-sticky-bar) footer .site-footer.full-width .site-footer__content {padding-bottom:calc(140px + env(safe-area-inset-bottom,0px))}
   }
 }
+/* Horizontal rails must not freeze stale offscreen card heights via content-visibility. */
+body.store-home .rail .shelf-track {min-height:0}
+body.store-home .rail .shelf-track:empty {min-height:300px}
+body.store-home .rail article.product-card {content-visibility:visible;contain-intrinsic-size:none}
 @media (max-width:699px) {
   body.store-home [data-shelf] {--edge:14px;--gutter:10px;--row:calc((100% - var(--gutter))/2);--space:28px;--between:16px}
   body.store-home .rail .shelf-track {min-height:0;clip-path:inset(0 calc(var(--edge) - 2px))}
-  body.store-home .rail article.product-card {contain-intrinsic-size:auto 325px}
   body.store-home [data-shelf] h2 {font-size:18px;letter-spacing:.16em;text-align:center}
   body .product-card .product-card__info .product-card__title-row {height:auto!important;min-height:34px!important;gap:3px!important;align-items:start!important}
   body .product-card .product-card__info .product-title {
