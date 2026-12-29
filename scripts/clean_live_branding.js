@@ -64,15 +64,24 @@ async function auditAllTables(client) {
   for (const { table_name } of tables) {
     if (!/^[a-z0-9_]+$/i.test(table_name)) continue;
     const { rows } = await client.query(
-      `SELECT row_to_json(t)::text AS row_txt FROM "${table_name}" t WHERE row_to_json(t)::text ~* $1`,
+      `SELECT row_to_json(t) AS row_obj, row_to_json(t)::text AS row_txt FROM "${table_name}" t WHERE row_to_json(t)::text ~* $1`,
       [TOKEN_RE_SQL]
     );
     const hasUploadPrefix = rows.some((r) => /\/assets\/uploads\/genrage_/i.test(r.row_txt));
     const tokens = new Set();
-    for (const r of rows) for (const tok of extractTokens(r.row_txt)) tokens.add(tok);
+    const fields = new Set();
+    for (const r of rows) {
+      for (const tok of extractTokens(r.row_txt)) tokens.add(tok);
+      for (const [k, v] of Object.entries(r.row_obj || {})) {
+        if (TOKEN_RE_JS.test(typeof v === 'string' ? v : JSON.stringify(v))) {
+          fields.add(k);
+        }
+        TOKEN_RE_JS.lastIndex = 0;
+      }
+    }
     if (rows.length) {
       totalHits += rows.length;
-      console.log(`  HIT  table=${table_name} rows=${rows.length} uploadPrefix=${hasUploadPrefix} tokens=${[...tokens].join(',')}`);
+      console.log(`  HIT  table=${table_name} rows=${rows.length} fields=${[...fields].sort().join(',')} uploadPrefix=${hasUploadPrefix} tokens=${[...tokens].join(',')}`);
     } else {
       console.log(`  OK   table=${table_name} rows=0`);
     }
@@ -218,7 +227,29 @@ async function auditAllTables(client) {
         console.log(`Customer carts/wishlists updated: ${custUpdated}`);
       }
 
-      // 4. Assert zero remaining brand/GR- hits in products & product_variants before COMMIT!
+      // 4. Replace dead legacy Shopify CDN image URLs inside orders.raw_data (never touch order IDs, amounts, or customer PII!)
+      const { rows: ordTbl } = await client.query(
+        `SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name='orders'`
+      );
+      if (ordTbl.length) {
+        const { rows: ordRows } = await client.query(
+          `SELECT id, raw_data FROM orders WHERE raw_data::text ~* 'cdn\\.shopify\\.com/s/files/1/0633/9339/9022/'`
+        );
+        let ordUpdated = 0;
+        for (const o of ordRows) {
+          const cleaned = JSON.stringify(o.raw_data).replace(
+            /https:\/\/cdn\.shopify\.com\/s\/files\/1\/0633\/9339\/9022\/files\/[^"\\]+/gi,
+            '/assets/photo-pending.svg'
+          );
+          if (cleaned !== JSON.stringify(o.raw_data)) {
+            await client.query('UPDATE orders SET raw_data=$1::jsonb, updated_at=NOW() WHERE id=$2', [cleaned, o.id]);
+            ordUpdated++;
+          }
+        }
+        console.log(`Order raw_data dead Shopify image URLs replaced: ${ordUpdated}`);
+      }
+
+      // 5. Assert zero remaining brand/GR- hits in products & product_variants before COMMIT!
       const { rows: leftProd } = await client.query(
         `SELECT COUNT(*)::int AS cnt FROM products t WHERE row_to_json(t)::text ~* $1`,
         [TOKEN_RE_SQL]

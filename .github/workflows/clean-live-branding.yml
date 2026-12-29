@@ -64,12 +64,23 @@ jobs:
             done
 
             if [ "$CLEAN_MODE" = "apply" ]; then
-              echo "Renaming any genrage_* files in assets/uploads (if present)..."
+              echo "Renaming/deduplicating genrage_* files in assets/uploads..."
               find assets/uploads -maxdepth 1 -type f -name 'genrage_*' 2>/dev/null | while IFS= read -r f; do
                 base=$(basename "$f")
-                mv -n "$f" "assets/uploads/alleyrich_${base#genrage_}"
-                echo "  Renamed $base"
+                dest="assets/uploads/alleyrich_${base#genrage_}"
+                if [ ! -e "$dest" ]; then
+                  mv -n -- "$f" "$dest"
+                  echo "  Renamed $base"
+                elif cmp -s -- "$f" "$dest"; then
+                  rm -f -- "$f"
+                  echo "  Removed byte-identical duplicate $base"
+                else
+                  echo "  Kept differing file $base (manual review)"
+                fi
               done
+              if [ -f data/products.json ]; then
+                python3 -c 'import re; p="data/products.json"; s=open(p,encoding="utf-8").read(); s2=re.sub(r"(\"sku\"\s*:\s*\")GR-",r"\1AR-",s); open(p,"w",encoding="utf-8").write(s2) if s2!=s else None; print("data/products.json updated:", s!=s2)'
+              fi
             fi
 
             echo "=== POSTGRESQL SCAN / CLEANUP ==="
