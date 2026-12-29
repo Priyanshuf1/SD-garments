@@ -60,7 +60,11 @@ jobs:
             { sudo -n grep -rliE 'gen[-_ .]?rage|rage\s*studios|shopify|gokwik' /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null || true; } | wc -l
             echo "running docker containers:"
             "${DOCKER_CMD[@]}" ps --format '{{.Names}} | {{.Image}}'
-            echo ".env key names matching genrage/shopify/gokwik (should be empty):"
+            if [ "$CLEAN_MODE" = "apply" ] && [ -f .env ]; then
+              sed -i -E '/^#/s/GENRAGE/ALLEYRICH/Ig' .env
+              echo "Cleaned legacy comment header in .env (secret values untouched)."
+            fi
+            echo ".env comment/key names matching genrage/shopify/gokwik (values never printed):"
             grep -iE 'gen[-_ .]?rage|shopify|gokwik' .env 2>/dev/null | cut -d= -f1 || true
             echo "data/*.json matching brand/legacy tokens (counts):"
             for f in data/*.json; do

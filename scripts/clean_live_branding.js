@@ -242,14 +242,14 @@ async function auditAllTables(client) {
       if (ordTbl.length) {
         const deadRe = /https:\/\/cdn\.shopify\.com\/s\/files\/1\/0633\/9339\/9022\/files\/[^"\\]+/gi;
         const { rows: ordRows } = await client.query(
-          `SELECT id, items, raw_data FROM orders WHERE raw_data::text ~* 'cdn\\.shopify\\.com/s/files/1/0633/9339/9022/' OR items::text ~* 'cdn\\.shopify\\.com/s/files/1/0633/9339/9022/'`
+          `SELECT id, items, raw_data FROM orders WHERE raw_data::text ~* 'cdn\\.shopify\\.com/s/files/1/0633/9339/9022/|gokwik' OR items::text ~* 'cdn\\.shopify\\.com/s/files/1/0633/9339/9022/'`
         );
         let ordUpdated = 0;
         for (const o of ordRows) {
           const origItems = o.items === null ? null : JSON.stringify(o.items);
           const origRaw = o.raw_data === null ? null : JSON.stringify(o.raw_data);
           const nextItems = origItems === null ? null : origItems.replace(deadRe, '/assets/photo-pending.svg');
-          const nextRaw = origRaw === null ? null : origRaw.replace(deadRe, '/assets/photo-pending.svg');
+          const nextRaw = origRaw === null ? null : origRaw.replace(deadRe, '/assets/photo-pending.svg').replace(/Gokwik\s*UPI/gi, 'UPI').replace(/gokwik/gi, 'online');
           if (nextItems !== origItems || nextRaw !== origRaw) {
             await client.query('UPDATE orders SET items=$1::jsonb, raw_data=$2::jsonb, updated_at=NOW() WHERE id=$3', [nextItems, nextRaw, o.id]);
             ordUpdated++;
