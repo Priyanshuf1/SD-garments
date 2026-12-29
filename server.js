@@ -854,17 +854,12 @@ function parseBody(req) {
   });
 }
 
-// Keep historical links and stored media URLs usable after the uploads rename.
-const previousUploadPrefix = '/assets/uploads/genrage_';
-const currentUploadPrefix = '/assets/uploads/alleyrich_';
-
 function sendJson(res, statusCode, data, extraHeaders = {}, req = null) {
   if (res.headersSent) {
     try { res.end(typeof data === 'string' ? data : JSON.stringify(data)); } catch (e) {}
     return;
   }
   let jsonStr = typeof data === 'string' ? data : JSON.stringify(data);
-  if (jsonStr?.includes(previousUploadPrefix)) jsonStr = jsonStr.replaceAll(previousUploadPrefix,currentUploadPrefix);
   if (!res.req?.url?.startsWith('/api/admin/') && jsonStr?.includes('/images/photo_')) {
     jsonStr = jsonStr.replace(/"\/images\/photo_\d+\.webp"/gi, '"/assets/photo-pending.svg"');
   }
@@ -4522,13 +4517,6 @@ async function appHandler(req, res) {
       return sendJson(res, 400, { success: false, message: 'Malformed URL encoding.' });
     }
     applyCors(req, res);
-    if (pathname.startsWith(previousUploadPrefix) && ['GET','HEAD'].includes(req.method)) {
-      const filename = pathname.slice(previousUploadPrefix.length);
-      if (/^[a-zA-Z0-9_.-]+$/.test(filename)) {
-        res.writeHead(308,{Location:currentUploadPrefix+filename});
-        return res.end();
-      }
-    }
 
   // Inject Global Defense-in-Depth HTTP Security Headers
   const isStore3dViewer = pathname.startsWith('/sd-garments-3d/');

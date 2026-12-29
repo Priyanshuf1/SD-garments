@@ -200,26 +200,26 @@ async function auditAllTables(client) {
       }
       console.log(`Variant SKUs updated (GR- -> AR-): ${skuUpdated}`);
 
-      // 3. Also update legacy upload prefix / renamed product handles inside customer carts & wishlists (never touch order IDs/totals/hashes!)
+      // 3. Clean legacy brand/upload strings inside customer wishlists & carts (always run even if handleMap is empty; never touch customer email/name/phone!)
       const { rows: tablesExist } = await client.query(
         `SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name='customers'`
       );
-      if (tablesExist.length && handleMap.size > 0) {
+      if (tablesExist.length) {
         const { rows: custs } = await client.query(
           `SELECT id, wishlist, cart FROM customers WHERE (wishlist::text ~* $1 OR cart::text ~* $1)`,
           [TOKEN_RE_SQL]
         );
         let custUpdated = 0;
         for (const c of custs) {
-          let w = JSON.stringify(c.wishlist ?? []);
-          let k = JSON.stringify(c.cart ?? []);
+          const origW = JSON.stringify(c.wishlist ?? []);
+          const origK = JSON.stringify(c.cart ?? []);
+          let w = JSON.stringify(deepCleanValue(c.wishlist ?? []));
+          let k = JSON.stringify(deepCleanValue(c.cart ?? []));
           for (const [oldH, newH] of handleMap.entries()) {
             w = w.replaceAll(oldH, newH);
             k = k.replaceAll(oldH, newH);
           }
-          w = w.replaceAll('/assets/uploads/genrage_', '/assets/uploads/alleyrich_');
-          k = k.replaceAll('/assets/uploads/genrage_', '/assets/uploads/alleyrich_');
-          if (w !== JSON.stringify(c.wishlist ?? []) || k !== JSON.stringify(c.cart ?? [])) {
+          if (w !== origW || k !== origK) {
             await client.query('UPDATE customers SET wishlist=$1::jsonb, cart=$2::jsonb, updated_at=NOW() WHERE id=$3', [w, k, c.id]);
             custUpdated++;
           }
@@ -227,26 +227,27 @@ async function auditAllTables(client) {
         console.log(`Customer carts/wishlists updated: ${custUpdated}`);
       }
 
-      // 4. Replace dead legacy Shopify CDN image URLs inside orders.raw_data (never touch order IDs, amounts, or customer PII!)
+      // 4. Replace dead legacy Shopify CDN image URLs inside orders.raw_data AND orders.items (never touch order IDs, amounts, or customer PII!)
       const { rows: ordTbl } = await client.query(
         `SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name='orders'`
       );
       if (ordTbl.length) {
+        const deadRe = /https:\/\/cdn\.shopify\.com\/s\/files\/1\/0633\/9339\/9022\/files\/[^"\\]+/gi;
         const { rows: ordRows } = await client.query(
-          `SELECT id, raw_data FROM orders WHERE raw_data::text ~* 'cdn\\.shopify\\.com/s/files/1/0633/9339/9022/'`
+          `SELECT id, items, raw_data FROM orders WHERE raw_data::text ~* 'cdn\\.shopify\\.com/s/files/1/0633/9339/9022/' OR items::text ~* 'cdn\\.shopify\\.com/s/files/1/0633/9339/9022/'`
         );
         let ordUpdated = 0;
         for (const o of ordRows) {
-          const cleaned = JSON.stringify(o.raw_data).replace(
-            /https:\/\/cdn\.shopify\.com\/s\/files\/1\/0633\/9339\/9022\/files\/[^"\\]+/gi,
-            '/assets/photo-pending.svg'
-          );
-          if (cleaned !== JSON.stringify(o.raw_data)) {
-            await client.query('UPDATE orders SET raw_data=$1::jsonb, updated_at=NOW() WHERE id=$2', [cleaned, o.id]);
+          const origItems = o.items === null ? null : JSON.stringify(o.items);
+          const origRaw = o.raw_data === null ? null : JSON.stringify(o.raw_data);
+          const nextItems = origItems === null ? null : origItems.replace(deadRe, '/assets/photo-pending.svg');
+          const nextRaw = origRaw === null ? null : origRaw.replace(deadRe, '/assets/photo-pending.svg');
+          if (nextItems !== origItems || nextRaw !== origRaw) {
+            await client.query('UPDATE orders SET items=$1::jsonb, raw_data=$2::jsonb, updated_at=NOW() WHERE id=$3', [nextItems, nextRaw, o.id]);
             ordUpdated++;
           }
         }
-        console.log(`Order raw_data dead Shopify image URLs replaced: ${ordUpdated}`);
+        console.log(`Order items/raw_data dead Shopify image URLs replaced: ${ordUpdated}`);
       }
 
       // 5. Assert zero remaining brand/GR- hits in products & product_variants before COMMIT!

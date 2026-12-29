@@ -17,8 +17,6 @@ for (const path of new Set(files)) {
   const lines = fs.readFileSync(path,'utf8').split('\n');
   lines.forEach((raw,i) => {
     const line = raw.replace(/\\u([\da-f]{4})|%([\da-f]{2})/gi,(_,u,p)=>String.fromCharCode(parseInt(u||p,16)));
-    // Temporary: retained only until live EC2 DB/uploads audit confirms zero legacy upload paths.
-    if (path === 'server.js' && line.trim() === "const previousUploadPrefix = '/assets/uploads/genrage_';") return;
     if (BRAND_RE.test(line)) {
       console.error(path+':'+(i+1)+' inherited store reference');
       hits++;

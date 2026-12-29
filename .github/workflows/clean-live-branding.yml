@@ -81,6 +81,12 @@ jobs:
               if [ -f data/products.json ]; then
                 python3 -c 'import re; p="data/products.json"; s=open(p,encoding="utf-8").read(); s2=re.sub(r"(\"sku\"\s*:\s*\")GR-",r"\1AR-",s); open(p,"w",encoding="utf-8").write(s2) if s2!=s else None; print("data/products.json updated:", s!=s2)'
               fi
+              if [ -f data/customers.json ]; then
+                python3 -c 'import json,re; cl=lambda v: re.sub(r"genrage","alleyrich",re.sub(r"Genrage","Alleyrich",re.sub(r"GENRAGE","ALLEYRICH",v)),flags=re.I) if isinstance(v,str) else ([cl(x) for x in v] if isinstance(v,list) else ({k:cl(x) for k,x in v.items()} if isinstance(v,dict) else v)); p="data/customers.json"; d=json.load(open(p,encoding="utf-8")); n=sum(1 for c in (d if isinstance(d,list) else []) for k in ("wishlist","cart") if k in c and c[k]!=cl(c[k]) and not c.__setitem__(k,cl(c[k]))); n and json.dump(d,open(p,"w",encoding="utf-8"),indent=2,ensure_ascii=False); print("data/customers.json wishlist/cart cleaned:",n)'
+              fi
+              if [ -f data/orders.json ]; then
+                python3 -c 'import json,re; r=re.compile(r"https://cdn\.shopify\.com/s/files/1/0633/9339/9022/files/[^\"\\]+",re.I); p="data/orders.json"; d=json.load(open(p,encoding="utf-8")); n=sum(1 for o in (d if isinstance(d,list) else []) if isinstance(o,dict) and "items" in o and json.dumps(o["items"])!=r.sub("/assets/photo-pending.svg",json.dumps(o["items"])) and not o.__setitem__("items",json.loads(r.sub("/assets/photo-pending.svg",json.dumps(o["items"]))))); n and json.dump(d,open(p,"w",encoding="utf-8"),indent=2,ensure_ascii=False); print("data/orders.json dead Shopify URLs replaced:",n)'
+              fi
             fi
 
             echo "=== POSTGRESQL SCAN / CLEANUP ==="
