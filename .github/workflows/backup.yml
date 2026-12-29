@@ -20,8 +20,8 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - name: Run verified backup on EC2 (plus optional encrypted off-site upload)
-        uses: appleboy/ssh-action@v1.0.3
+      - name: Run verified backup on EC2 and upload encrypted copy to AWS S3
+        uses: appleboy/ssh-action@029f5b4aeeeb58fdfe1410a5d17f967dacf36262 # v1.0.3
         env:
           BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
           BACKUP_S3_REGION: ${{ secrets.BACKUP_S3_REGION }}
@@ -29,54 +29,89 @@ jobs:
           BACKUP_AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_AWS_ACCESS_KEY_ID }}
           BACKUP_AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_AWS_SECRET_ACCESS_KEY }}
           BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+          ALLOW_LOCAL_ONLY_BACKUP: ${{ vars.ALLOW_LOCAL_ONLY_BACKUP }}
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          envs: BACKUP_S3_BUCKET,BACKUP_S3_REGION,BACKUP_S3_ENDPOINT,BACKUP_AWS_ACCESS_KEY_ID,BACKUP_AWS_SECRET_ACCESS_KEY,BACKUP_ENCRYPTION_PASSPHRASE
+          envs: BACKUP_S3_BUCKET,BACKUP_S3_REGION,BACKUP_S3_ENDPOINT,BACKUP_AWS_ACCESS_KEY_ID,BACKUP_AWS_SECRET_ACCESS_KEY,BACKUP_ENCRYPTION_PASSPHRASE,ALLOW_LOCAL_ONLY_BACKUP
           script: |
             set -euo pipefail
             umask 077
             cd ~/SD-garments
 
-            BACKUP_ROOT=/home/ubuntu/backups
+            UPLOAD_STAGE=""
+            AWS_TMP=""
+            cleanup() {
+              [ -z "$UPLOAD_STAGE" ] || rm -rf -- "$UPLOAD_STAGE"
+              [ -z "$AWS_TMP" ] || rm -rf -- "$AWS_TMP"
+            }
+            trap cleanup EXIT
+
+            BACKUP_ROOT="$HOME/backups"
             mkdir -p "$BACKUP_ROOT"
             chmod 700 "$BACKUP_ROOT"
 
-            # Guard against filling EC2 disk before dumping.
-            FREE_MB=$(df -Pm "$BACKUP_ROOT" | awk 'NR==2 {print $4}')
-            echo "Free disk before backup: ${FREE_MB} MB"
-            if [ "${FREE_MB:-0}" -lt 1024 ]; then
-              echo "::error::Less than 1024 MB free on EC2 disk (${FREE_MB} MB). Aborting backup to protect PostgreSQL."
-              exit 1
-            fi
+            # Clean stale staging dirs (>2d) left behind if EC2 hard-rebooted mid-upload.
+            find "$BACKUP_ROOT" -maxdepth 1 -type d -name '.upload.*' -mtime +2 -exec rm -rf -- {} + 2>/dev/null || true
 
             if docker info >/dev/null 2>&1; then
               USE_SUDO_DOCKER=no
+              DOCKER_CMD=(docker)
             elif sudo -n docker info >/dev/null 2>&1; then
               USE_SUDO_DOCKER=yes
+              DOCKER_CMD=(sudo -n docker)
             else
               echo "::error::Cannot access Docker daemon on EC2."
               exit 1
             fi
 
-            # Run existing checksum + pg_restore verified backup (pruning >7d only after verification succeeds).
+            # Self-healing disk check BEFORE dumping (clear stale BuildKit cache/dangling images if <2 GB free).
+            FREE_MB=$(df -Pm "$BACKUP_ROOT" | awk 'NR==2 {print $4}')
+            echo "Free disk before backup: ${FREE_MB} MB"
+            if [ "${FREE_MB:-0}" -lt 2048 ]; then
+              echo "Low disk (${FREE_MB} MB < 2048 MB) — pruning dangling images & >24h BuildKit cache before backup..."
+              "${DOCKER_CMD[@]}" image prune -f >/dev/null 2>&1 || true
+              "${DOCKER_CMD[@]}" builder prune -af --filter "until=24h" >/dev/null 2>&1 || true
+              FREE_MB=$(df -Pm "$BACKUP_ROOT" | awk 'NR==2 {print $4}')
+              echo "Free disk after pre-backup prune: ${FREE_MB} MB"
+            fi
+            if [ "${FREE_MB:-0}" -lt 1024 ]; then
+              echo "::error::Less than 1024 MB free on EC2 disk (${FREE_MB} MB). Aborting backup to protect PostgreSQL."
+              exit 1
+            fi
+
+            # Run checksum + pg_restore verified backup (pruning >7d only after verification succeeds).
             OUTPUT=$(BACKUP_DIR="$BACKUP_ROOT" BACKUP_RETENTION_DAYS=7 PRUNE_BACKUPS=yes USE_SUDO_DOCKER="$USE_SUDO_DOCKER" bash scripts/backup_db.sh)
             echo "$OUTPUT"
             LATEST_DIR=$(printf '%s\n' "$OUTPUT" | sed -n 's/^Verified full backup: //p' | tail -n 1)
             [ -n "$LATEST_DIR" ] && [ -d "$LATEST_DIR" ] || { echo "::error::Could not locate newly verified backup directory."; exit 1; }
             ls -lh "$LATEST_DIR"
 
-            # Off-site encrypted copy to AWS S3 or Cloudflare R2 (activated automatically when secrets exist).
-            if [ -z "${BACKUP_S3_BUCKET:-}" ] || [ -z "${BACKUP_AWS_ACCESS_KEY_ID:-}" ] || [ -z "${BACKUP_AWS_SECRET_ACCESS_KEY:-}" ]; then
-              echo "::warning::EC2 verified backup succeeded, but OFF-SITE backup is not configured yet. Add BACKUP_S3_BUCKET, BACKUP_AWS_ACCESS_KEY_ID, BACKUP_AWS_SECRET_ACCESS_KEY, and BACKUP_ENCRYPTION_PASSPHRASE in GitHub Secrets so backups survive EC2 loss."
-              echo "Disk after backup:"
-              df -h "$BACKUP_ROOT"
-              exit 0
+            # Fail closed if any off-site secret is missing (never silently succeed green without off-site upload).
+            MISSING=""
+            [ -n "${BACKUP_S3_BUCKET:-}" ] || MISSING="$MISSING BACKUP_S3_BUCKET"
+            [ -n "${BACKUP_S3_REGION:-}" ] || MISSING="$MISSING BACKUP_S3_REGION"
+            [ -n "${BACKUP_AWS_ACCESS_KEY_ID:-}" ] || MISSING="$MISSING BACKUP_AWS_ACCESS_KEY_ID"
+            [ -n "${BACKUP_AWS_SECRET_ACCESS_KEY:-}" ] || MISSING="$MISSING BACKUP_AWS_SECRET_ACCESS_KEY"
+            [ -n "${BACKUP_ENCRYPTION_PASSPHRASE:-}" ] || MISSING="$MISSING BACKUP_ENCRYPTION_PASSPHRASE"
+            if [ -n "$MISSING" ]; then
+              if [ "${ALLOW_LOCAL_ONLY_BACKUP:-false}" = "true" ]; then
+                echo "::warning::ALLOW_LOCAL_ONLY_BACKUP=true — skipping off-site upload (missing:$MISSING)."
+                df -h "$BACKUP_ROOT"
+                exit 0
+              fi
+              echo "::error::Missing required off-site backup secret(s):$MISSING. Local backup retained; failing so alert fires."
+              exit 1
             fi
 
+            case "$BACKUP_S3_BUCKET" in
+              *[!a-z0-9.-]*|"") echo "::error::Invalid BACKUP_S3_BUCKET format."; exit 1 ;;
+            esac
+
+            # Install GPG-verified AWS CLI v2 if missing (e.g., on a fresh replacement EC2 instance).
             if ! command -v aws >/dev/null 2>&1; then
-              echo "AWS CLI not found on EC2 — installing AWS CLI v2..."
+              echo "AWS CLI not found on EC2 — installing GPG-verified AWS CLI v2..."
               ARCH=$(uname -m)
               case "$ARCH" in
                 x86_64) AWS_ARCH="x86_64" ;;
@@ -84,68 +119,127 @@ jobs:
                 *) echo "::error::Unsupported architecture for AWS CLI v2: $ARCH"; exit 1 ;;
               esac
               AWS_TMP=$(mktemp -d /tmp/awscli.XXXXXXXX)
-              if ! command -v unzip >/dev/null 2>&1; then
-                sudo -n apt-get update -qq && sudo -n apt-get install -y -qq unzip
+              if ! command -v unzip >/dev/null 2>&1 || ! command -v gpg >/dev/null 2>&1; then
+                sudo -n apt-get update -qq
+                sudo -n apt-get install -y -qq unzip gnupg
               fi
               curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${AWS_ARCH}.zip" -o "$AWS_TMP/awscliv2.zip"
+              curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${AWS_ARCH}.zip.sig" -o "$AWS_TMP/awscliv2.sig"
+              EXPECTED_FP="FB5DB77FD5C118B80511ADA8A6310ACC4672475C"
+              export GNUPGHOME="$AWS_TMP/gnupg"
+              mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
+              KEY_OK=0
+              for url in \
+                "https://keys.openpgp.org/vks/v1/by-fingerprint/${EXPECTED_FP}" \
+                "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x${EXPECTED_FP}"; do
+                if curl -fsSL "$url" -o "$AWS_TMP/awscli.asc" && gpg --batch --import "$AWS_TMP/awscli.asc" >/dev/null 2>&1; then
+                  ACTUAL_FP=$(gpg --with-colons --fingerprint | awk -F: '/^fpr:/ {print $10; exit}')
+                  if [ "$ACTUAL_FP" = "$EXPECTED_FP" ]; then
+                    KEY_OK=1
+                    break
+                  fi
+                fi
+              done
+              [ "$KEY_OK" -eq 1 ] || { echo "::error::Failed to fetch/match official AWS CLI PGP key ($EXPECTED_FP)."; exit 1; }
+              gpg --batch --verify "$AWS_TMP/awscliv2.sig" "$AWS_TMP/awscliv2.zip"
+              unset GNUPGHOME
               unzip -qo "$AWS_TMP/awscliv2.zip" -d "$AWS_TMP"
               sudo -n "$AWS_TMP/aws/install" --update
               rm -rf -- "$AWS_TMP"
+              AWS_TMP=""
               aws --version
             fi
 
             GEN_NAME=$(basename "$LATEST_DIR")
             UPLOAD_STAGE=$(mktemp -d "$BACKUP_ROOT/.upload.XXXXXXXX")
-            trap 'rm -rf -- "$UPLOAD_STAGE"' EXIT
 
-            if [ -n "${BACKUP_ENCRYPTION_PASSPHRASE:-}" ]; then
-              echo "Encrypting backup client-side with AES-256-CBC (PBKDF2)..."
-              export BACKUP_ENCRYPTION_PASSPHRASE
-              openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
-                -in "$LATEST_DIR/postgres.dump" \
-                -out "$UPLOAD_STAGE/postgres.dump.enc" \
-                -pass env:BACKUP_ENCRYPTION_PASSPHRASE
-              openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
-                -in "$LATEST_DIR/files.tar.gz" \
-                -out "$UPLOAD_STAGE/files.tar.gz.enc" \
-                -pass env:BACKUP_ENCRYPTION_PASSPHRASE
-              (cd "$UPLOAD_STAGE" && sha256sum postgres.dump.enc files.tar.gz.enc > SHA256SUMS.enc)
-              cp -f "$LATEST_DIR/SHA256SUMS" "$UPLOAD_STAGE/SHA256SUMS.plain"
-              ENCRYPTED=true
-            else
-              echo "::error::Off-site backup requires BACKUP_ENCRYPTION_PASSPHRASE. Local backup retained."
-              exit 1
-            fi
+            echo "Encrypting backup client-side with AES-256-CBC (PBKDF2, 200k iter) + HMAC-SHA256..."
+            export BACKUP_ENCRYPTION_PASSPHRASE
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+              -in "$LATEST_DIR/postgres.dump" \
+              -out "$UPLOAD_STAGE/postgres.dump.enc" \
+              -pass env:BACKUP_ENCRYPTION_PASSPHRASE
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+              -in "$LATEST_DIR/files.tar.gz" \
+              -out "$UPLOAD_STAGE/files.tar.gz.enc" \
+              -pass env:BACKUP_ENCRYPTION_PASSPHRASE
+            (cd "$UPLOAD_STAGE" && sha256sum postgres.dump.enc files.tar.gz.enc > SHA256SUMS.enc)
+            cp -f "$LATEST_DIR/SHA256SUMS" "$UPLOAD_STAGE/SHA256SUMS.plain"
 
-            printf '{"generation":"%s","encrypted":%s,"verified":true,"createdAt":"%s"}\n' \
-              "$GEN_NAME" "$ENCRYPTED" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$UPLOAD_STAGE/manifest.json"
+            CREATED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            printf '{"generation":"%s","encrypted":true,"cipher":"aes-256-cbc-pbkdf2-200000","hmac":"hmac-sha256","verified":true,"createdAt":"%s"}\n' \
+              "$GEN_NAME" "$CREATED_AT" > "$UPLOAD_STAGE/manifest.json"
+
+            # Compute HMAC-SHA256 without putting the passphrase on argv or disk.
+            UPLOAD_STAGE="$UPLOAD_STAGE" python3 - <<'PY'
+            import hashlib, hmac, os
+            key = os.environ["BACKUP_ENCRYPTION_PASSPHRASE"].encode("utf-8")
+            stage = os.environ["UPLOAD_STAGE"]
+            out_lines = []
+            for name in ("SHA256SUMS.enc", "SHA256SUMS.plain", "manifest.json"):
+                with open(os.path.join(stage, name), "rb") as fh:
+                    mac = hmac.new(key, fh.read(), hashlib.sha256).hexdigest()
+                out_lines.append(f"{mac}  {name}\n")
+            with open(os.path.join(stage, "AUTHENTICATION.hmac"), "w", encoding="utf-8", newline="\n") as fh:
+                fh.writelines(out_lines)
+            PY
 
             export AWS_ACCESS_KEY_ID="$BACKUP_AWS_ACCESS_KEY_ID"
             export AWS_SECRET_ACCESS_KEY="$BACKUP_AWS_SECRET_ACCESS_KEY"
-            export AWS_DEFAULT_REGION="${BACKUP_S3_REGION:-ap-south-1}"
-            S3_DEST="s3://${BACKUP_S3_BUCKET}/alleyrich/${GEN_NAME}/"
-
+            export AWS_DEFAULT_REGION="$BACKUP_S3_REGION"
+            export AWS_REGION="$BACKUP_S3_REGION"
+            S3_PREFIX="alleyrich/${GEN_NAME}/"
+            S3_DEST="s3://${BACKUP_S3_BUCKET}/${S3_PREFIX}"
+            EP_ARGS=()
             if [ -n "${BACKUP_S3_ENDPOINT:-}" ]; then
-              aws s3 cp "$UPLOAD_STAGE/" "$S3_DEST" --recursive --only-show-errors --endpoint-url "$BACKUP_S3_ENDPOINT"
-              aws s3 ls "$S3_DEST" --endpoint-url "$BACKUP_S3_ENDPOINT"
-            else
-              aws s3 cp "$UPLOAD_STAGE/" "$S3_DEST" --recursive --only-show-errors
-              aws s3 ls "$S3_DEST"
+              EP_ARGS=(--endpoint-url "$BACKUP_S3_ENDPOINT")
             fi
 
-            echo "Off-site backup uploaded and listed: $S3_DEST (encrypted=$ENCRYPTED)"
+            verify_s3_sizes() {
+              S3_JSON=$(aws s3api list-objects-v2 --bucket "$BACKUP_S3_BUCKET" --prefix "$S3_PREFIX" --output json "${EP_ARGS[@]+"${EP_ARGS[@]}"}")
+              S3_JSON="$S3_JSON" UPLOAD_STAGE="$UPLOAD_STAGE" S3_PREFIX="$S3_PREFIX" EXPECTED_FILES="$1" python3 - <<'PY'
+            import json, os, sys
+            data = json.loads(os.environ["S3_JSON"])
+            remote = {obj["Key"]: obj["Size"] for obj in data.get("Contents", [])}
+            prefix = os.environ["S3_PREFIX"]
+            stage = os.environ["UPLOAD_STAGE"]
+            expected = os.environ["EXPECTED_FILES"].split()
+            for name in expected:
+                key = prefix + name
+                local_size = os.path.getsize(os.path.join(stage, name))
+                remote_size = remote.get(key)
+                if remote_size != local_size:
+                    print(f"::error::S3 size verification failed for {name}: expected {local_size}, got {remote_size}", file=sys.stderr)
+                    sys.exit(1)
+            print(f"Verified S3 byte sizes match local stage for: {' '.join(expected)}")
+            PY
+            }
 
-            # Daily BuildKit cache cleanup so EC2 disk stays healthy even between deploys.
-            if [ "$USE_SUDO_DOCKER" = "yes" ]; then
-              sudo -n docker builder prune -af --filter "until=24h" >/dev/null 2>&1 || true
-            else
-              docker builder prune -af --filter "until=24h" >/dev/null 2>&1 || true
-            fi
+            # Upload data + integrity files FIRST; verify exact S3 byte sizes using list-objects-v2 (blind write-only compatible).
+            DATA_FILES="postgres.dump.enc files.tar.gz.enc SHA256SUMS.enc SHA256SUMS.plain AUTHENTICATION.hmac"
+            for name in $DATA_FILES; do
+              aws s3 cp "$UPLOAD_STAGE/$name" "${S3_DEST}${name}" --only-show-errors --sse AES256 "${EP_ARGS[@]+"${EP_ARGS[@]}"}"
+            done
+            verify_s3_sizes "$DATA_FILES"
+
+            # Upload manifest.json LAST as the atomic commit marker, then verify its byte size too.
+            aws s3 cp "$UPLOAD_STAGE/manifest.json" "${S3_DEST}manifest.json" --only-show-errors --sse AES256 "${EP_ARGS[@]+"${EP_ARGS[@]}"}"
+            verify_s3_sizes "$DATA_FILES manifest.json"
+
+            echo "Off-site encrypted backup uploaded & verified: $S3_DEST"
+
+            # Drop secrets from environment before running post-upload maintenance commands.
+            unset BACKUP_ENCRYPTION_PASSPHRASE BACKUP_AWS_ACCESS_KEY_ID BACKUP_AWS_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+
+            # Daily dangling image + BuildKit cache cleanup so EC2 disk stays healthy even between deploys.
+            "${DOCKER_CMD[@]}" image prune -f >/dev/null 2>&1 || true
+            "${DOCKER_CMD[@]}" builder prune -af --filter "until=24h" >/dev/null 2>&1 || true
 
             df -h "$BACKUP_ROOT"
             USED_PCT=$(df -P "$BACKUP_ROOT" | awk 'NR==2 {gsub(/%/,"",$5); print $5}')
             if [ "${USED_PCT:-0}" -ge 90 ]; then
-              echo "::error::EC2 disk usage is CRITICAL (${USED_PCT}%). Immediate cleanup needed."
+              echo "::error::Backup SUCCEEDED and uploaded to S3, failing workflow ONLY to alert that EC2 disk is CRITICAL (${USED_PCT}%)."
+              exit 1
             elif [ "${USED_PCT:-0}" -ge 80 ]; then
               echo "::warning::EC2 disk usage is high (${USED_PCT}%)."
             fi
