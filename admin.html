@@ -3915,32 +3915,48 @@ const Admin = {
     }
   },
 
-  compressImageToWebP(file, maxWidth = 1600, quality = 0.82) {
+  compressImageToWebP(file, maxWidth = 1600, quality = 0.82, maxDataChars = 940000) {
     return new Promise((resolve) => {
       const reader = new FileReader();
       reader.onload = (ev) => {
         const img = new Image();
         img.onload = () => {
-          let width = img.width;
-          let height = img.height;
-          if (width > maxWidth) {
-            height = Math.round((height * maxWidth) / width);
-            width = maxWidth;
-          }
           const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
           const ctx = canvas.getContext('2d');
           if (!ctx) return resolve(null);
-          ctx.drawImage(img, 0, 0, width, height);
-          const webpData = canvas.toDataURL('image/webp', quality);
+          const attempts = [
+            [maxWidth, quality],
+            [maxWidth, 0.72],
+            [Math.min(maxWidth, 1280), 0.70],
+            [Math.min(maxWidth, 1080), 0.62],
+            [Math.min(maxWidth, 900), 0.56]
+          ];
+          let webpData = '';
+          for (const [limitW, q] of attempts) {
+            let width = img.width;
+            let height = img.height;
+            if (width > limitW) {
+              height = Math.round((height * limitW) / width);
+              width = limitW;
+            }
+            canvas.width = width;
+            canvas.height = height;
+            ctx.drawImage(img, 0, 0, width, height);
+            webpData = canvas.toDataURL('image/webp', q);
+            if (webpData.length <= maxDataChars) break;
+          }
           resolve({
             data: webpData,
             originalSize: file.size,
             compressedSize: Math.round((webpData.length * 3) / 4)
           });
         };
-        img.onerror = () => resolve({ data: ev.target.result, originalSize: file.size, compressedSize: file.size });
+        img.onerror = () => {
+          const raw = String(ev.target.result || '');
+          const okMime = /^data:image\/(png|jpeg|webp|gif);base64,/i.test(raw);
+          if (!okMime) return resolve({ error: 'Unsupported photo format. Please use PNG, JPG, WebP, or GIF.' });
+          resolve({ data: raw, originalSize: file.size, compressedSize: file.size });
+        };
         img.src = ev.target.result;
       };
       reader.onerror = () => resolve(null);
@@ -3971,8 +3987,9 @@ const Admin = {
 
     this.showToast('⚡ Auto-compressing photo to lightweight WebP...');
     const compressed = await this.compressImageToWebP(file);
-    const uploadData = compressed ? compressed.data : null;
     if (uploads !== this.productUploads) return;
+    if (compressed?.error) return this.showToast(compressed.error);
+    const uploadData = compressed ? compressed.data : null;
     if (!uploadData) return this.showToast('Could not read the selected photo.');
 
     if (target === 'primary') {
@@ -3988,9 +4005,18 @@ const Admin = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ filename: `${cleanBaseName}.webp`, data: uploadData })
       });
-      const json = await res.json();
+      const rawBody = await res.text();
+      let json = {};
+      try { json = JSON.parse(rawBody); } catch {}
       if (uploads !== this.productUploads) return;
-      if (!json.success || !json.url) throw new Error('Photo upload failed');
+      if (!res.ok || !json.success || !json.url) {
+        const reason = res.status === 413
+          ? 'Photo is too large for the server limit. Try a smaller image.'
+          : res.status === 401
+            ? 'Admin session expired. Please log in again.'
+            : (json.message || `Server error (HTTP ${res.status})`);
+        throw new Error(reason);
+      }
       const origKB = Math.round(file.size / 1024);
       const compKB = Math.round((json.size || compressed.compressedSize) / 1024);
       const savedPct = origKB > 0 ? Math.max(0, Math.round((1 - compKB / origKB) * 100)) : 0;
@@ -4009,7 +4035,7 @@ const Admin = {
       if (target === 'primary') this.previewProductImage(original);
       else this.previewProductHoverImage(original);
       console.error('File upload error:', err);
-      Admin.showToast('❌ Error uploading photo to server');
+      Admin.showToast(`❌ ${err.message || 'Error uploading photo to server'}`);
     }
   },
 
@@ -4175,35 +4201,43 @@ const Admin = {
     uploads.add('gallery');
     let completed = 0;
     this.showToast(`📤 Uploading ${files.length} photo(s)...`);
+    let lastErr = '';
     for (const file of files) {
       try {
-        const base64 = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
-
+        const compressed = await this.compressImageToWebP(file);
+        if (uploads !== this.productUploads) return;
+        if (compressed?.error || !compressed?.data) {
+          lastErr = compressed?.error || 'Could not read photo.';
+          continue;
+        }
+        const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_') + '.webp';
         const res = await fetch('/api/admin/upload', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ filename: file.name, data: base64 })
+          body: JSON.stringify({ filename: cleanName, data: compressed.data })
         });
-        const data = await res.json();
+        const rawBody = await res.text();
+        let data = {};
+        try { data = JSON.parse(rawBody); } catch {}
         if (uploads !== this.productUploads) return;
-        if (data.success && data.url) {
+        if (res.ok && data.success && data.url) {
           completed++;
           if (!this.editingProductImages) this.editingProductImages = [];
           this.editingProductImages.push(data.url);
+        } else {
+          lastErr = res.status === 413
+            ? 'Photo too large for server limit.'
+            : (data.message || `HTTP ${res.status}`);
         }
       } catch (err) {
+        lastErr = err.message || 'Upload error';
         console.error('Gallery upload error:', err);
       }
     }
     uploads.delete('gallery');
     if (uploads !== this.productUploads) return;
     this.renderProductGalleryList();
-    this.showToast(completed === files.length ? '✅ Photos uploaded & added to product gallery!' : `Uploaded ${completed} of ${files.length} photos. Retry the missing photos.`);
+    this.showToast(completed === files.length ? '✅ Photos uploaded & added to product gallery!' : `Uploaded ${completed} of ${files.length} photos.${lastErr ? ' ' + lastErr : ' Retry the missing photos.'}`);
     e.target.value = '';
   },
 
