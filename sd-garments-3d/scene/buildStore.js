@@ -20,9 +20,9 @@ function loadTex(loader, file, isColor = true, repeat = null, pending = null) {
   if (pending) pending.push(new Promise((res) => { resolveFn = res; }));
   const tex = loader.load(
     TEX_BASE + file,
-    () => { if (resolveFn) resolveFn(); },
+    () => { if (resolveFn) resolveFn(); if (typeof window !== 'undefined') window.dispatchEvent(new Event('sd3d-tex-ready')); },
     undefined,
-    () => { if (resolveFn) resolveFn(); }
+    () => { if (resolveFn) resolveFn(); if (typeof window !== 'undefined') window.dispatchEvent(new Event('sd3d-tex-ready')); }
   );
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.anisotropy = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse), (max-width: 768px)').matches) ? 1 : 4;
@@ -358,54 +358,54 @@ export async function buildSDGarmentsStore(mode = 'day') {
   const lt = (f, c = true, r = null) => loadTex(texLoader, f, c, r, texPending);
 
   // Shared PBR maps
-  const acpUpperMap = lt('acp_upper_albedo.png', true);
-  const acpUpperRough = lt('acp_upper_rough.png', false);
-  const acpUpperNorm = lt('acp_upper_normal.png', false);
-  const acpLowerMap = lt('acp_lower_albedo.png', true);
-  const acpLowerRough = lt('acp_lower_rough.png', false);
-  const acpLowerNorm = lt('acp_lower_normal.png', false);
-  const acpPillarMap = lt('acp_pillar_albedo.png', true);
-  const acpPillarRough = lt('acp_pillar_rough.png', false);
-  const acpPillarNorm = lt('acp_pillar_normal.png', false);
-  const acpSideMap = lt('acp_side_albedo.png', true);
-  const acpSideRough = lt('acp_side_rough.png', false);
-  const acpSideNorm = lt('acp_side_normal.png', false);
+  const acpUpperMap = lt('acp_upper_albedo.webp', true);
+  const acpUpperRough = lt('acp_upper_rough.webp', false);
+  const acpUpperNorm = lt('acp_upper_normal.webp', false);
+  const acpLowerMap = lt('acp_lower_albedo.webp', true);
+  const acpLowerRough = lt('acp_lower_rough.webp', false);
+  const acpLowerNorm = lt('acp_lower_normal.webp', false);
+  const acpPillarMap = lt('acp_pillar_albedo.webp', true);
+  const acpPillarRough = lt('acp_pillar_rough.webp', false);
+  const acpPillarNorm = lt('acp_pillar_normal.webp', false);
+  const acpSideMap = lt('acp_side_albedo.webp', true);
+  const acpSideRough = lt('acp_side_rough.webp', false);
+  const acpSideNorm = lt('acp_side_normal.webp', false);
 
-  const stepsMap = lt('steps_albedo.png', true, [2.6, 1]);
-  const stepsNorm = lt('steps_normal.png', false, [2.6, 1]);
-  const riserMap = lt('steps_riser_albedo.png', true, [2.6, 1]);
-  const riserNorm = lt('steps_riser_normal.png', false, [2.6, 1]);
-  const graniteDarkMap = lt('granite_dark.png', true, [2.8, 1]);
+  const stepsMap = lt('steps_albedo.webp', true, [2.6, 1]);
+  const stepsNorm = lt('steps_normal.webp', false, [2.6, 1]);
+  const riserMap = lt('steps_riser_albedo.webp', true, [2.6, 1]);
+  const riserNorm = lt('steps_riser_normal.webp', false, [2.6, 1]);
+  const graniteDarkMap = lt('granite_dark.webp', true, [2.8, 1]);
 
-  const goldAlcoveMap = lt('gold_alcove_real.png', true);
-  const goldBrushRough = lt('gold_brushed_rough.png', false);
-  const goldBrushNorm = lt('gold_brushed_normal.png', false);
-  const sdLogoWallMap = lt('sd_logo_wall_real.png', true);
-  const bladeFaceMap = lt('blade_sign_real.png', true);
-  const omPlaqueMap = lt('om_plaque_real.png', true);
-  const flutedMap = lt('fluted_wood_real.png', true, [2.0, 1]);
-  const flutedNorm = lt('fluted_wood_normal.png', false, [2.0, 1]);
-  const tileFloorMap = lt('tile_floor_real.png', true, [2.4, 1.8]);
-  const solarMap = lt('solar_panel_real.png', true);
-  const solarNorm = lt('solar_panel_normal.png', false);
+  const goldAlcoveMap = lt('gold_alcove_real.webp', true);
+  const goldBrushRough = lt('gold_brushed_rough.webp', false);
+  const goldBrushNorm = lt('gold_brushed_normal.webp', false);
+  const sdLogoWallMap = lt('sd_logo_wall_real.webp', true);
+  const bladeFaceMap = lt('blade_sign_real.webp', true);
+  const omPlaqueMap = lt('om_plaque_real.webp', true);
+  const flutedMap = lt('fluted_wood_real.webp', true, [2.0, 1]);
+  const flutedNorm = lt('fluted_wood_normal.webp', false, [2.0, 1]);
+  const tileFloorMap = lt('tile_floor_real.webp', true, [2.4, 1.8]);
+  const solarMap = lt('solar_panel_real.webp', true);
+  const solarNorm = lt('solar_panel_normal.webp', false);
 
   // Wing-specific textures
-  const tGirls = lt('shelves_girls_real.png', true);
-  const tBoys = lt('shelves_boys_real.png', true);
-  const tGirlSkirt = lt('girl_skirt_real.png', true);
-  const tBoyShirt = lt('boy_shirt_real.png', true);
+  const tGirls = lt('shelves_girls_real.webp', true);
+  const tBoys = lt('shelves_boys_real.webp', true);
+  const tGirlSkirt = lt('girl_skirt_real.webp', true);
+  const tBoyShirt = lt('boy_shirt_real.webp', true);
 
-  const tMenKurtaShelf = lt('shelves_mens_kurta.png', true);
-  const tMenShirtShelf = lt('shelves_mens_shirts.png', true);
-  const tMenKurtaIvory = lt('men_kurta_ivory.png', true);
-  const tMenShirtBlue = lt('men_shirt_blue.png', true);
-  const tMenNehruMaroon = lt('men_nehru_maroon.png', true);
+  const tMenKurtaShelf = lt('shelves_mens_kurta.webp', true);
+  const tMenShirtShelf = lt('shelves_mens_shirts.webp', true);
+  const tMenKurtaIvory = lt('men_kurta_ivory.webp', true);
+  const tMenShirtBlue = lt('men_shirt_blue.webp', true);
+  const tMenNehruMaroon = lt('men_nehru_maroon.webp', true);
 
-  const tWomenSareeShelf = lt('shelves_women_saree.png', true);
-  const tWomenKurtiShelf = lt('shelves_women_kurti.png', true);
-  const tWomenSareeRed = lt('women_saree_red.png', true);
-  const tWomenLehengaTeal = lt('women_lehenga_teal.png', true);
-  const tWomenKurtiRose = lt('women_kurti_rose.png', true);
+  const tWomenSareeShelf = lt('shelves_women_saree.webp', true);
+  const tWomenKurtiShelf = lt('shelves_women_kurti.webp', true);
+  const tWomenSareeRed = lt('women_saree_red.webp', true);
+  const tWomenLehengaTeal = lt('women_lehenga_teal.webp', true);
+  const tWomenKurtiRose = lt('women_kurti_rose.webp', true);
 
   // Shared materials
   const makeAcpMat = (map, roughMap, normalMap) => {
@@ -997,6 +997,6 @@ export async function buildSDGarmentsStore(mode = 'day') {
   }
 
   applyMode(mode);
-  await Promise.all(texPending);
+  await Promise.race([Promise.all(texPending), new Promise((res) => setTimeout(res, 4000))]);
   return { root, solarGroup, applyMode, reactive };
 }

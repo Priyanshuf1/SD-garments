@@ -4803,12 +4803,12 @@ async function appHandler(req, res) {
   // Phase 3: Content-Security-Policy (CSP)
   const cspDirectives = [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://prod.spline.design https://unpkg.com https://cdn.jsdelivr.net https://checkout.razorpay.com https://sdk.cashfree.com https://challenges.cloudflare.com",
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://prod.spline.design https://unpkg.com https://cdn.jsdelivr.net https://checkout.razorpay.com https://sdk.cashfree.com https://challenges.cloudflare.com https://static.cloudflareinsights.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob: https:",
     "media-src 'self' blob: data: https:",
-    "connect-src 'self' https://prod.spline.design https://*.spline.design https://api.razorpay.com https://checkout.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://sdk.cashfree.com https://challenges.cloudflare.com https://*.supabase.co https://*.delhivery.com",
+    "connect-src 'self' https://prod.spline.design https://*.spline.design https://api.razorpay.com https://checkout.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://sdk.cashfree.com https://challenges.cloudflare.com https://cloudflareinsights.com https://*.supabase.co https://*.delhivery.com",
     "worker-src 'self' blob:",
     "child-src 'self' blob:",
     "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://sdk.cashfree.com https://challenges.cloudflare.com",

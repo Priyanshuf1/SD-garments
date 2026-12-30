@@ -101,7 +101,7 @@
     import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
     import { FontLoader } from 'three/examples/jsm/loaders/FontLoader.js';
     import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
-    import { buildSDGarmentsStore } from './scene/buildStore.js?v=perf1';
+    import { buildSDGarmentsStore } from './scene/buildStore.js?v=perf2';
 
     const canvas = document.getElementById('stage');
     const sublineEl = document.getElementById('brand-subline');
@@ -416,14 +416,14 @@
       function ensureEnv(mode) {
         if (mode === 'night') {
           if (envNightRT) return Promise.resolve(envNightRT);
-          return (envNightPromise ??= loadEnv('env_night_sky.png').then(rt => {
+          return (envNightPromise ??= loadEnv('env_night_sky.webp').then(rt => {
             envNightRT = rt;
             if (currentMode === 'night') { scene.environment = rt.texture; invalidate(); }
             return rt;
           }).catch(() => { envNightPromise = null; }));
         }
         if (envDayRT) return Promise.resolve(envDayRT);
-        return (envDayPromise ??= loadEnv('env_day_sky.png').then(rt => {
+        return (envDayPromise ??= loadEnv('env_day_sky.webp').then(rt => {
           envDayRT = rt;
           if (currentMode === 'day') { scene.environment = rt.texture; invalidate(); }
           return rt;
@@ -457,7 +457,7 @@
       }
 
       let mainFont = null;
-      const initialEnvPromise = loadEnv(currentMode === 'night' ? 'env_night_sky.png' : 'env_day_sky.png');
+      const initialEnvPromise = loadEnv(currentMode === 'night' ? 'env_night_sky.webp' : 'env_day_sky.webp');
       let initialEnvRT = null;
       [initialEnvRT, storeAPI, mainFont] = await Promise.all([
         initialEnvPromise,
@@ -659,6 +659,7 @@
         }
       });
       observer.observe(canvas);
+      window.addEventListener('sd3d-tex-ready', invalidate, {signal});
       document.addEventListener('visibilitychange', invalidate, {signal});
       canvas.addEventListener('webglcontextlost', () => {
         visible = false;
@@ -693,7 +694,8 @@
         renderer.dispose();
       }, {signal});
     }
-    initViewer().catch(() => {
+    initViewer().catch((err) => {
+      console.error('3D viewer failed:', err);
       sublineEl.style.opacity = '0';
       themeBtn.hidden = true;
       loadingEl.classList.remove('done');
