@@ -1,11 +1,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const appHandler = require('./server.js');
-process.env.ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY || 'test-admin-secret-key-not-for-production-32';
-process.env.ALLOW_SYNTHETIC_AWB = 'true';
-
-const BASE_URL = 'http://localhost:3000';
+let BASE_URL,lab;
 let totalPassed = 0;
 let totalFailed = 0;
 
@@ -47,22 +43,19 @@ function fetchUrl(urlPath, options = {}) {
   });
 }
 
-let testServer = null;
-
 async function ensureServerRunning() {
-  try {
-    await fetchUrl('/api/health');
-    console.log('✅ Server already running on port 3000');
-  } catch (err) {
-    console.log('🚀 Starting local test server on port 3000...');
-    await new Promise((resolve) => {
-      testServer = http.createServer(appHandler);
-      testServer.listen(3000, '127.0.0.1', () => {
-        console.log('✅ Test server listening on http://127.0.0.1:3000');
-        resolve();
-      });
-    });
-  }
+  lab=await require('./tests/checkout_lab.cjs').start();
+  BASE_URL=lab.root;
+  fs.cpSync(path.join(__dirname,'pages'),path.join(lab.folder,'pages'),{recursive:true});
+  lab.put('orders',[{id:'AR-TEST-1001',customer:lab.customer,paymentStatus:'Pending COD',
+    paymentMethod:'Cash on Delivery',orderStatus:'Processing',items:[lab.item],total:890,createdAt:new Date().toISOString()}]);
+  const local=global.fetch;
+  global.fetch=async (url,opts)=>{
+    const pin=new URL(url).searchParams.get('filter_codes');
+    if(pin==='999999') return Response.json({delivery_codes:[{postal_code:{cod:'N',pre_paid:'N'}}]});
+    if(pin==='560002') return Response.json({},{status:503});
+    return local(url,opts);
+  };
 }
 
 async function runAudit() {
@@ -109,10 +102,13 @@ async function runAudit() {
     assert(res.statusCode === 200, `PIN ${m.pin} (${m.city}) returns HTTP 200`);
     const data = JSON.parse(res.body);
     assert(data.serviceable === true, `PIN ${m.pin} is marked serviceable`);
-    assert(data.carrier.includes('Delhivery'), `PIN ${m.pin} carrier is Delhivery Express`);
+    assert(data.carrier?.includes('Delhivery'), `PIN ${m.pin} carrier is Delhivery Express`);
     assert(data.slaDays === '2-3', `PIN ${m.pin} metro SLA is 2-3 business days`);
     assert(data.codAvailable === true, `PIN ${m.pin} has COD enabled`);
   }
+
+  const offline=await fetchUrl('/api/shipping/pincode/560002');
+  assert(offline.statusCode===503 && JSON.parse(offline.body).serviceable===false,'Unavailable carrier stays unavailable');
 
   // Tier 2 PIN code test
   const tier2Res = await fetchUrl('/api/shipping/pincode/226001');
@@ -132,8 +128,7 @@ async function runAudit() {
   // Delivery AWB Generation & Tracking Bot
   console.log('\n--- BOT 3: Delhivery AWB Generation & Live Order Tracking ---');
   const repoDir = __dirname;
-  const ordersRaw = fs.readFileSync(path.join(repoDir, 'data', 'orders.json'), 'utf8');
-  const orders = JSON.parse(ordersRaw);
+  const orders = lab.read('orders');
   const testOrder = orders[0];
   assert(Boolean(testOrder), 'Test order exists in data/orders.json');
 
@@ -147,8 +142,7 @@ async function runAudit() {
     assert(awbRes.statusCode === 200, `POST /api/admin/orders/${orderId}/delhivery-awb returns HTTP 200`);
     const awbData = JSON.parse(awbRes.body);
     assert(awbData.success === true, 'AWB generation reported success');
-    assert(typeof awbData.awb === 'string' && (awbData.awb.length === 12 || awbData.awb.length === 14), `Generated Delhivery AWB is valid: ${awbData.awb}`);
-    assert(awbData.awb.startsWith('14092') || awbData.awb.startsWith('480') || awbData.awb.length >= 10, `Generated AWB conforms to Delhivery express series (${awbData.awb})`);
+    assert(awbData.awb==='TEST-000001' && lab.shipments.length===1,'Single matching fixture waybill');
 
     // Verify tracking endpoint lookup
     const trackRes = await fetchUrl(`/api/orders/track?id=${orderId}`);
@@ -156,7 +150,7 @@ async function runAudit() {
     const trackData = JSON.parse(trackRes.body);
     assert(trackData.success === true, 'Tracking response is successful');
     assert(trackData.order.delhiveryWaybill === awbData.awb, 'Tracking order has assigned Delhivery waybill');
-    assert(trackData.order.carrier.includes('Delhivery'), 'Tracking order carrier is Delhivery');
+    assert(trackData.order?.carrier?.includes('Delhivery'), 'Tracking order carrier is Delhivery');
     assert(trackData.order.orderStatus === 'Shipped', 'Order status updated to Shipped');
   }
 
@@ -185,7 +179,7 @@ async function runAudit() {
   assert(chkContent.includes('aria-label="Delhivery Express Air Priority Delivery"'), 'Delivery radio has explicit aria-label');
   assert(chkContent.includes('aria-label="Cashfree Online Payment"'), 'Cashfree radio has explicit aria-label');
   assert(chkContent.includes('aria-label="Cash on Delivery"'), 'COD radio has explicit aria-label');
-  assert(chkContent.includes('href="/terms-of-service"') && chkContent.includes('href="/privacy-policy"') && chkContent.includes('href="/refund-policy"'),
+  assert(chkContent.includes('href="/terms-of-service"') && chkContent.includes('href="/privacy-policy"') && chkContent.includes('href="/returns"'),
     'Checkout order submission has clickable consent links to Terms, Privacy & Returns');
 
   // Verify Login Form Consent
@@ -217,9 +211,7 @@ async function runAudit() {
   console.log(`📊 MASTER AUDIT COMPLETE: ${totalPassed} PASSED, ${totalFailed} FAILED`);
   console.log('===============================================================\n');
 
-    if (testServer) {
-    try { testServer.close(); } catch(e) {}
-  }
+  await lab.close();
   if (totalFailed > 0) {
     process.exit(1);
   }

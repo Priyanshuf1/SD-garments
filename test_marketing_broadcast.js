@@ -13,12 +13,8 @@
 
 const http = require('http');
 const whatsapp = require('./lib/whatsapp.js');
-const appHandler = require('./server.js');
-
-const TEST_PORT = 3459;
-const BASE_URL = `http://127.0.0.1:${TEST_PORT}`;
-process.env.ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY || 'test-admin-secret-key-not-for-production-32';
-const ADMIN_KEY = process.env.ADMIN_SECRET_KEY;
+const otp=require('./lib/totp');
+let TEST_PORT, ADMIN_KEY, BASE_URL;
 
 function makeRequest(method, path, body = null, extraHeaders = {}) {
   return new Promise((resolve, reject) => {
@@ -103,10 +99,13 @@ async function runTests() {
 
   // 2. Integration Tests with Local HTTP Server
   console.log('\n--- Integration Tests on Server ---');
-  const server = http.createServer(appHandler);
-  await new Promise((resolve) => server.listen(TEST_PORT, resolve));
-  console.log(`🚀 Marketing Test server listening on ${BASE_URL}\n`);
-
+  const lab=await require('./tests/checkout_lab.cjs').start();
+  BASE_URL=lab.root;
+  TEST_PORT=Number(new URL(BASE_URL).port);
+  ADMIN_KEY=lab.admin;
+  process.env.ADMIN_2FA_SECRET=otp.generateBase32Secret();
+  const staff={'x-admin-key':ADMIN_KEY,'x-admin-totp':otp.generateTotp(process.env.ADMIN_2FA_SECRET)};
+  lab.put('subscribers',[{email:'marketing@example.invalid',phone:'9876543210',emailConsent:true,whatsappConsent:true}]);
   try {
     const externalHeaders = { 'x-forwarded-for': '203.0.113.195' };
 
@@ -133,39 +132,19 @@ async function runTests() {
 
     // Test 3: Dual-Channel Broadcast Execution
     console.log('\nTesting Dual Channel (All) Broadcast:');
-    const broadcastAll = await makeRequest('POST', '/api/admin/marketing/broadcast', {
-      channel: 'all',
-      subject: 'Secret Drop Test',
-      headline: 'VIP ARCHIVE DROP',
-      message: 'Test message for all subscribers and WhatsApp contacts',
-      code: 'TEST40',
-      link: 'https://alleyrich.com'
-    }, {
-      ...externalHeaders,
-      'x-admin-key': ADMIN_KEY
-    });
-    assert(broadcastAll.status === 200, 'POST /api/admin/marketing/broadcast (all) returns HTTP 200');
-    assert(broadcastAll.body.success === true, 'Broadcast returns success: true');
-    assert(broadcastAll.body.channel === 'all', 'Broadcast confirmed channel: all');
-    assert(broadcastAll.body.emailSentCount >= 0, 'emailSentCount is recorded');
-    assert(broadcastAll.body.whatsappSentCount >= 0, 'whatsappSentCount is recorded');
-    assert(Array.isArray(broadcastAll.body.waDispatchQueue), 'waDispatchQueue is generated');
-
-    // Test 4: WhatsApp-Only Broadcast
-    console.log('\nTesting WhatsApp-Only Channel:');
-    const broadcastWa = await makeRequest('POST', '/api/admin/marketing/broadcast', {
-      channel: 'whatsapp',
-      subject: 'WhatsApp Exclusive',
-      headline: 'FLASH DROP',
-      message: 'Exclusive WhatsApp message',
-      code: 'WA20'
-    }, {
-      ...externalHeaders,
-      'x-admin-key': ADMIN_KEY
-    });
-    assert(broadcastWa.status === 200, 'POST /api/admin/marketing/broadcast (whatsapp) returns HTTP 200');
-    assert(broadcastWa.body.emailSentCount === 0, 'Email sent count is 0 for whatsapp-only');
-    assert(broadcastWa.body.whatsappSentCount >= 0, 'WhatsApp contacts processed');
+    const route='/api/admin/marketing/broadcast';
+    const body={channel:'all',subject:'Private test',message:'Test campaign'};
+    const denied=await makeRequest('POST',route,body,{'x-admin-key':ADMIN_KEY});
+    assert(denied.status===403,'Broadcast requires reauthentication');
+    for(const channel of ['all','whatsapp']) {
+      const preview=await makeRequest('POST',route,{...body,channel},staff);
+      assert(preview.status===200 && preview.body.requireConfirmation && !preview.body.success,'Preview requires confirmation');
+      assert(preview.body.channel===channel && lab.mail.length===0,'Preview never sends');
+    }
+    const sent=await makeRequest('POST',route,{...body,confirmed:true},staff);
+    assert(sent.status===200 && sent.body.success && sent.body.channel==='all','Confirmed campaign');
+    assert(sent.body.emailSentCount===lab.mail.length && Array.isArray(sent.body.waDispatchQueue),'Captured delivery counts');
+    assert(sent.body.whatsappSentCount>=0,'WhatsApp result reported');
 
     // Test 5: Empty Message Rejection
     console.log('\nTesting Input Validation:');
@@ -188,17 +167,17 @@ async function runTests() {
       phone: testPhone,
       name: 'WhatsApp VIP'
     }, { 'x-forwarded-for': '198.51.100.42' });
-    if (nlRes.status !== 200) {
+    if (nlRes.status !== 201) {
       console.log('nlRes status:', nlRes.status, 'body:', nlRes.body);
     }
-    assert(nlRes.status === 200, 'POST /api/newsletter with phone returns HTTP 200');
+    assert(nlRes.status === 201, 'POST /api/newsletter with phone returns HTTP 201');
     assert(nlRes.body.success === true, 'Newsletter response has success: true');
 
     console.log('\n====================================================');
     console.log(`🎉 ALL MARKETING & WHATSAPP TESTS PASSED! (${passedTests}/${totalTests} assertions)`);
     console.log('====================================================\n');
   } finally {
-    server.close();
+    await lab.close();
   }
 }
 

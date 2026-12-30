@@ -3153,7 +3153,7 @@ const Admin = {
     const groups = {};
 
     orders.forEach(o => {
-      const d = new Date(o.paidAt || o.createdAt);
+      const d = new Date(Date.parse(o.paidAt || o.createdAt) + 330*60000);
       if (isNaN(d.getTime())) return;
 
       let key = '';
@@ -3161,31 +3161,31 @@ const Admin = {
       let displayLabel = '';
 
       if (mode === 'day') {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const dayNum = String(d.getDate()).padStart(2, '0');
+        const y = d.getUTCFullYear();
+        const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const dayNum = String(d.getUTCDate()).padStart(2, '0');
         key = `${y}-${m}-${dayNum}`;
-        sortKey = new Date(y, d.getMonth(), d.getDate()).getTime();
-        displayLabel = d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+        sortKey = new Date(y, d.getUTCMonth(), d.getUTCDate()).getTime();
+        displayLabel = d.toLocaleDateString('en-IN', { timeZone:'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
       } else if (mode === 'week') {
-        const dayOfWeek = d.getDay();
-        const diff = d.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
+        const dayOfWeek = d.getUTCDay();
+        const diff = d.getUTCDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
         const mon = new Date(d);
-        mon.setDate(diff);
-        mon.setHours(0, 0, 0, 0);
+        mon.setUTCDate(diff);
+        mon.setUTCHours(0, 0, 0, 0);
         const sun = new Date(mon);
-        sun.setDate(mon.getDate() + 6);
+        sun.setUTCDate(mon.getUTCDate() + 6);
         key = mon.toISOString().split('T')[0];
         sortKey = mon.getTime();
-        displayLabel = `${mon.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} - ${sun.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+        displayLabel = `${mon.toLocaleDateString('en-IN', { timeZone:'UTC', day: 'numeric', month: 'short' })} - ${sun.toLocaleDateString('en-IN', { timeZone:'UTC', day: 'numeric', month: 'short', year: 'numeric' })}`;
       } else if (mode === 'month') {
-        key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-        sortKey = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
-        displayLabel = d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+        key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+        sortKey = new Date(d.getUTCFullYear(), d.getUTCMonth(), 1).getTime();
+        displayLabel = d.toLocaleDateString('en-IN', { timeZone:'UTC', month: 'long', year: 'numeric' });
       } else if (mode === 'year') {
-        key = `${d.getFullYear()}`;
-        sortKey = new Date(d.getFullYear(), 0, 1).getTime();
-        displayLabel = `Year ${d.getFullYear()}`;
+        key = `${d.getUTCFullYear()}`;
+        sortKey = new Date(d.getUTCFullYear(), 0, 1).getTime();
+        displayLabel = `Year ${d.getUTCFullYear()}`;
       }
 
       if (!groups[key]) {
@@ -3544,61 +3544,27 @@ const Admin = {
       const cutoff = now - (90 * 24 * 60 * 60 * 1000);
       filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= cutoff);
       periodSub = 'the past 3 months (90 days)';
-    } else if (this.selectedTimeframe === 'yesterday') {
-      const startOfYesterday = new Date(now - (24 * 60 * 60 * 1000));
-      startOfYesterday.setHours(0, 0, 0, 0);
-      const endOfYesterday = new Date(startOfYesterday);
-      endOfYesterday.setHours(23, 59, 59, 999);
-      filteredOrders = orders.filter(o => {
-        const t = new Date(date(o)).getTime();
-        return t >= startOfYesterday.getTime() && t <= endOfYesterday.getTime();
-      });
-      periodSub = 'yesterday (' + startOfYesterday.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ')';
-    } else if (this.selectedTimeframe === 'this_week') {
-      const dNow = new Date(now);
-      const day = dNow.getDay();
-      const diff = dNow.getDate() - day + (day === 0 ? -6 : 1);
-      const mon = new Date(dNow);
-      mon.setDate(diff);
-      mon.setHours(0, 0, 0, 0);
-      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= mon.getTime());
-      periodSub = 'this week (' + mon.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ' onwards)';
-    } else if (this.selectedTimeframe === 'this_month') {
-      const startOfMonth = new Date(now);
-      startOfMonth.setDate(1);
-      startOfMonth.setHours(0, 0, 0, 0);
-      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= startOfMonth.getTime());
-      periodSub = 'this month (' + startOfMonth.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) + ')';
-    } else if (this.selectedTimeframe === '1year' || this.selectedTimeframe === '365days') {
-      const cutoff = now - (365 * 24 * 60 * 60 * 1000);
-      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= cutoff);
-      periodSub = 'past 1 year (365 days)';
-    } else if (this.selectedTimeframe === 'this_year') {
-      const startOfYear = new Date(new Date(now).getFullYear(), 0, 1, 0, 0, 0, 0);
-      filteredOrders = orders.filter(o => new Date(date(o)).getTime() >= startOfYear.getTime());
-      periodSub = 'this year (' + startOfYear.getFullYear() + ')';
-    } else if (this.selectedTimeframe === 'custom') {
-      let fromTime = 0;
-      let toTime = Infinity;
-      const fromInput = document.getElementById('revenue-date-from');
-      const toInput = document.getElementById('revenue-date-to');
-      if (fromInput && fromInput.value) {
-        const dFrom = new Date(fromInput.value);
-        dFrom.setHours(0, 0, 0, 0);
-        fromTime = dFrom.getTime();
+    } else if (['yesterday','this_week','this_month','this_year','custom'].includes(this.selectedTimeframe)) {
+      // Calendar ranges use the store day, independent of the staff device.
+      const day = ms => new Date(ms+330*60000).toISOString().slice(0,10);
+      const today=day(now);
+      const mode=this.selectedTimeframe;
+      let from=today, to=today;
+      if (mode==='yesterday') from=to=day(now-86400000);
+      if (mode==='this_week') from=day(now-((new Date(today).getUTCDay()+6)%7)*86400000);
+      if (mode==='this_month') from=today.slice(0,7)+'-01';
+      if (mode==='this_year') from=today.slice(0,4)+'-01-01';
+      if (mode==='custom') {
+        from=document.getElementById('revenue-date-from')?.value || '';
+        to=document.getElementById('revenue-date-to')?.value || today;
       }
-      if (toInput && toInput.value) {
-        const dTo = new Date(toInput.value);
-        dTo.setHours(23, 59, 59, 999);
-        toTime = dTo.getTime();
-      }
-      filteredOrders = orders.filter(o => {
-        const t = new Date(date(o)).getTime();
-        return t >= fromTime && t <= toTime;
+      const start=from ? Date.parse(from+'T00:00:00+05:30') : -Infinity;
+      const end=Date.parse(to+'T00:00:00+05:30')+86400000;
+      filteredOrders=orders.filter(o=>{
+        const ms=new Date(date(o)).getTime();
+        return ms>=start && ms<end;
       });
-      const fromStr = fromInput && fromInput.value ? new Date(fromInput.value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'earliest';
-      const toStr = toInput && toInput.value ? new Date(toInput.value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'today';
-      periodSub = `custom date range (${fromStr} to ${toStr})`;
+      periodSub=(from || 'earliest')+' to '+to+' (IST)';
     }
 
     return {filteredOrders,periodSub};
@@ -3767,7 +3733,7 @@ const Admin = {
       const comparePrice = p.variants?.[0]?.compare_at_price || p.compare_at_price || '';
       const stock = (p.variants || []).reduce((sum,v) => sum + (v.available === false ? 0 : Number(v.inventory_quantity || 0)), 0);
       const img = p.images?.[0]?.src || '/assets/photo-pending.svg';
-      const hoverImg = p.images?.[1]?.src || p.hoverImage || '';
+      const hoverImg = p.images?.[1]?.position>2 ? '' : p.images?.[1]?.src || p.hoverImage || '';
       const cat = p.category || p.product_type || 'Streetwear';
       const hSection = p.homepage_section || 'none';
 
@@ -4078,8 +4044,8 @@ const Admin = {
     document.getElementById('product-modal-title').textContent = 'Add New Product';
     document.getElementById('edit-prod-id').value = '';
     document.getElementById('edit-prod-title').value = '';
-    document.getElementById('edit-prod-price').value = '1000';
-    document.getElementById('edit-prod-compare').value = '2000';
+    document.getElementById('edit-prod-price').value = '';
+    document.getElementById('edit-prod-compare').value = '';
     document.getElementById('edit-prod-category').value = 'Top Wear';
     this.setupStock([]);
     document.getElementById('edit-prod-homepage-section').value = 'none';
@@ -4144,7 +4110,8 @@ const Admin = {
 
     const imageSource = img => typeof img === 'string' ? img : img?.src;
     const primaryImg = imageSource(p.images?.[0]) || p.image || '';
-    const hoverImg = imageSource(p.images?.[1]) || p.hoverImage || '';
+    const galleryStart = p.images?.[1]?.position > 2 ? 1 : 2;
+    const hoverImg = galleryStart===1 ? '' : imageSource(p.images?.[1]) || p.hoverImage || '';
     
     document.getElementById('edit-prod-image').value = primaryImg;
     document.getElementById('edit-prod-hover-image').value = hoverImg;
@@ -4155,8 +4122,8 @@ const Admin = {
     this.previewProductImage(primaryImg);
     this.previewProductHoverImage(hoverImg);
 
-    if (p.images && p.images.length > 2) {
-      this.editingProductImages = p.images.slice(2).map(img => typeof img === 'string' ? img : img.src);
+    if (p.images && p.images.length > galleryStart) {
+      this.editingProductImages = p.images.slice(galleryStart).map(img => typeof img === 'string' ? img : img.src);
     } else {
       this.editingProductImages = [];
     }
@@ -4299,7 +4266,7 @@ const Admin = {
       return;
     }
 
-    if (!/^\d+(?:\.\d{1,2})?$/.test(price) || !Number.isSafeInteger(Math.round(Number(price)*100)) || Number(price) <= 0 || (compare_at_price && Number(compare_at_price) < 0)) {
+    if (!/^\d+(?:\.\d{1,2})?$/.test(price) || !Number.isSafeInteger(Math.round(Number(price)*100)) || Number(price) <= 0 || (compare_at_price && (!/^\d+(?:\.\d{1,2})?$/.test(compare_at_price) || Number(compare_at_price) <= Number(price)))) {
       return this.showToast('Enter a positive selling price and a valid original price.');
     }
     if (!/^\d+$/.test(stock)) return this.showToast('Enter a whole stock quantity of zero or more.');
@@ -4900,7 +4867,7 @@ const Admin = {
       ${!closed && (order.paymentStatus==='Paid'||order.paymentStatus==='Pending COD') ?
         '<button type="button" class="btn btn-secondary btn-sm" onclick="Admin.retryReceipt()">Retry unsent confirmation</button>' : ''}
       ${order.paymentReview ? '<p class="badge badge-warning">Payment review required · '+
-        (order.paymentReviews || [order.paymentReview]).map(r=>this.esc(r.reference)+' · ₹'+this.esc(r.amount)).join('<br>')+'</p>' : ''}
+        (order.paymentReviews || [order.paymentReview]).map(r=>this.esc(r.reference)+' · '+this.esc(r.reason || 'Review')+' · '+this.esc(r.currency || 'INR')+' '+this.esc(r.amount)).join('<br>')+'</p>' : ''}
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 1rem; background: rgba(255,255,255,0.03); padding: 1rem; border-radius: var(--radius-sm); border:1px solid var(--border-color);">
         <div>
           <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;">Customer & Delivery Details</span>
@@ -5007,7 +4974,9 @@ const Admin = {
         <div class="form-group">
           <label class="form-label">Fulfillment Status</label>
           ${order.orderStatus==='Delivered' && order.paymentStatus==='Pending COD' ? '<button class="btn btn-secondary" type="button" onclick="Admin.recordCollection()">Record COD received</button>' : ''}
-          <select id="modal-order-status">
+          <select id="modal-order-status" ${order.orderStatus==='Returned'?'disabled':''}>
+            ${order.orderStatus==='Returned'?'<option selected>Returned</option>':''}
+            ${order.orderStatus==='Return to origin' ? '<option selected>Return to origin</option><option value="Returned">Received and ready to restock</option>' : ''}
             <option value="Processing" ${order.orderStatus === 'Processing' ? 'selected' : ''}>Processing</option>
             <option value="Shipped" ${order.orderStatus === 'Shipped' ? 'selected' : ''}>Shipped</option>
             <option value="Delivered" ${order.orderStatus === 'Delivered' ? 'selected' : ''}>Delivered</option>
@@ -5046,7 +5015,10 @@ const Admin = {
       const data = await res.json();
       if (!res.ok || !data.tracking) throw Error(data.message || 'Carrier unavailable.');
       const scan = data.tracking;
-      if(data.delivered) await this.loadAllData();
+      if(data.delivered || data.returning) {
+        await this.loadAllData();
+        if (this.activeOrderId===id && document.getElementById('order-modal')?.classList.contains('open')) this.openOrderModal(id);
+      }
       output.textContent = [scan.status,scan.type === 'RT' ? 'Return to origin' : '',scan.location,scan.scannedAt,scan.instructions].filter(Boolean).join(' · ');
     } catch (error) {
       output.textContent = error.message || 'Tracking unavailable. Try again.';
@@ -5160,10 +5132,14 @@ const Admin = {
     const tracking = document.getElementById('modal-order-tracking').value.trim();
 
     try {
+      const current=this.orders.find(o=>String(o.id)===String(id));
+      const returned=current?.orderStatus==='Return to origin' && status==='Returned';
+      const returnConfirmed=returned || !!(current?.manualTracking && current.orderStatus==='Shipped' && status==='Cancelled');
+      if (returnConfirmed && !confirm(returned ? 'Confirm you have inspected the returned parcel and all units are ready to restock. This does not issue a refund.' : 'Restock this order? Confirm the parcel is back in your possession or was never handed to the courier.')) return;
       const res = await this.orderRequest('/api/admin/orders/'+encodeURIComponent(id), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderStatus: status, trackingNumber: tracking })
+        body: JSON.stringify({ orderStatus: status, trackingNumber: tracking, returnConfirmed })
       });
       if (!res) return;
       const data = await res.json().catch(() => ({}));
@@ -6302,25 +6278,45 @@ function navigateToSection(target) {
   }
 }
 
+const modalTriggers = new Map();
+const modalControls = dialog => Array.from(dialog.querySelectorAll(
+  'input, select, textarea, button, a[href], [tabindex]'
+)).filter(el => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
 function openModal(id) {
+  const dialog=document.getElementById(id);
+  if (!dialog) return;
   if (id === 'manual-order-modal') Admin.prepareManualOrder();
-  document.getElementById(id)?.classList.add('open');
+  if (id === 'discount-modal') {
+    for (const input of dialog.querySelectorAll('input')) input.value=input.defaultValue;
+    const type=dialog.querySelector('select');
+    type.selectedIndex=0;
+    type.dispatchEvent(new Event('change'));
+  }
+  if (!dialog.classList.contains('open')) modalTriggers.set(id,document.activeElement);
+  dialog.classList.add('open');
+  dialog.setAttribute('role','dialog');
+  dialog.setAttribute('aria-modal','true');
+  dialog.tabIndex=-1;
+  (modalControls(dialog)[0] || dialog).focus({preventScroll:true});
 }
-
 function closeModal(id) {
   document.getElementById(id)?.classList.remove('open');
+  modalTriggers.get(id)?.focus?.({preventScroll:true});
+  modalTriggers.delete(id);
 }
-
-// Close modals on backdrop click or ESC
-window.addEventListener('click', (e) => {
-  if (e.target.classList.contains('modal-backdrop')) {
-    e.target.classList.remove('open');
-  }
+window.addEventListener('click', e => {
+  if (e.target.classList.contains('modal-backdrop')) closeModal(e.target.id);
 });
-
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    document.querySelectorAll('.modal-backdrop.open').forEach(el => el.classList.remove('open'));
+window.addEventListener('keydown', e => {
+  const dialog=Array.from(document.querySelectorAll('.modal-backdrop.open')).at(-1);
+  if (!dialog) return;
+  if (e.key==='Escape') return closeModal(dialog.id);
+  if (e.key!=='Tab') return;
+  const controls=modalControls(dialog);
+  const index=controls.indexOf(document.activeElement);
+  if (index<0 || (e.shiftKey ? index===0 : index===controls.length-1)) {
+    e.preventDefault();
+    (controls[e.shiftKey ? controls.length-1 : 0] || dialog).focus();
   }
 });
 

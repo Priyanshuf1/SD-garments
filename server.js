@@ -450,6 +450,7 @@ function customerOrderView(order) {
   delete safe.cashfreePaymentId;
   delete safe.paymentReview;
   delete safe.paymentReviews;
+  delete safe.correctedPayments;
   delete safe.inventoryReservedAt;
   delete safe.inventoryReleasedAt;
   delete safe.cod_confirmation_code_hash;
@@ -1348,11 +1349,11 @@ async function syncProductToSupabase(product, { createOnly = false, stockVariant
       const imgPayloads = product.images.map((img, idx) => ({
         product_id: productId,
         src: typeof img === 'string' ? img : img.src,
-        position: idx + 1,
-        is_model_view: idx === 1
+        position: img.position || idx+1,
+        is_model_view: (img.position || idx+1) === 2
       }));
       // Keep existing photos until their replacements have been saved.
-      if (prior.length !== imgPayloads.length || prior.some((row,i) => row.src !== imgPayloads[i].src)) {
+      if (prior.length !== imgPayloads.length || prior.some((row,i) => row.src !== imgPayloads[i].src || row.position !== imgPayloads[i].position)) {
         if (imgPayloads.length) await supabase.from('product_images').insert(imgPayloads);
         for (const row of prior) await supabase.from('product_images').eq('id', row.id).delete();
       }
@@ -1832,6 +1833,12 @@ async function handleTrackOrder(req, res, parsedUrl) {
     }
   ];
 
+  if (status==='Returned') steps.splice(1,steps.length-1,{
+    title:'Returned to sender',status:'completed',description:'The store has received the parcel. Contact support for any payment questions.'
+  });
+  if (status==='Return to origin') steps.splice(1,steps.length-1,{
+    title:status,status:'current',description:'The carrier is returning this parcel to the sender. Please contact support.'
+  });
   return sendJson(res, 200, {
     success: true,
     order: {
@@ -2261,19 +2268,27 @@ function departmentFor(category, title) {
   return "Men's Wear";
 }
 
+function validProductPrices(product) {
+  return product.variants.every(variant=>{
+    const price=variant.price ?? product.price;
+    const compare=variant.compare_at_price ?? product.compare_at_price;
+    return validSellingPrice(price) && (!compare || (validSellingPrice(compare) && Number(compare)>Number(price)));
+  });
+}
+
 async function handleCreateProduct(payload, res) {
   const products = await getAllProducts();
   const prodCategory = payload.category || payload.product_type || 'Top Wear';
   const prodDepartment = payload.department || departmentFor(prodCategory, payload.title);
   const primaryImage = payload.image || (payload.images && payload.images[0]?.src) || '/assets/photo-pending.svg';
-  const hoverImage = payload.hoverImage || (payload.images && payload.images[1]?.src) || null;
+  const hoverImage = payload.hoverImage ?? payload.images?.[1]?.src ?? null;
 
   let productImages = [];
   if (payload.images && Array.isArray(payload.images) && payload.images.length > 0) {
     productImages = payload.images.map((img, i) => ({
       id: img.id || (Date.now() + i + 2),
       src: typeof img === 'string' ? img : img.src,
-      position: i + 1
+      position: i+1+(i>0 && (payload.hoverImage==='' || payload.images[1]?.position>2 && !payload.hoverImage) ? 1 : 0)
     }));
   } else {
     productImages.push({ id: Date.now() + 2, src: primaryImage, position: 1 });
@@ -2287,7 +2302,7 @@ async function handleCreateProduct(payload, res) {
     payload.selling_price ??
     payload.sellingPrice ??
     (payload.variants?.[0]?.price) ??
-    '1000'
+    ''
   ).trim();
   const rawRealPrice = payload.compare_at_price ??
     payload.comparePrice ??
@@ -2354,6 +2369,8 @@ async function handleCreateProduct(payload, res) {
   if (new Set(newProduct.variants.map(v => String(v.id))).size !== newProduct.variants.length) {
     return sendJson(res, 400, { success: false, message: 'Each variant must have a unique ID.' });
   }
+  if (!validProductPrices(newProduct))
+    return sendJson(res,400,{success:false,message:'Enter a selling price and leave comparison blank or higher for every size.'});
   const savedId = await syncProductToSupabase(newProduct, { createOnly: true });
   if (db?.isConfigured && !savedId) return conflict();
   if (savedId) newProduct.id = savedId;
@@ -2457,7 +2474,7 @@ async function handleUpdateProduct(payload, res, id) {
     current.images = payload.images.map((img, i) => ({
       id: img.id || (Date.now() + i + 2),
       src: typeof img === 'string' ? img : img.src,
-      position: i + 1
+      position: i+1+(i>0 && (payload.hoverImage==='' || payload.images[1]?.position>2 && !payload.hoverImage) ? 1 : 0)
     }));
   } else {
     if (payload.image) {
@@ -2470,22 +2487,25 @@ async function handleUpdateProduct(payload, res, id) {
     if (payload.hoverImage) {
       if (!current.images) current.images = [];
       if (current.images.length > 1) {
-        current.images[1].src = payload.hoverImage;
+        if (current.images[1].position>2) current.images.splice(1,0,{id:Date.now()+3,src:payload.hoverImage,position:2});
+        else current.images[1].src = payload.hoverImage;
       } else {
         current.images.push({ id: Date.now() + 3, src: payload.hoverImage, position: 2 });
       }
     } else if (payload.hoverImage === '') {
       if (current.images && current.images.length > 1) {
-        current.images = [current.images[0]];
+        if (!(current.images[1].position>2)) current.images.splice(1,1);
       }
     }
   }
   if (Array.isArray(payload.images)) {
     current.image = current.images[0]?.src || '';
-    current.hoverImage = current.images[1]?.src || '';
+    current.hoverImage = current.images[1]?.position>2 ? '' : current.images[1]?.src || '';
   }
   current.updated_at = new Date().toISOString();
 
+  if ((realPrice!==undefined || sellingPrice!==undefined || payload.variants) && !validProductPrices(current))
+    return sendJson(res,400,{success:false,message:'Check selling and comparison prices for each size.'});
   const stockChanged = payload.stock !== undefined || payload.available !== undefined;
   let savedId;
   try {
@@ -2735,11 +2755,33 @@ async function loadPaymentOrder(id, client) {
   return readJsonFile('orders.json',[]).find(o => String(o.id) === String(id));
 }
 
-async function settleCashfree(res, id, payment, webhook, history = [payment]) {
+// Only trust provider history or authenticated callbacks. Never turn a discrepancy into a sale.
+async function checkDispatchPayment(order, client) {
+  if (!order || order.paymentStatus!=='Paid' || !/cashfree/i.test(order.paymentMethod) ||
+      order.trackingNumber || order.paymentReview) return true;
+  try {
+    const config=getCashfreeConfig();
+    if (!config) return false;
+    const response=await cashfreeFetch(config,'/orders/'+encodeURIComponent(order.id)+'/payments');
+    if (!response.ok) return false;
+    const attempts=await response.json();
+    if (!Array.isArray(attempts)) return false;
+    const successes=attempts.filter(p=>p?.payment_status==='SUCCESS');
+    const primary=successes.find(p=>paymentMatches(order,p) && String(p.cf_payment_id)===String(order.cashfreePaymentId));
+    if (successes.some(p=>!paymentMatches(order,p) || String(p.cf_payment_id)!==String(order.cashfreePaymentId))) {
+      await settleCashfree(null,order.id,primary || successes[0],false,attempts,client);
+      return false;
+    }
+    return !!primary;
+  } catch { return false; }
+}
+
+async function settleCashfree(res, id, payment, webhook, history = [payment], lockedClient = null) {
   const save = async client => {
     const order = await loadPaymentOrder(id,client);
     if (!order) return {error:webhook ? 500 : 404,message:'Order unavailable.'};
-    if (!/cashfree/i.test(order.paymentMethod) || !paymentMatches(order,payment))
+    const matches=paymentMatches(order,payment);
+    if (!/cashfree/i.test(order.paymentMethod) || payment?.payment_status!=='SUCCESS' || !payment.cf_payment_id)
       return {error:400,message:'Payment does not match this order.'};
     // Check all distinct receipts under the same order lock as settlement.
     const closed = closedForPayment(order);
@@ -2748,17 +2790,28 @@ async function settleCashfree(res, id, payment, webhook, history = [payment]) {
     const reviews = Array.isArray(order.paymentReviews) ? [...order.paymentReviews] :
       order.paymentReview ? [order.paymentReview] : [];
     const prior = reviews.length;
+    // A fresh provider lookup can correct the same reference. Never clear a
+    // different receipt, a late settlement or a dispute on callback alone.
+    const corrected=[];
+    if (!webhook && matches && !closed && history.every(a=>a?.payment_status!=='SUCCESS' || paymentMatches(order,a))) {
+      for (let i=reviews.length-1;i>=0;i--) {
+        if (reviews[i].reason==='Payment mismatch' && reviews[i].reference===primary)
+          corrected.push({...reviews.splice(i,1)[0],resolvedAt:new Date().toISOString()});
+      }
+    }
     let exception = false;
     for (const attempt of history) {
-      if (!paymentMatches(order,attempt)) continue;
+      if (attempt?.payment_status!=='SUCCESS' || !attempt.cf_payment_id) continue;
+      const mismatch=!paymentMatches(order,attempt);
       const reference=String(attempt.cf_payment_id);
-      if (!closed && reference===primary) continue;
+      if (!mismatch && !closed && reference===primary) continue;
       exception=true;
       if (!reviews.some(r=>r.reference===reference))
-        reviews.push({reference,amount:Number(attempt.payment_amount),receivedAt:new Date().toISOString(),state:'open'});
+        reviews.push({reference,reason:mismatch?'Payment mismatch':'Additional or late payment',currency:attempt.payment_currency,amount:Number(attempt.payment_amount),receivedAt:new Date().toISOString(),state:'open'});
     }
-    if (reviews.length>prior) {
-      const flags={paymentReview:reviews.at(-1),paymentReviews:reviews};
+    if (reviews.length>prior || corrected.length) {
+      const flags={paymentReview:reviews.at(-1) || null,paymentReviews:reviews};
+      if (corrected.length) flags.correctedPayments=[...(order.correctedPayments || []),...corrected];
       if (client) {
         await client.query("UPDATE orders SET raw_data=COALESCE(raw_data,'{}'::jsonb)||$1::jsonb,updated_at=NOW() WHERE id=$2",[JSON.stringify(flags),id]);
       } else {
@@ -2770,10 +2823,11 @@ async function settleCashfree(res, id, payment, webhook, history = [payment]) {
       }
       Object.assign(order,flags);
     }
+    if (!matches) return {error:400,reviewed:true,message:'Payment does not match this order.'};
     if (closed || (alreadyPaid && exception && webhook))
       return {error:409,message:'Payment requires manual reconciliation.'};
     if (order.paymentStatus === 'Paid') {
-      if (exception) return {order,duplicate:true,reviewed:true};
+      if (exception || corrected.length) return {order,duplicate:true,reviewed:true};
       if (String(order.cashfreePaymentId) !== String(payment.cf_payment_id)) {
         console.warn('Payment reconciliation required for order',id);
         return {error:409,message:'A different payment is already recorded.'};
@@ -2799,12 +2853,13 @@ async function settleCashfree(res, id, payment, webhook, history = [payment]) {
     }
     return {order:{...order,...patch},duplicate:false};
   };
-  const result = db?.isConfigured ? await db.runInTransaction(save) : await serializeOrderMutation(()=>save(null));
+  const result = lockedClient ? await save(lockedClient) : db?.isConfigured ? await db.runInTransaction(save) : await serializeOrderMutation(()=>save(null));
   if (result.error===409 || result.reviewed) {
     invalidateOrders();
     if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
   }
   if (result.error) {
+    if (!res && result.reviewed) return;
     if (!res) throw Error(result.message);
     if (webhook && result.error === 409) {
       console.warn('Late payment requires reconciliation for order',id);
@@ -2900,6 +2955,11 @@ async function mayReleasePaymentHold(order) {
     await settleCashfree(null,order.id,paid,false,attempts);
     return false;
   }
+  const disputed=attempts.find(p=>p?.payment_status==='SUCCESS');
+  if (disputed) {
+    await settleCashfree(null,order.id,disputed,false,attempts);
+    return false;
+  }
   return ['EXPIRED','TERMINATED'].includes(remote.order_status) &&
     attempts.every(p=>['FAILED','USER_DROPPED','CANCELLED','VOID'].includes(p.payment_status));
 }
@@ -2939,13 +2999,23 @@ async function handleCashfreeVerify(req,res,id,checkoutToken = null) {
     const confirmed = order.paymentStatus === 'Paid';
     const config = getCashfreeConfig();
     if (!config) return sendJson(res,503,{success:false,message:'Online payments are not configured.'});
-    const response = await cashfreeFetch(config,'/orders/'+encodeURIComponent(order.id)+'/payments');
-    const attempts = await response.json();
+    let response, attempts;
+    try {
+      response = await cashfreeFetch(config,'/orders/'+encodeURIComponent(order.id)+'/payments');
+      attempts = await response.json();
+    } catch (error) {
+      if (!confirmed) throw error;
+      const current=await loadPaymentOrder(id);
+      if (current?.paymentStatus!=='Paid' || closedForPayment(current)) throw error;
+      return sendJson(res,200,{success:true,order:customerOrderView(current)});
+    }
     if (!response.ok || !Array.isArray(attempts)) {
       if (confirmed) return sendJson(res,200,{success:true,order:customerOrderView(order)});
       throw Error('Payment lookup failed');
     }
     const payment = attempts.find(attempt => paymentMatches(order,attempt));
+    const disputed=attempts.find(p=>p?.payment_status==='SUCCESS');
+    if (!payment && disputed) return await settleCashfree(res,order.id,disputed,false,attempts);
     if (!payment && confirmed) return sendJson(res,200,{success:true,order:customerOrderView(order)});
     if (!payment) return sendJson(res,400,{success:false,message:'Payment has not been confirmed yet.'});
     return await settleCashfree(res,order.id,payment,false,attempts);
@@ -2969,6 +3039,35 @@ function productDropLimit(product) {
  * Computes subtotal, discount, shipping, COD fee, tax strictly in integer paise.
  * Ignores any client-supplied price, total, discount, or currency.
  */
+async function persistDiscount(rule, discounts) {
+  if (!db?.isConfigured || !db.coupons) return writeJsonFile('discounts.json',discounts);
+  const previous=readJsonFile('discounts.json',[]);
+  let written=false;
+  try {
+    await db.runInTransaction(async client=>{
+      await db.coupons.upsert(rule,client);
+      written=writeJsonFile('discounts.json',discounts);
+      if (!written) throw Error('Cannot save discount mirror');
+    });
+    return true;
+  } catch (error) {
+    if (written) writeJsonFile('discounts.json',previous);
+    throw error;
+  }
+}
+
+async function hasPriorPurchase(email, client) {
+  const address=String(email || '').trim().toLowerCase();
+  if (!address) return false;
+  if (db?.isConfigured) {
+    const result=await (client || db).query(
+      "SELECT 1 FROM orders WHERE lower(customer_email)=$1 AND status NOT IN ('cancelled','failed','refunded') LIMIT 1",[address]);
+    return result.rows.length>0;
+  }
+  return (await getAllOrders()).some(o=>String(o.customer?.email || '').toLowerCase()===address &&
+    !/^(cancelled|failed|refunded)$/i.test(o.orderStatus));
+}
+
 async function calculateAuthoritativeCart(cartData, client = null) {
   const rawItems = Array.isArray(cartData.items) ? cartData.items : [];
   if (rawItems.length === 0) {
@@ -3141,7 +3240,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
       const minPaise = Number(rule.min_order_paise || 0);
       const isGlobalLimitReached = rule.global_usage_limit && (Number(rule.usage_count || 0) >= Number(rule.global_usage_limit));
 
-      let perUserLimitReached = false;
+      let perUserLimitReached = couponCode==='WELCOME' && await hasPriorPurchase(cartData.customerEmail,client);
       if (cartData.customerEmail && db && db.isConfigured && db.coupons) {
         try {
           const userUsage = await db.coupons.getUserUsageCount(couponCode, cartData.customerEmail, client);
@@ -3172,7 +3271,7 @@ async function calculateAuthoritativeCart(cartData, client = null) {
           discountPaise = Math.min(discountPaise, maxDiscPaise);
         }
         discountPaise = Math.max(0, Math.min(subtotalPaise, discountPaise));
-        appliedCoupon = {
+        if (shippingFreeByCoupon || discountPaise>0) appliedCoupon = {
           code: rule.code,
           type: rule.type,
           value: rule.value,
@@ -3472,6 +3571,10 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
           LIMIT 1`,[recoveryCart,bagReference]);
         if (unresolved.rows?.length)
           throw {statusCode:409,message:'A payment is still being confirmed. Check the previous order before retrying.'};
+        // Serialize first purchases across different product sizes for one buyer.
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[customer.email.trim().toLowerCase()]);
+        if (cart.coupon?.code==='WELCOME' && await hasPriorPurchase(customer.email,client))
+          throw {statusCode:409,message:'WELCOME is for first orders only. Refresh checkout.'};
         // Record coupon usage in ledger
         if (cart.coupon) {
           await db.coupons.recordUsage({
@@ -3661,6 +3764,26 @@ async function handleUpdateOrder(req, res, id) {
   }
 
   if (shipmentWrites.has(String(id))) return sendJson(res,409,{success:false,message:'A shipment update is in progress.'});
+  const receipt=order.orderStatus==='Return to origin' && payload.orderStatus==='Returned' &&
+    payload.returnConfirmed===true && !order.paymentReview && !payload.customer && !payload.paymentStatus &&
+    (!payload.trackingNumber || payload.trackingNumber===order.trackingNumber);
+  if (order.orderStatus==='Returned' || (order.orderStatus==='Return to origin' && !receipt))
+    return sendJson(res,409,{success:false,message:'Return in progress. Confirm receipt with the carrier.'});
+  if (receipt) {
+    order.returnReceivedAt=new Date().toISOString();
+    order.shippingStatus='Returned';
+  }
+  if (order.manualTracking && order.orderStatus==='Shipped') {
+    if (payload.orderStatus==='Cancelled' && payload.returnConfirmed===true) {
+      order.manualReturn={reference:order.trackingNumber,confirmedAt:new Date().toISOString()};
+    } else if (['Cancelled','Processing','Pending'].includes(payload.orderStatus) ||
+        (payload.trackingNumber!==undefined && payload.trackingNumber!==order.trackingNumber)) {
+      return sendJson(res,409,{success:false,message:'Confirm the parcel was returned or never handed over before restocking.'});
+    }
+  }
+  if ((payload.trackingNumber || ['Shipped','Delivered'].includes(payload.orderStatus)) &&
+      !await checkDispatchPayment(order))
+    return sendJson(res,409,{success:false,message:'Verify the latest Cashfree receipts before dispatch.'});
   const activeAwb = !order.manualTracking && (order.delhiveryWaybill || order.awb);
   if (shipmentConflict(order) || (activeAwb && payload.customer) ||
       (order.paymentReview && (payload.trackingNumber || ['Shipped','Delivered'].includes(payload.orderStatus))))
@@ -3736,7 +3859,7 @@ async function handleUpdateOrder(req, res, id) {
 
   let nextCanonical = null;
   if (payload.orderStatus) {
-    if (!allowedOrderStatuses.has(String(payload.orderStatus))) return sendJson(res, 400, { success: false, message: 'Invalid order status.' });
+    if (!receipt && !allowedOrderStatuses.has(String(payload.orderStatus))) return sendJson(res, 400, { success: false, message: 'Invalid order status.' });
     const reqOrderStatus = String(payload.orderStatus);
     if (reqOrderStatus === 'Cancelled') nextCanonical = 'cancelled';
     else if (reqOrderStatus === 'Refunded') nextCanonical = 'refunded';
@@ -3784,7 +3907,7 @@ async function handleUpdateOrder(req, res, id) {
   }
   order.updatedAt = new Date().toISOString();
   if (original.paymentStatus !== 'Paid' && order.paymentStatus === 'Paid') order.paidAt = order.updatedAt;
-  const release = ['Cancelled','Refunded'].includes(order.orderStatus) && order.inventoryReservedAt && !order.inventoryReleasedAt;
+  const release = (receipt || ['Cancelled','Refunded'].includes(order.orderStatus)) && order.inventoryReservedAt && !order.inventoryReleasedAt;
   if (db?.isConfigured) {
     try {
       const saved = await db.runInTransaction(async client => {
@@ -3878,6 +4001,7 @@ async function handleShipment(res, id, action) {
         const orders = readJsonFile('orders.json',[]);
         order = orders.find(o => String(o.id) === id);
       }
+      if (['Return to origin','Returned'].includes(order?.orderStatus) && action!=='track') return sendConflict('A return is in progress.');
       if (order?.manualTracking)
         return sendConflict('Manual tracking is recorded. Verify or clear it before using Delhivery.');
       const journal = shipmentJournal(id);
@@ -3887,6 +4011,8 @@ async function handleShipment(res, id, action) {
           (journal?.cancelAccepted || journal?.cancelling ? action!=='cancel' : action!=='book')))
         return sendConflict('Reconcile the previous carrier operation before continuing.');
       if (order?.paymentReview && action==='book') return sendConflict('Review the payment before dispatch.');
+      if (action==='book' && !await checkDispatchPayment(order,client))
+        return sendConflict('Verify the latest Cashfree receipts before dispatch.');
       function sendConflict(message) { return {status:409,body:{success:false,message}}; }
       const result = await fulfillment.run(order, action, {
         ...delhivery,
@@ -3921,7 +4047,18 @@ async function handleShipment(res, id, action) {
           return response;
         }
       });
-      if (action==='track' && result.body?.tracking?.status==='Delivered' && order.orderStatus==='Shipped' && db?.isConfigured) {
+      const scan=result.body?.tracking;
+      if (action==='track' && scan && (/^(RT|RTO)$/i.test(scan.type) || /^(RTO|return to origin)/i.test(scan.status)) &&
+          order.orderStatus==='Shipped' && db?.isConfigured) {
+        const state='Return to origin';
+        const updated=await db.query("UPDATE orders SET fulfillment_status=$1,updated_at=NOW(),raw_data=COALESCE(raw_data,'{}'::jsonb)||$2::jsonb WHERE id=$3 AND awb=$4 AND fulfillment_status='Shipped' RETURNING id",
+          [state,JSON.stringify({orderStatus:state,returnScan:scan}),id,scan.awb]);
+        if (updated.rowCount) {
+          invalidateOrders();
+          if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
+          result.body.returning=true;
+        }
+      } else if (action==='track' && result.body?.tracking?.status==='Delivered' && order.orderStatus==='Shipped' && db?.isConfigured) {
         const updated = await db.query("UPDATE orders SET fulfillment_status='Delivered',status='fulfilled',updated_at=NOW(),raw_data=raw_data||$1::jsonb WHERE id=$2 AND awb=$3 AND fulfillment_status='Shipped' RETURNING id",
           [JSON.stringify({orderStatus:'Delivered',status:'fulfilled'}),id,result.body.tracking.awb]);
         if (updated.rowCount) {invalidateOrders();result.body.delivered=true;}
@@ -5572,7 +5709,7 @@ async function appHandler(req, res) {
         const payload = await parseBody(req);
         const code = String(payload.code || '').trim().toUpperCase();
         if (payload.type === 'shipping') { payload.value = 0; payload.maxDiscount = 0; }
-        if (!/^[A-Z0-9_-]{1,50}$/.test(code) || !['percentage','fixed','shipping'].includes(payload.type) ||
+        if ((payload.type==='fixed' && !validSellingPrice(payload.value)) || !/^[A-Z0-9_-]{1,50}$/.test(code) || !['percentage','fixed','shipping'].includes(payload.type) ||
             !Number.isFinite(Number(payload.value)) || (payload.type !== 'shipping' && Number(payload.value) <= 0) ||
             [payload.usageLimit,payload.perUserLimit].some(n=>n!=null && (!Number.isSafeInteger(Number(n)) || Number(n)<1)) ||
             (payload.expiresAt && !Number.isFinite(Date.parse(payload.expiresAt))) ||
@@ -5598,10 +5735,8 @@ async function appHandler(req, res) {
           createdAt: new Date().toISOString()
         };
         discounts.unshift(newDiscount);
-        if (!writeJsonFile('discounts.json', discounts)) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
-        if (db && db.isConfigured && db.coupons) {
-          await db.coupons.upsert(newDiscount).catch(() => { throw Error('Discount database sync failed'); });
-        }
+        if (!await persistDiscount(newDiscount,discounts))
+          return sendJson(res,503,{success:false,message:'Discount storage unavailable. Refresh before retrying.'});
         return sendJson(res, 201, { success: true, discount: newDiscount });
       }
 
@@ -5611,7 +5746,7 @@ async function appHandler(req, res) {
         const discount = discounts.find(d => String(d.id) === String(id) || String(d.code || '').toUpperCase() === id.toUpperCase());
         if (!discount) return sendJson(res, 404, { success: false, message: 'Discount not found' });
 
-        if ((payload.code && String(payload.code).toUpperCase() !== discount.code) ||
+        if ((discount.type==='fixed' && payload.value!==undefined && !validSellingPrice(payload.value)) || (payload.code && String(payload.code).toUpperCase() !== discount.code) ||
             (payload.isActive !== undefined && typeof payload.isActive !== 'boolean') ||
             (payload.value !== undefined && (!Number.isFinite(Number(payload.value)) || Number(payload.value)<=0 ||
              (discount.type==='percentage' && Number(payload.value)>100))) ||
@@ -5632,10 +5767,8 @@ async function appHandler(req, res) {
         if (payload.maxDiscount !== undefined) discount.maxDiscount = Number(payload.maxDiscount);
         if (payload.expiresAt !== undefined) discount.expiresAt = payload.expiresAt || null;
         if (payload.code) discount.code = payload.code.toUpperCase();
-        if (!writeJsonFile('discounts.json', discounts)) return sendJson(res,503,{success:false,message:'Storage unavailable. Changes were not saved.'});
-        if (db && db.isConfigured && db.coupons) {
-          await db.coupons.upsert(discount).catch(() => { throw Error('Discount database sync failed'); });
-        }
+        if (!await persistDiscount(discount,discounts))
+          return sendJson(res,503,{success:false,message:'Discount storage unavailable. Refresh before retrying.'});
         return sendJson(res, 200, { success: true, discount });
       }
 
@@ -7711,11 +7844,13 @@ async function appHandler(req, res) {
         }
       } catch (_) {}
     }
-    if (!rule) {
+    if (!rule && !db?.isConfigured) {
       const discounts = readJsonFile('discounts.json', []);
       rule = discounts.find(d => String(d.code || '').toUpperCase() === code) || null;
     }
 
+    if (code==='WELCOME' && await hasPriorPurchase(payload.customer?.email || payload.email))
+      return {status:400,body:{success:false,valid:false,message:'WELCOME is for first orders only.'}};
     if (!rule || rule.isActive === false) {
       return { status: 404, body: { success: false, valid: false, message: `Coupon code '${code}' is invalid or expired.` } };
     }
@@ -7863,6 +7998,16 @@ async function appHandler(req, res) {
           customerEmail: payload.customer?.email || payload.email,
           paymentMethod: payload.paymentMethod
         });
+        if (payload.includeOffers===true) {
+          calc.offers=[];
+          for (const code of ['WELCOME','ALLEYRICH10']) {
+            try {
+              const offer=await calculateAuthoritativeCart({items:payload.items,couponCode:code,
+                customerEmail:payload.customer?.email || payload.email,paymentMethod:payload.paymentMethod});
+              if (offer.coupon) calc.offers.push(offer.coupon);
+            } catch { /* An unavailable promotion must not prevent checkout. */ }
+          }
+        }
         return sendJson(res, 200, { success: true, ...calc });
       } catch (err) {
         return sendJson(res, err.statusCode || 400, { success: false, message: err.message || 'Cart calculation failed.' });

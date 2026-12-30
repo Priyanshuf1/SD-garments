@@ -2567,7 +2567,7 @@
 
         grid.innerHTML = pageProducts.map((p, idx) => {
           const primaryImg = p.images?.[0]?.src || p.image || '/assets/photo-pending.svg';
-          const secondaryImg = p.images?.[1]?.src || p.hoverImage || '';
+          const secondaryImg = p.images?.[1]?.position>2 ? '' : p.images?.[1]?.src || p.hoverImage || '';
           const selected = this.displayVariant(p);
           const rawPrice = Number(selected?.price ?? p.price ?? 0);
           const rawCompare = Number(selected?.compare_at_price ?? p.compare_at_price ?? 0);

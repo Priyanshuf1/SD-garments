@@ -155,7 +155,7 @@ const AlleyRichApp = {
 
   createProductCardHtml(p) {
     const primaryImg = p.images && p.images[0] ? p.images[0].src : '';
-    const secondaryImg = p.images && p.images[1] ? p.images[1].src : primaryImg;
+    const secondaryImg = p.images?.[1] && !(p.images[1].position>2) ? p.images[1].src : primaryImg;
     const variant = p.variants && p.variants[0] ? p.variants[0] : null;
     
     const price = variant && variant.price !== undefined ? parseFloat(variant.price) : (p.price !== undefined ? parseFloat(p.price) : 1499);

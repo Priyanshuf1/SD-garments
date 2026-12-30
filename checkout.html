@@ -52,7 +52,7 @@
       padding: 1.75rem;
       margin-bottom: 1.5rem;
     }
-    .card-box h3 {
+    .card-box h2 {
       font-family: var(--font-heading);
       font-size: 1.1rem;
       font-weight: 800;
@@ -178,43 +178,44 @@
   </header>
 
   <main class="checkout-container">
+    <h1 style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Checkout</h1>
     
     <!-- Left Column: Shipping & Payment -->
     <div>
       
       <!-- Contact Information -->
       <section class="card-box">
-        <h3>1. Contact & Delivery Address</h3>
+        <h2>1. Contact & Delivery Address</h2>
         <div class="form-row">
           <div class="form-group">
-            <label>Full Name</label>
+            <label for="chk-name">Full Name</label>
             <input type="text" id="chk-name" class="form-control" placeholder="Rohan Varma" required>
           </div>
           <div class="form-group">
-            <label>Mobile / WhatsApp Number *</label>
+            <label for="chk-phone">Mobile / WhatsApp Number *</label>
             <input type="tel" id="chk-phone" class="form-control" placeholder="+91 98200 12345" required>
           </div>
         </div>
         <div class="form-group">
-          <label>Email Address</label>
+          <label for="chk-email">Email Address</label>
           <input type="email" id="chk-email" class="form-control" placeholder="rohan@example.com" required>
         </div>
         <div class="form-group">
-          <label>Street Address / Flat / Floor</label>
+          <label for="chk-address">Street Address / Flat / Floor</label>
           <input type="text" id="chk-address" class="form-control" placeholder="Flat 402, Skyline Towers, Link Road" required>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label>City</label>
+            <label for="chk-city">City</label>
             <input type="text" id="chk-city" class="form-control" placeholder="Mumbai" required>
           </div>
           <div class="form-group">
-            <label>State</label>
+            <label for="chk-state">State</label>
             <input type="text" id="chk-state" class="form-control" placeholder="Maharashtra" required>
           </div>
         </div>
         <div class="form-group">
-          <label>PIN Code</label>
+          <label for="chk-pincode">PIN Code</label>
           <input type="text" id="chk-pincode" class="form-control" placeholder="400053" style="max-width:200px;" maxlength="6" pattern="[1-9][0-9]{5}" required oninput="checkPincodeDelivery(this.value)">
           <div id="pincode-status-badge" style="margin-top:6px; font-size:0.78rem; font-weight:700; display:none;"></div>
         </div>
@@ -222,7 +223,7 @@
 
       <!-- Delivery Method -->
       <section class="card-box">
-        <h3>2. Delivery Option</h3>
+        <h2>2. Delivery Option</h2>
         <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 14px; border:1px solid #111; border-radius:3px; background:#fafafa;">
           <div style="display:flex; align-items:center; gap:10px;">
             <input type="radio" checked disabled aria-label="Delhivery Express Air Priority Delivery">
@@ -237,7 +238,7 @@
 
       <!-- Payment Method: Cashfree Online vs COD -->
       <section class="card-box">
-        <h3>3. Payment Method</h3>
+        <h2>3. Payment Method</h2>
         <div style="font-size:0.8rem; color:#666; margin-bottom:1rem;">
           Select your preferred payment gateway:
         </div>
@@ -280,7 +281,7 @@
     <!-- Right Column: Order Summary -->
     <div>
       <aside class="card-box" style="position:sticky; top:2rem;">
-        <h3>Order Summary</h3>
+        <h2>Order Summary</h2>
         
         <div id="checkout-items-list" style="max-height:360px; overflow-y:auto; margin-bottom:1.5rem;">
           <!-- Populated from cart -->
@@ -288,16 +289,14 @@
 
         <!-- Discount Code -->
         <div style="display:flex; gap:8px; margin-bottom:1.5rem;">
-          <input type="text" id="discount-code" placeholder="Discount Code (e.g. WELCOME)" class="form-control" style="text-transform:uppercase;" onkeydown="if(event.key==='Enter'){event.preventDefault(); applyPromo();}">
+          <input type="text" id="discount-code" placeholder="Discount Code" class="form-control" style="text-transform:uppercase;" onkeydown="if(event.key==='Enter'){event.preventDefault(); applyPromo();}">
           <button type="button" onclick="applyPromo()" style="background:#111; color:#fff; border:none; padding:0 16px; font-weight:700; font-size:0.8rem; border-radius:3px; cursor:pointer;">APPLY</button>
         </div>
         <div id="discount-applied-msg" style="display:none; color:#2e7d32; font-size:0.8rem; font-weight:700; margin-bottom:1rem;">
-          ✓ Code applied! 10% discount subtracted.
+          ✓ Code applied
         </div>
         <div style="margin-bottom:1.25rem; font-size:0.75rem; color:#666; display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
-          <span>Available Coupons:</span>
-          <button type="button" onclick="document.getElementById('discount-code').value='WELCOME'; applyPromo();" style="background:#f4f4f4; border:1px dashed #999; padding:3px 8px; border-radius:3px; font-weight:800; cursor:pointer; font-size:0.72rem; color:#111;">WELCOME (10% OFF)</button>
-          <button type="button" onclick="document.getElementById('discount-code').value='ALLEYRICH10'; applyPromo();" style="background:#f4f4f4; border:1px dashed #999; padding:3px 8px; border-radius:3px; font-weight:800; cursor:pointer; font-size:0.72rem; color:#111;">ALLEYRICH10 (10% OFF)</button>
+          <span id="available-offers"></span>
         </div>
 
         <!-- Calculations -->
@@ -411,7 +410,7 @@
           banner.style.padding = '2.5rem 1.5rem';
           banner.innerHTML = `
             <div style="font-size:2.5rem; margin-bottom:0.75rem;">🛍️</div>
-            <h3 style="font-size:1.25rem; font-weight:800; text-transform:uppercase; margin-bottom:8px;">Your Shopping Bag is Empty</h3>
+            <h2 style="font-size:1.25rem; font-weight:800; text-transform:uppercase; margin-bottom:8px;">Your Shopping Bag is Empty</h2>
             <p style="font-size:0.85rem; color:#666; margin-bottom:1.5rem;">You need to add at least one product before placing an order.</p>
             <a href="/collections/shop" style="display:inline-block; background:#000; color:#fff; text-decoration:none; padding:12px 28px; font-weight:800; font-size:0.85rem; text-transform:uppercase; border-radius:3px;">EXPLORE LATEST DROPS</a>
           `;
@@ -471,11 +470,21 @@
       try {
         const response = await fetch('/api/checkout/calculate', {
           method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({items:checkoutItems, code, email:document.getElementById('chk-email').value.trim(), paymentMethod:selectedPayment})
+          body:JSON.stringify({items:checkoutItems, includeOffers:true, code, email:document.getElementById('chk-email').value.trim(), paymentMethod:selectedPayment})
         });
         const next = await response.json();
         if (version !== quoteVersion) return false;
         if (!response.ok || !next.success) throw Error(next.message || 'Check your bag and try again.');
+        const offers=document.getElementById('available-offers');
+        offers.replaceChildren();
+        for (const offer of next.offers || []) {
+          const button=document.createElement('button');
+          button.type='button';
+          button.style.cssText='background:#f4f4f4;border:1px dashed #999;padding:5px 9px;margin:3px;border-radius:3px;font-weight:800;color:#111';
+          button.textContent=offer.code+' · '+(offer.freeShipping ? 'Free shipping' : '₹'+offer.discount+' off');
+          button.onclick=()=>{ document.getElementById('discount-code').value=offer.code; applyPromo(); };
+          offers.append(button);
+        }
         quote = next;
         checkoutItems = next.items;
         discountApplied = !!next.coupon;
@@ -852,6 +861,9 @@
     }
 
     document.addEventListener('DOMContentLoaded', loadCart);
+    document.getElementById('chk-email').addEventListener('change',()=>{
+      if (!submitting && !paymentBusy && !currentCreatedOrderId && checkoutItems.length) refreshQuote();
+    });
     window.addEventListener('storage', event => {
       if (event.key === 'alleyrich_cart' || event.key === 'alleyrich_token') location.reload();
     });
