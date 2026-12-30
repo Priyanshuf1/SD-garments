@@ -1948,6 +1948,7 @@
 
   <!-- Scripts -->
   <script src="/assets/js/wishlist.js?v=brand1"></script>
+  <script src="/assets/js/bag-sync.js?v=bag1"></script>
   <script src="/assets/js/auth.js?v=bag29"></script>
 
   <!-- ============================================================== -->
@@ -2795,6 +2796,7 @@
         if (!firstVar) return;
         const defaultSize = firstVar.title || 'M';
         const variantId = firstVar.id || null;
+        if (window.AlleyBag && !window.AlleyBag.allowed(prod,this.cart,1)) return;
         const existing = this.cart.find(i => (variantId && i.variantId ? String(i.variantId) === String(variantId) : (String(i.id) === String(prodId) && (i.size || 'M') === defaultSize)));
         if (existing) {
           if (Number(existing.quantity) >= Math.min(10, firstVar.inventory_quantity)) return;
@@ -2810,6 +2812,7 @@
             variantId: variantId,
             title: prod.title,
             price: firstVar.price || prod.price || 1899,
+            dropLimit: window.AlleyBag?.limit(prod),
             image: prod.images?.[0]?.src || prod.image || '',
             quantity: 1,
             size: defaultSize
@@ -2827,6 +2830,7 @@
         const product = this.allProducts.find(p => String(p.id) === String(item.id) || (item.handle && p.handle === item.handle));
         const variant = product?.variants?.find(v => item.variantId ? String(v.id) === String(item.variantId) : v.title === item.size);
         const next = Number(item.quantity || 1) + delta;
+        if (delta>0 && window.AlleyBag && !window.AlleyBag.allowed(product||item,this.cart,delta)) return;
         if (delta > 0 && (!variant || variant.available === false || next > Math.min(10, variant.inventory_quantity ?? 0))) return;
         item.quantity = next;
         if (this.cart[idx].quantity <= 0) {
@@ -2989,7 +2993,7 @@
       CollectionEngine.init();
     }
   </script>
-<script src="/assets/js/quick-buy.js?v=consent34"></script>
+<script src="/assets/js/quick-buy.js?v=bag35"></script>
 <script src="/assets/js/allyrich-loader.js"></script>
 <script src="/assets/js/chat-widget.js?v=fix2"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>

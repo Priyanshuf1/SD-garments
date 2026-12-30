@@ -336,6 +336,7 @@
   </dialog>
   <style>#cashfree-modal::backdrop {background:rgba(0,0,0,.55)}</style>
 
+  <script src="/assets/js/bag-sync.js?v=bag1"></script>
   <script src="/assets/js/auth.js?v=bag29"></script>
   <script>
     let checkoutItems = [];
@@ -626,32 +627,7 @@
     }
 
     async function clearCartAfterOrder() {
-      try { sessionStorage.removeItem('ar_pending_checkout'); } catch {}
-      try {
-        if (cartSnapshot !== (localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1'))) return;
-        localStorage.removeItem('bag_pending');
-        localStorage.removeItem('alleyrich_cart');
-        localStorage.removeItem('alleyrich_cart_v1');
-        const userRaw = localStorage.getItem('alleyrich_user');
-        const user = userRaw ? JSON.parse(userRaw) : null;
-        if (user) {
-          user.cart = [];
-          localStorage.setItem('alleyrich_user', JSON.stringify(user));
-        }
-        const token = window.AuthEngine?.getToken?.() || localStorage.getItem('alleyrich_token');
-        if (token || user?.email || user?.id) {
-          await fetch('/api/cart/sync', {
-            method: 'POST',
-            credentials: 'same-origin',
-            keepalive: true,
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-            },
-            body: JSON.stringify({ cart: [] })
-          }).catch(() => {});
-        }
-      } catch (_) {}
+      await window.AlleyBag.purchased(cartSnapshot);
     }
 
     async function submitOrder() {
@@ -680,21 +656,23 @@
       const request = JSON.stringify([name,phone,email,address,city,state,pincode,cartSnapshot,selectedPayment,appliedDiscountCode]);
       if (lastRequest && lastRequest !== request) resetCheckoutIdempotency();
       lastRequest = request;
-      if (selectedPayment === 'cashfree' && currentCreatedOrderId && cashfreePaymentSessionId) {
-        paymentDialog.showModal();
-        return;
-      }
+      if (paymentDialog.open) return;
       if (!quote) return;
       const previous = quote;
       submitting = true;
-      if (!resumed && !await refreshQuote()) { submitting = false; return; }
+      if (!resumed && !currentCreatedOrderId && !await refreshQuote()) { submitting = false; return; }
       if (previous.total_paise !== quote.total_paise || previous.coupon?.code !== quote.coupon?.code) {
         submitting = false;
         resetCheckoutIdempotency();
         return alert('Your total changed. Review it before confirming.');
       }
       const {subtotal, discount, total} = quote;
+      let bagReference;
+      try { bagReference=await window.AlleyBag.reference(cartSnapshot,generateIdempKey); }
+      catch { submitting=false; return alert('Refresh checkout and try again.'); }
+      if (cartSnapshot !== (localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1'))) return location.reload();
       const orderPayload = {
+        bagReference,
         customer: { name, phone, email, address, city, state, pincode },
         items: checkoutItems.map(i => ({
           id: i.id,
@@ -761,7 +739,9 @@
             }
             if (!checkoutVerificationToken || !cashfreePaymentSessionId) throw Error('Check order ' + currentCreatedOrderId + ' before retrying.');
             payMessage.textContent = 'Choose UPI, card or net banking in the Cashfree checkout window.';
-            document.getElementById('open-gateway').textContent = 'Continue to Cashfree';
+            const gatewayButton=document.getElementById('open-gateway');
+            gatewayButton.dataset.checked=String(Date.now());
+            gatewayButton.textContent = gatewayButton.dataset.verify===currentCreatedOrderId ? 'Check payment status' : 'Continue to Cashfree';
             paymentDialog.showModal();
           } else {
             // COD - clear local & cloud cart before redirect
@@ -772,6 +752,7 @@
           if (data.restartCheckout || (!data.retrySameKey && res.status < 500 && ![408,429].includes(res.status)))
             resetCheckoutIdempotency(true);
           else resumed=intentSent;
+          if (data.restartCheckout) await refreshQuote();
           if (data.feePaise && selectedPayment==='cod') {
             if (confirm('COD adds ₹'+data.feePaise/100+'. Total ₹'+(quote.total_paise+data.feePaise)/100+'. Accept this fee and submit again to confirm?')) {
               extraFeePaise=data.feePaise;
@@ -801,6 +782,10 @@
         payMessage.textContent = 'The payment window could not load. Check your connection and retry.';
         return;
       }
+      if (button.dataset.verify!==id && Date.now()-Number(button.dataset.checked || 0)>60000) {
+        paymentDialog.close();
+        return submitOrder();
+      }
       paymentBusy = button.disabled = close.disabled = true;
       try {
         try {
@@ -826,6 +811,7 @@
         location.assign('/order-success?orderId='+encodeURIComponent(id));
       } catch (err) {
         payMessage.textContent = err.message;
+        button.dataset.checked='0';
         button.textContent = button.dataset.verify === id ? 'Check payment status' : 'Retry payment';
         if (!paymentDialog.open) paymentDialog.showModal();
       } finally {

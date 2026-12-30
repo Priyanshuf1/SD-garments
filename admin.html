@@ -3669,7 +3669,7 @@ const Admin = {
         <td style="color:var(--text-muted);font-size:13px;">${new Date(o.createdAt).toLocaleDateString('en-IN')}</td>
         <td>
           <button class="btn btn-secondary btn-sm" data-order-id="${this.esc(o.id)}" onclick="Admin.openOrderModal(this.getAttribute('data-order-id'))">Manage</button>
-              ${(o.trackingNumber || o.delhiveryWaybill) ? `<button data-order-id="${this.esc(o.id)}" onclick="Admin.printLabel(this.getAttribute('data-order-id'))" class="btn btn-secondary btn-sm" style="padding:4px 7px;font-size:12px;" title="Print Delhivery Label">🏷️ Label</button>` : ''}
+              ${!o.manualTracking && !o.paymentReview && (o.trackingNumber || o.delhiveryWaybill) ? `<button data-order-id="${this.esc(o.id)}" onclick="Admin.printLabel(this.dataset.orderId)" class="btn btn-secondary btn-sm" title="Print Delhivery Label">Label</button>` : ''}
         </td>
       </tr>
     `).join('');
@@ -4338,6 +4338,18 @@ const Admin = {
       if (value !== (previous?.[field] || '')) payload[field] = value;
     }
     if (previous) {
+      // Do not resubmit stale fields when editing another part of a product.
+      if (title===previous.title) delete payload.title;
+      if (homepage_section===(previous.homepage_section || 'none')) delete payload.homepage_section;
+      const originalTags=Array.isArray(previous.tags)?previous.tags.join(', '):previous.tags || '';
+      if (tags===originalTags) delete payload.tags;
+      const sources=images=>images.map(img=>typeof img==='string'?img:img.src);
+      if (JSON.stringify(sources(imagesList))===JSON.stringify(sources(previous.images || []))) {
+        delete payload.images;
+        delete payload.image;
+        delete payload.hoverImage;
+      }
+      if (previous.updated_at) payload.expectedUpdatedAt=previous.updated_at;
       // Avoid replacing per-size pricing or newly sold stock on unrelated edits.
       const variant = previous.variants?.[0];
       if (Number(stock) === Number(variant?.inventory_quantity ?? 0)) delete payload.stock;
@@ -4883,6 +4895,10 @@ const Admin = {
     const items = Array.isArray(order.items) ? order.items : [];
 
     container.innerHTML = `
+      ${order.missingPaymentAt && order.paymentStatus==='Pending' && !order.cashfreeOrderId ?
+        '<p role="status">Payment record missing. Confirm with Cashfree before releasing stock.</p><button type="button" class="btn btn-secondary" onclick="Admin.resolveMissing()">Resolve missing payment</button>' : ''}
+      ${!closed && (order.paymentStatus==='Paid'||order.paymentStatus==='Pending COD') ?
+        '<button type="button" class="btn btn-secondary btn-sm" onclick="Admin.retryReceipt()">Retry unsent confirmation</button>' : ''}
       ${order.paymentReview ? '<p class="badge badge-warning">Payment review required · '+
         (order.paymentReviews || [order.paymentReview]).map(r=>this.esc(r.reference)+' · ₹'+this.esc(r.amount)).join('<br>')+'</p>' : ''}
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 1rem; background: rgba(255,255,255,0.03); padding: 1rem; border-radius: var(--radius-sm); border:1px solid var(--border-color);">
@@ -4948,9 +4964,10 @@ const Admin = {
               <a href="https://www.delhivery.com/track/package/${encodeURIComponent(currentAwb)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:13px;" title="Track on Delhivery">
                 Track ↗
               </a>
+              ${!closed ? `
               <button type="button" class="btn btn-outline btn-sm" style="padding:4px 8px; font-size:13px; color:#ff6b6b; border-color:rgba(255,107,107,0.3);" data-order-id="${this.esc(order.id)}" ${closed ? 'disabled' : ''} onclick="Admin.cancelDelhiveryShipment(this.dataset.orderId,this)" title="Cancel Delhivery Courier Pickup">
                 🚫 Cancel Courier
-              </button>` : ''}
+              </button>` : ''}` : ''}
           </div>
         </div>
       </div>
@@ -4999,7 +5016,7 @@ const Admin = {
         </div>
         <div class="form-group">
           <label class="form-label">Delhivery Tracking AWB</label>
-          <input type="text" id="modal-order-tracking" ${order.delhiveryWaybill || order.awb ? 'readonly' : ''} value="${this.esc(currentAwb)}" placeholder="e.g. 1409218294104">
+          <input type="text" id="modal-order-tracking" ${closed || order.delhiveryWaybill || order.awb ? 'readonly' : ''} value="${this.esc(currentAwb)}" placeholder="Tracking reference">
         </div>
       </div>
     `;
@@ -5101,6 +5118,29 @@ const Admin = {
     }
   },
 
+  async retryReceipt() {
+    const id=this.activeOrderId;
+    try {
+      const res=await fetch('/api/admin/orders/'+encodeURIComponent(id)+'/retry-receipt',{method:'POST'});
+      this.showToast((await res.json()).message);
+    } catch { this.showToast('Could not check receipt delivery.'); }
+  },
+  async resolveMissing() {
+    const id=this.activeOrderId;
+    const reference=prompt('Only continue after Cashfree confirms no order or payment exists for '+id+'. Enter the support case reference to cancel this reservation.');
+    if (!reference?.trim()) return;
+    try {
+      const response=await this.orderRequest('/api/admin/orders/'+encodeURIComponent(id)+'/resolve-missing-payment',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reference})});
+      if (!response) return;
+      this.showToast((await response.json()).message);
+      if (response.ok) {
+        if (this.activeOrderId===id) closeModal('order-modal');
+        await this.loadAllData();
+      }
+    } catch { this.showToast('Check the order before retrying.'); }
+  },
+
   async recordCollection() {
     const id=this.activeOrderId;
     if (!confirm('Confirm the full COD remittance has been received for '+id+'?')) return;
@@ -5109,17 +5149,18 @@ const Admin = {
       if (!res) return;
       const data=await res.json();
       if (!res.ok) return this.showToast(data.message);
-      closeModal('order-modal');
+      if (this.activeOrderId===id) closeModal('order-modal');
       await this.loadAllData();
     } catch { this.showToast('Check the order status before retrying.'); }
   },
 
   async updateOrderFromModal() {
+    const id = this.activeOrderId;
     const status = document.getElementById('modal-order-status').value;
     const tracking = document.getElementById('modal-order-tracking').value.trim();
 
     try {
-      const res = await this.orderRequest(`/api/admin/orders/${encodeURIComponent(this.activeOrderId)}`, {
+      const res = await this.orderRequest('/api/admin/orders/'+encodeURIComponent(id), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderStatus: status, trackingNumber: tracking })
@@ -5127,14 +5168,15 @@ const Admin = {
       if (!res) return;
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        const order = this.orders.find(o => String(o.id) === String(this.activeOrderId));
+        if (data.order && String(data.order.id)!==String(id)) throw Error('Order response mismatch');
+        const order=this.orders.find(o=>String(o.id)===String(id));
         if (order) {
           Object.assign(order, data.order || {orderStatus:status, trackingNumber:tracking});
         }
         this.filterOrders(document.getElementById('order-filter-status').value);
         this.renderDashboard();
         this.showToast('✅ Order updated successfully!');
-        closeModal('order-modal');
+        if (this.activeOrderId===id) closeModal('order-modal');
       } else {
         this.showToast(`❌ Update failed (${res.status}): ${data.message || 'Could not update order.'}`);
       }

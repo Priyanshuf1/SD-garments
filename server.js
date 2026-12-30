@@ -152,7 +152,7 @@ function storefrontHtml(filePath) {
   const settings = readJsonFile('settings.json', {});
   const amount = shippingThreshold(settings);
   let html = fs.readFileSync(filePath, 'utf8')
-    .replace(/<head>/i, '<head><meta name="shipping-threshold" content="' + amount + '"><meta name="cart-limit" content="'+MAX_CART_ITEMS+'">')
+    .replace(/<head>/i, '<head><meta name="shipping-threshold" content="' + amount + '"><meta name="cart-limit" content="'+MAX_CART_ITEMS+'"><meta name="drop-limit" content="'+DROP_ITEM_MAX_QTY+'">')
     .replace(/(ON ORDERS OF ₹|Add Rs\. )1,999/g, '$1' + amount.toLocaleString('en-IN'));
   if (process.env.TURNSTILE_ENABLED==='true' && process.env.TURNSTILE_SITE_KEY) {
     const key=escapeHtml(process.env.TURNSTILE_SITE_KEY);
@@ -437,6 +437,9 @@ function customerOrderView(order) {
   const safe = { ...order, customer: publicCustomer(order.customer) };
   delete safe.checkoutTokenHash;
   delete safe.recoveryCart;
+  delete safe.bagReference;
+  delete safe.missingPaymentAt;
+  delete safe.paymentResolution;
   delete safe.archivedAt;
   delete safe.raw_data;
   delete safe.checkoutToken;
@@ -911,6 +914,12 @@ const PRODUCTS_CACHE_TTL_MS = 60000; // 60 seconds (sub-millisecond serving from
 let inFlightProductsPromise = null;
 
 let memoryOrders = null;
+let orderRevision = 0;
+function invalidateOrders() {
+  orderRevision++;
+  memoryOrders=null;
+  inFlightOrdersPromise=null;
+}
 let memoryOrdersLastFetch = 0;
 const ORDERS_CACHE_TTL_MS = 5000;
 let inFlightOrdersPromise = null;
@@ -1106,11 +1115,13 @@ async function getAllOrders() {
 
   // Defer even a synchronous JSON read until the promise is assigned.
   // Otherwise finally clears it too early and later reads reuse stale orders.
+  const revision=orderRevision;
   inFlightOrdersPromise = Promise.resolve().then(async () => {
     try {
       if (db?.isConfigured) {
         try {
           const awsOrders = await db.orders.getAll();
+          if (revision!==orderRevision) return getAllOrders();
           if (Array.isArray(awsOrders)) {
             memoryOrders = awsOrders;
             memoryOrdersLastFetch = Date.now();
@@ -1132,6 +1143,7 @@ async function getAllOrders() {
 
       try {
         const supaOrders = await supabase.from('orders').select('*').order('created_at', { ascending: false }).execute();
+        if (revision!==orderRevision) return getAllOrders();
         if (Array.isArray(supaOrders)) {
           const formatted = supaOrders.map(formatSupabaseOrderToLocal);
           memoryOrders = formatted;
@@ -1144,7 +1156,7 @@ async function getAllOrders() {
 
       return localOrders;
     } finally {
-      inFlightOrdersPromise = null;
+      if (revision===orderRevision) inFlightOrdersPromise = null;
     }
   });
 
@@ -1239,10 +1251,15 @@ async function deleteOrderFromSupabase(orderId) {
   }
 }
 
-async function syncProductToSupabase(product, { createOnly = false, stockVariantId, expectedStock = [] } = {}) {
+async function syncProductToSupabase(product, { createOnly = false, stockVariantId, expectedStock = [], expectedUpdatedAt } = {}) {
   let storedId;
   if (db?.isConfigured) {
     storedId = await db.runInTransaction(async client => {
+      if (!createOnly && expectedUpdatedAt) {
+        const latest=await client.query('SELECT updated_at FROM products WHERE id=$1 FOR UPDATE',[String(product.id)]);
+        if (new Date(latest.rows[0]?.updated_at).getTime()!==new Date(expectedUpdatedAt).getTime())
+          throw Object.assign(Error('Product changed. Reload before editing.'),{statusCode:409});
+      }
       for (const v of expectedStock) {
         const locked = await client.query('SELECT inventory_quantity,title FROM product_variants WHERE id=$1 FOR UPDATE',[String(v.id)]);
         const row = locked.rows[0];
@@ -1256,6 +1273,7 @@ async function syncProductToSupabase(product, { createOnly = false, stockVariant
       }
       const saved = await db.products.upsert(product, client, { createOnly });
       if (!saved) return null;
+      if (saved.updated_at) product.updated_at=saved.updated_at;
       const rows = await db.variants.syncFromProduct({ ...product, id: saved.id }, client, { forceStock: createOnly, stockVariantId });
       const quantities = new Map(rows.map(row => [String(row.id), row.inventory_quantity]));
       for (const variant of product.variants || []) {
@@ -1572,6 +1590,18 @@ async function sendPasswordResetEmail(email, resetCode) {
 
 
 // Order Confirmation & Tax Invoice Email Service (Brevo + Resend)
+const receipts=require('./lib/receipts')(db,sendOrderConfirmationEmail);
+function queueConfirmation(order) {
+  const delivery=db?.isConfigured ? receipts.deliver(order.id) : sendOrderConfirmationEmail(order);
+  delivery.catch(()=>console.warn('Receipt pending for order',order.id));
+}
+
+function receiptImage(src,domain) {
+  const fallback='https://'+domain+'/assets/photo-pending.svg';
+  const value=String(src || '');
+  return safeHttpUrl(value.startsWith('/assets/') ? 'https://'+domain+value : value,fallback);
+}
+
 async function sendOrderConfirmationEmail(order) {
   const email = (order.customer?.email || '').trim().toLowerCase();
   if (!email || !email.includes('@')) return false;
@@ -1588,7 +1618,7 @@ async function sendOrderConfirmationEmail(order) {
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="width: 54px; vertical-align: top; padding-right: 12px;">
-              <img src="${escapeHtml(safeHttpUrl(item.image, '/assets/photo-pending.svg'))}" width="48" height="60" style="object-fit: cover; border-radius: 4px; display: block; background: #222;" alt="${escapeHtml(item.title || 'Streetwear')}">
+              <img src="${escapeHtml(receiptImage(item.image,domain))}" width="48" height="60" style="object-fit:cover;border-radius:4px;display:block" alt="">
             </td>
             <td style="vertical-align: top;">
               <div style="font-weight: 700; color: #ffffff; font-size: 14px;">${escapeHtml(item.title || item.name || 'ALLEYRICH Streetwear Item')}</div>
@@ -1784,7 +1814,8 @@ async function handleTrackOrder(req, res, parsedUrl) {
     {
       title: 'Carrier shipment',
       status: isOutForDelivery || isDelivered ? 'completed' : (isShipped ? 'current' : 'pending'),
-      description: matchedOrder.trackingNumber ? `Delhivery (AWB: ${matchedOrder.trackingNumber})` : 'Courier tracking',
+      description: matchedOrder.manualTracking ? 'Tracking reference: '+matchedOrder.trackingNumber :
+        matchedOrder.trackingNumber ? `Delhivery (AWB: ${matchedOrder.trackingNumber})` : 'Courier tracking',
       time: isShipped ? (matchedOrder.shippingStatus === 'Manifested' && !isOutForDelivery && !isDelivered ? 'Waybill assigned' : 'Dispatched') : 'Estimated Dispatch: 24-48h'
     },
     {
@@ -1824,10 +1855,12 @@ async function handleTrackOrder(req, res, parsedUrl) {
         image: item.image
       })),
       trackingNumber: matchedOrder.trackingNumber || matchedOrder.delhiveryWaybill || '',
-      delhiveryWaybill: matchedOrder.delhiveryWaybill || matchedOrder.trackingNumber || '',
-      trackingUrl: matchedOrder.trackingUrl || (matchedOrder.trackingNumber ? `https://www.delhivery.com/track/package/${matchedOrder.trackingNumber}` : null),
-      carrier: matchedOrder.carrier || (matchedOrder.trackingNumber ? 'Delhivery' : ''),
-      estimatedDelivery: awaiting || /cancelled|refunded/i.test(status) ? null : '2 - 4 Business Days',
+      manualTracking: !!matchedOrder.manualTracking,
+      delhiveryWaybill: matchedOrder.manualTracking ? '' : matchedOrder.delhiveryWaybill || matchedOrder.trackingNumber || '',
+      trackingUrl: matchedOrder.manualTracking ? '' : matchedOrder.trackingUrl ||
+        (matchedOrder.trackingNumber ? 'https://www.delhivery.com/track/package/'+encodeURIComponent(matchedOrder.trackingNumber) : ''),
+      carrier: matchedOrder.manualTracking ? 'Manual tracking' : matchedOrder.carrier || (matchedOrder.trackingNumber ? 'Delhivery' : ''),
+      estimatedDelivery: isDelivered || awaiting || /cancelled|refunded/i.test(status) ? null : '2 - 4 Business Days',
       steps: /cancelled|refunded/i.test(status) ? [
         {title:status,status:'completed',description:'This order is closed.',time:''}
       ] : awaiting ? [{title:'Awaiting confirmation',status:'current',description:'Payment or order confirmation is still pending.',time:''}] : steps
@@ -2342,6 +2375,9 @@ async function handleUpdateProduct(payload, res, id) {
   }
 
   const current = structuredClone(products[index]);
+  if ((payload.expectedUpdatedAt && new Date(current.updated_at).getTime()!==new Date(payload.expectedUpdatedAt).getTime()) ||
+      (!payload.expectedUpdatedAt && payload.sizeChanges?.length && payload.title && payload.title!==current.title && payload.images))
+    return sendJson(res,409,{success:false,message:'Product changed. Reload before editing stock and product details together.'});
   if (payload.title) current.title = payload.title;
   if (payload.category) {
     if (!payload.department && current.category !== payload.category) current.department = departmentFor(payload.category, current.title);
@@ -2454,7 +2490,8 @@ async function handleUpdateProduct(payload, res, id) {
   let savedId;
   try {
     savedId = await syncProductToSupabase(current, {
-    expectedStock: products[index].variants.filter((v,i)=>changedSizes.has(String(v.id)) || (stockChanged && !i)).sort((a,b)=>String(a.id).localeCompare(String(b.id))),
+    expectedUpdatedAt: products[index].updated_at,
+      expectedStock: products[index].variants.filter((v,i)=>changedSizes.has(String(v.id)) || (stockChanged && !i)).sort((a,b)=>String(a.id).localeCompare(String(b.id))),
     stockVariantId: changedSizes.size ? changedSizes : stockChanged ? String(current.variants?.[0]?.id) : undefined
   });
   } catch (error) {
@@ -2665,6 +2702,16 @@ async function recoverPaymentSession(order,key) {
     if (remote.order_id !== order.id || remote.order_currency !== 'INR' ||
         Math.round(Number(remote.order_amount)*100) !== Math.round(Number(order.total)*100) ||
         remote.order_status !== 'ACTIVE' || !remote.payment_session_id) return null;
+    const history=await cashfreeFetch(config,'/orders/'+encodeURIComponent(order.id)+'/payments');
+    if (!history.ok) return null;
+    const attempts=await history.json();
+    if (!Array.isArray(attempts)) return null;
+    const captured=attempts.find(p=>paymentMatches(order,p));
+    if (captured) {
+      await settleCashfree(null,order.id,captured,false,attempts);
+      return null;
+    }
+    if (attempts.some(p=>!['FAILED','USER_DROPPED','CANCELLED','VOID'].includes(p.payment_status))) return null;
     return {id:order.id,checkoutToken:token,paymentSessionId:remote.payment_session_id};
   } catch { return null; }
 }
@@ -2688,34 +2735,45 @@ async function loadPaymentOrder(id, client) {
   return readJsonFile('orders.json',[]).find(o => String(o.id) === String(id));
 }
 
-async function settleCashfree(res, id, payment, webhook) {
+async function settleCashfree(res, id, payment, webhook, history = [payment]) {
   const save = async client => {
     const order = await loadPaymentOrder(id,client);
     if (!order) return {error:webhook ? 500 : 404,message:'Order unavailable.'};
     if (!/cashfree/i.test(order.paymentMethod) || !paymentMatches(order,payment))
       return {error:400,message:'Payment does not match this order.'};
-    if (closedForPayment(order) || (order.paymentStatus==='Paid' && String(order.cashfreePaymentId)!==String(payment.cf_payment_id))) {
-      const paymentReviews = Array.isArray(order.paymentReviews) ? [...order.paymentReviews] :
-        order.paymentReview ? [order.paymentReview] : [];
-      const reference = String(payment.cf_payment_id);
-      if (paymentReviews.some(row=>row.reference===reference))
-        return {error:409,message:'Payment requires manual reconciliation.'};
-      const paymentReview = {reference,amount:Number(payment.payment_amount),receivedAt:new Date().toISOString(),state:'open'};
-      paymentReviews.push(paymentReview);
+    // Check all distinct receipts under the same order lock as settlement.
+    const closed = closedForPayment(order);
+    const alreadyPaid = order.paymentStatus==='Paid';
+    const primary = String(alreadyPaid ? order.cashfreePaymentId : payment.cf_payment_id);
+    const reviews = Array.isArray(order.paymentReviews) ? [...order.paymentReviews] :
+      order.paymentReview ? [order.paymentReview] : [];
+    const prior = reviews.length;
+    let exception = false;
+    for (const attempt of history) {
+      if (!paymentMatches(order,attempt)) continue;
+      const reference=String(attempt.cf_payment_id);
+      if (!closed && reference===primary) continue;
+      exception=true;
+      if (!reviews.some(r=>r.reference===reference))
+        reviews.push({reference,amount:Number(attempt.payment_amount),receivedAt:new Date().toISOString(),state:'open'});
+    }
+    if (reviews.length>prior) {
+      const flags={paymentReview:reviews.at(-1),paymentReviews:reviews};
       if (client) {
-        await client.query("UPDATE orders SET raw_data=COALESCE(raw_data,'{}'::jsonb)||$1::jsonb,updated_at=NOW() WHERE id=$2",[JSON.stringify({paymentReview,paymentReviews}),id]);
+        await client.query("UPDATE orders SET raw_data=COALESCE(raw_data,'{}'::jsonb)||$1::jsonb,updated_at=NOW() WHERE id=$2",[JSON.stringify(flags),id]);
       } else {
-        const rows = readJsonFile('orders.json',[]);
-        const target = rows.find(row=>row.id===order.id);
+        const rows=readJsonFile('orders.json',[]);
+        const target=rows.find(row=>row.id===id);
         if (!target) throw Error('Missing order');
-        Object.assign(target,{paymentReview,paymentReviews});
+        Object.assign(target,flags);
         if (!writeJsonFile('orders.json',rows)) throw Error('Payment review unavailable');
       }
-      memoryOrders=null;
-      if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
-      return {error:409,message:'Payment requires manual reconciliation.'};
+      Object.assign(order,flags);
     }
+    if (closed || (alreadyPaid && exception && webhook))
+      return {error:409,message:'Payment requires manual reconciliation.'};
     if (order.paymentStatus === 'Paid') {
+      if (exception) return {order,duplicate:true,reviewed:true};
       if (String(order.cashfreePaymentId) !== String(payment.cf_payment_id)) {
         console.warn('Payment reconciliation required for order',id);
         return {error:409,message:'A different payment is already recorded.'};
@@ -2731,6 +2789,7 @@ async function settleCashfree(res, id, payment, webhook) {
       if (!result.rowCount) throw Error('Missing order');
       await db.payments.create({orderId:id,provider:'cashfree',providerOrderId:order.cashfreeOrderId || id,
         providerPaymentId:patch.cashfreePaymentId,amountPaise:Math.round(Number(order.total)*100),status:'paid'},client);
+      await receipts.enqueue(client,id);
     } else {
       const orders = readJsonFile('orders.json',[]);
       const target = orders.find(o => String(o.id) === String(id));
@@ -2741,6 +2800,10 @@ async function settleCashfree(res, id, payment, webhook) {
     return {order:{...order,...patch},duplicate:false};
   };
   const result = db?.isConfigured ? await db.runInTransaction(save) : await serializeOrderMutation(()=>save(null));
+  if (result.error===409 || result.reviewed) {
+    invalidateOrders();
+    if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
+  }
   if (result.error) {
     if (!res) throw Error(result.message);
     if (webhook && result.error === 409) {
@@ -2751,12 +2814,12 @@ async function settleCashfree(res, id, payment, webhook) {
   }
   const {order,duplicate} = result;
   if (!duplicate) {
-    memoryOrders = null;
+    invalidateOrders();
     memoryOrdersLastFetch = 0;
     if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
     if (order.idempotency_key) await redis.cacheSet('idempotency:'+order.idempotency_key,{id:order.id},86400).catch(()=>{});
     if (supabase.isConfigured) await syncOrderToSupabase(order,true);
-    sendOrderConfirmationEmail(order).catch(()=>console.warn('Receipt delivery failed for order',id));
+    queueConfirmation(order);
   }
   if (!res) return;
   return sendJson(res,200,webhook ? {success:true,processed:!duplicate,duplicate} :
@@ -2784,23 +2847,25 @@ async function restoreReservedStock(order, client) {
   }
 }
 
-async function cancelUnpaidReservation(order) {
+async function cancelUnpaidReservation(order, resolution = null) {
   const changed = await db.runInTransaction(async client=>{
     const current = await db.orders.getById(order.id,client);
     if (!current || current.status !== 'payment_pending' || current.paymentStatus !== 'Pending' ||
-        current.inventoryReleasedAt || current.trackingNumber) return false;
+        current.inventoryReleasedAt || current.trackingNumber || current.paymentReview ||
+        (resolution && (current.cashfreeOrderId || current.missingPaymentAt!==order.missingPaymentAt))) return false;
     await restoreReservedStock(current,client);
     if (current.discountCode) {
       await client.query(`WITH removed AS (DELETE FROM coupon_usages WHERE order_id=$1 RETURNING coupon_code)
         UPDATE coupons SET usage_count=GREATEST(0,usage_count-1) WHERE code IN (SELECT coupon_code FROM removed)`,[current.id]);
     }
     const patch = {status:'cancelled',orderStatus:'Cancelled',paymentStatus:'Failed',inventoryReleasedAt:new Date().toISOString()};
+    if (resolution) patch.paymentResolution=resolution;
     await client.query("UPDATE orders SET status='cancelled', fulfillment_status='Cancelled', payment_status='Failed', raw_data=COALESCE(raw_data,'{}'::jsonb) || $1::jsonb, updated_at=NOW() WHERE id=$2",
       [JSON.stringify(patch),current.id]);
     return true;
   });
   if (changed) {
-    memoryOrders = null;
+    invalidateOrders();
     memoryOrdersLastFetch = 0;
     if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
     await refreshStockCaches();
@@ -2815,6 +2880,14 @@ async function mayReleasePaymentHold(order) {
   if (!config) return false;
   const path = '/orders/'+encodeURIComponent(order.id);
   const response = await cashfreeFetch(config,path);
+  if (response.status===404 && db?.isConfigured && !order.cashfreeOrderId && !order.missingPaymentAt &&
+      Date.now()-Date.parse(order.createdAt)>=30*60000) {
+    const saved=await db.query(`UPDATE orders SET raw_data=raw_data||$1::jsonb, updated_at=NOW()
+      WHERE id=$2 AND status='payment_pending' AND raw_data->>'missingPaymentAt' IS NULL
+      AND COALESCE(raw_data->>'cashfreeOrderId','')=''`,
+      [JSON.stringify({missingPaymentAt:new Date().toISOString()}),order.id]);
+    if (saved.rowCount) invalidateOrders();
+  }
   if (!response.ok) return false;
   const remote = await response.json();
   if (String(remote.order_id) !== String(order.id)) return false;
@@ -2824,11 +2897,35 @@ async function mayReleasePaymentHold(order) {
   if (!Array.isArray(attempts)) return false;
   const paid = attempts.find(p => paymentMatches(order,p));
   if (paid) {
-    await settleCashfree(null,order.id,paid,false);
+    await settleCashfree(null,order.id,paid,false,attempts);
     return false;
   }
   return ['EXPIRED','TERMINATED'].includes(remote.order_status) &&
     attempts.every(p=>['FAILED','USER_DROPPED','CANCELLED','VOID'].includes(p.payment_status));
+}
+
+// An operator must independently confirm non-creation. Never release on a timeout alone.
+async function resolveMissingPayment(req,res,id) {
+  const order=await loadPaymentOrder(id);
+  const reference=cleanText((await parseBody(req)).reference || '',120);
+  if (!db?.isConfigured || !order?.missingPaymentAt || order.cashfreeOrderId ||
+      order.paymentStatus!=='Pending' || order.paymentReview || reference.length<6 ||
+      !(Date.now()-Date.parse(order.missingPaymentAt)>=15*60000))
+    return sendJson(res,409,{success:false,message:'Wait 15 minutes after the first missing record and confirm non-creation with the provider.'});
+  const auth=await security.verifyAdminTotpReauth(req,{},'resolve_missing:'+id,true);
+  if (!auth.authorized) return sendJson(res,403,{success:false,reauthRequired:true,message:auth.message});
+  const config=getCashfreeConfig();
+  if (!config) return sendJson(res,503,{success:false,message:'Payment provider unavailable.'});
+  const url='/orders/'+encodeURIComponent(id);
+  const remote=await cashfreeFetch(config,url);
+  const history=await cashfreeFetch(config,url+'/payments');
+  if (remote.status!==404 || !(history.status===404 || (history.ok && JSON.stringify(await history.json())==='[]')))
+    return sendJson(res,409,{success:false,message:'Provider data changed. Recheck payment before proceeding.'});
+  const resolution={reference,confirmedAt:new Date().toISOString(),reason:'provider-confirmed-noncreation'};
+  const released=await cancelUnpaidReservation(order,resolution);
+  if (released) await security.logAuditAsync({adminUsername:'admin',ipAddress:security.getClientIp(req),
+    action:'resolve_missing_payment',targetType:'order',targetId:id,details:resolution}).catch(()=>{});
+  return sendJson(res,released?200:409,{success:released,message:released?'Reservation cancelled.':'Order changed. Refresh before continuing.'});
 }
 
 async function handleCashfreeVerify(req,res,id,checkoutToken = null) {
@@ -2839,21 +2936,33 @@ async function handleCashfreeVerify(req,res,id,checkoutToken = null) {
       return sendJson(res,401,{success:false,message:'Invalid checkout verification credential.'});
     if (!/cashfree/i.test(order.paymentMethod)) return sendJson(res,400,{success:false,message:'This is not a Cashfree order.'});
     if (closedForPayment(order)) return sendJson(res,409,{success:false,message:'Order closed. Check with support.'});
-    if (order.paymentStatus === 'Paid') return sendJson(res,200,{success:true,order:customerOrderView(order)});
+    const confirmed = order.paymentStatus === 'Paid';
     const config = getCashfreeConfig();
     if (!config) return sendJson(res,503,{success:false,message:'Online payments are not configured.'});
     const response = await cashfreeFetch(config,'/orders/'+encodeURIComponent(order.id)+'/payments');
     const attempts = await response.json();
-    if (!response.ok || !Array.isArray(attempts)) throw Error('Payment lookup failed');
+    if (!response.ok || !Array.isArray(attempts)) {
+      if (confirmed) return sendJson(res,200,{success:true,order:customerOrderView(order)});
+      throw Error('Payment lookup failed');
+    }
     const payment = attempts.find(attempt => paymentMatches(order,attempt));
+    if (!payment && confirmed) return sendJson(res,200,{success:true,order:customerOrderView(order)});
     if (!payment) return sendJson(res,400,{success:false,message:'Payment has not been confirmed yet.'});
-    return await settleCashfree(res,order.id,payment,false);
+    return await settleCashfree(res,order.id,payment,false,attempts);
   } catch (err) {
     console.warn('Payment verification unavailable for order',id,err.name);
     return sendJson(res,502,{success:false,message:'Payment verification unavailable. Check the same order again before paying.'});
   }
 }
 
+
+function productDropLimit(product) {
+  const tagged=String(product.tags||'').split(',').some(tag=>tag.trim().toLowerCase()==='drop');
+  const variants=product.variants || [];
+  if (!tagged && !variants.some(v=>v.is_drop_item)) return 0;
+  const limits=variants.map(v=>Number(v.max_qty_per_customer)).filter(n=>Number.isInteger(n)&&n>0);
+  return limits.length ? Math.min(...limits) : DROP_ITEM_MAX_QTY;
+}
 
 /**
  * Phase 1: Authoritative Cart Calculation Engine
@@ -2931,8 +3040,8 @@ async function calculateAuthoritativeCart(cartData, client = null) {
 
     if (reqSize && variant && reqSize.toLowerCase() !== String(variant.title).trim().toLowerCase())
       throw {statusCode:409,message:'This size has changed. Select your size again.'};
-    const isDrop = Boolean(variant?.is_drop_item || String(prod.tags||'').split(',').some(tag=>tag.trim().toLowerCase()==='drop'));
-    const dropLimit = variant?.max_qty_per_customer || DROP_ITEM_MAX_QTY;
+    const dropLimit=productDropLimit(prod);
+    const isDrop=!!dropLimit;
     const resolvedSize = variant?.title || reqSize || 'Default';
     const aggKey = variant?.id ? `v:${String(variant.id)}` : `p:${String(prod.id)}:${resolvedSize.toLowerCase()}`;
 
@@ -3076,7 +3185,12 @@ async function calculateAuthoritativeCart(cartData, client = null) {
   }
 
   // Authoritative Shipping & Fees in integer paise
-  const shippingPaise = (shippingFreeByCoupon || subtotalPaise >= Math.round(shippingThreshold() * 100)) ? 0 : DEFAULT_SHIPPING_FEE_PAISE;
+  const thresholdMet = subtotalPaise >= Math.round(shippingThreshold()*100);
+  if (shippingFreeByCoupon && (thresholdMet || !DEFAULT_SHIPPING_FEE_PAISE)) {
+    appliedCoupon=null;
+    shippingFreeByCoupon=false;
+  }
+  const shippingPaise = shippingFreeByCoupon || thresholdMet ? 0 : DEFAULT_SHIPPING_FEE_PAISE;
   const isCod = !String(cartData.paymentMethod || '').toLowerCase().includes('cashfree') &&
                 !String(cartData.paymentMethod || '').toLowerCase().includes('razorpay');
   const codFeePaise = (isCod && COD_FEE_PAISE > 0) ? COD_FEE_PAISE : 0;
@@ -3134,7 +3248,8 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
   }
 
   const payload = await parseBody(req);
-  const checkoutFingerprint = hashSecret(JSON.stringify([manual,isCheckout,payload]));
+  const {bagReference: browserReference, ...requestDetails}=payload;
+  const checkoutFingerprint = hashSecret(JSON.stringify([manual,isCheckout,requestDetails]));
   async function replayOrder() {
     const cached = await redis.cacheGet('idempotency:'+idempotencyKey).catch(()=>null);
     let record = typeof cached === 'string' ? JSON.parse(cached) : cached;
@@ -3159,12 +3274,10 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
     }
     const view = customerOrderView(order);
     if (order.paymentStatus === 'Pending' && /cashfree/i.test(order.paymentMethod)) {
-      if (record?.id !== order.id || !record.paymentSessionId || !isCheckoutTokenValid(order,record.checkoutToken)) {
-        record = await recoverPaymentSession(order,idempotencyKey);
-        if (record) await redis.cacheSet('idempotency:'+idempotencyKey,record,1800).catch(()=>{});
-      }
+      // Redis can outlive the provider session. Never reopen a cached payment window.
+      record = await recoverPaymentSession(order,idempotencyKey);
       if (!record) {
-        if (db?.isConfigured && await mayReleasePaymentHold(order).catch(()=>false) && await cancelUnpaidReservation(order)) {
+        if (await mayReleasePaymentHold(order).catch(()=>false) && db?.isConfigured && await cancelUnpaidReservation(order)) {
           sendJson(res,409,{success:false,restartCheckout:true,message:'Payment expired. Review your bag and try again.'});
           return true;
         }
@@ -3247,6 +3360,8 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
   const checkoutToken = checkoutCredential(orderId,idempotencyKey);
   const recoveryCart=hashSecret(JSON.stringify([customer.email,customer.phone,
     byVariant(cart.items).map(line=>[String(line.variantId),line.quantity])]));
+  const bagReference = !manual && typeof browserReference==='string' && /^[a-f0-9-]{36}$/i.test(browserReference)
+    ? hashSecret(browserReference) : null;
   const identity = await getAuthenticatedIdentity(req);
 
   const newOrder = {
@@ -3269,6 +3384,7 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
     idempotency_key: idempotencyKey || null,
     checkoutFingerprint,
     ...(isCashfree ? {recoveryCart} : {}),
+    ...(bagReference ? {bagReference} : {}),
     discountCode: cart.coupon?.code || null,
     paymentMethod: isCashfree ? 'Cashfree Online Payment' : 'Cash on Delivery (COD)',
     paymentStatus: isCashfree ? 'Pending' : 'Pending COD',
@@ -3349,7 +3465,11 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
         }
         // Even a different client key must not duplicate an uncertain gateway
         // creation. The variant locks serialize competing reservations.
-        const unresolved=await client.query("SELECT id FROM orders WHERE status='payment_pending' AND raw_data->>'recoveryCart'=$1 AND COALESCE(raw_data->>'cashfreeOrderId','')='' LIMIT 1",[recoveryCart]);
+        const unresolved=await client.query(`SELECT id FROM orders
+          WHERE (status='payment_pending' AND raw_data->>'recoveryCart'=$1)
+             OR ($2::text IS NOT NULL AND raw_data->>'bagReference'=$2
+                 AND status NOT IN ('cancelled','refunded','failed'))
+          LIMIT 1`,[recoveryCart,bagReference]);
         if (unresolved.rows?.length)
           throw {statusCode:409,message:'A payment is still being confirmed. Check the previous order before retrying.'};
         // Record coupon usage in ledger
@@ -3364,6 +3484,7 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
         }
         // Insert order inside transaction
         await db.orders.create(newOrder, client);
+        if (!isCashfree) await receipts.enqueue(client,orderId);
       });
       dbTxSucceeded = true;
     } catch (txErr) {
@@ -3388,6 +3509,10 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
     if (db && db.isConfigured && process.env.ALLOW_JSON_FALLBACK === 'false') {
       return sendJson(res, 503, { success: false, message: 'Authoritative database transaction handler is unavailable.' });
     }
+    const existing = readJsonFile('orders.json',[]);
+    if (existing.some(row=>(row.status==='payment_pending' && row.recoveryCart===recoveryCart) ||
+        (bagReference && row.bagReference===bagReference && !closedForPayment(row))))
+      return sendJson(res,409,{success:false,retrySameKey:true,message:'Check the previous order before retrying.'});
     const inventoryReserved = await reserveInventory(cart.items);
     if (!inventoryReserved) {
       return sendJson(res, 409, { success: false, message: 'One or more items became unavailable. Please refresh your bag and try again.' });
@@ -3420,7 +3545,7 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
       if (!gatewayOrder.configured) throw Error('Payment unavailable');
     } catch (error) {
       if (!error.definitive && dbTxSucceeded) {
-        memoryOrders = null;
+        invalidateOrders();
         if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
         const recovered = await recoverPaymentSession(newOrder,idempotencyKey);
         if (!recovered)
@@ -3448,7 +3573,7 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
 
   // A committed order must not depend on a second database read or a local mirror.
   if (dbTxSucceeded) {
-    memoryOrders = null;
+    invalidateOrders();
     memoryOrdersLastFetch = 0;
   } else {
     const orders = (await getAllOrders()).filter(o => String(o.id) !== String(newOrder.id));
@@ -3456,7 +3581,7 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
     memoryOrders = orders;
     memoryOrdersLastFetch = Date.now();
     if (!writeJsonFile('orders.json', orders)) {
-      memoryOrders = null;
+      invalidateOrders();
       await releaseInventory(cart.items);
       releaseLocalCoupon(newOrder);
       return sendJson(res,503,{success:false,message:'Order could not be saved. No payment was taken.'});
@@ -3512,9 +3637,7 @@ async function createOrderOnce(req,res,isCheckout,manual,idempotencyKey) {
   } catch (_) {}
 
   // Online orders receive their confirmation only after durable settlement.
-  if (!isCashfree) sendOrderConfirmationEmail(newOrder).catch(err => {
-    console.warn('⚠️ [ASYNC ORDER EMAIL WARNING]:', err.message);
-  });
+  if (!isCashfree) queueConfirmation(newOrder);
 
   return sendJson(res, 201, {
     success: true,
@@ -3581,6 +3704,9 @@ async function handleUpdateOrder(req, res, id) {
     return sendJson(res,409,{success:false,message:'Book a shipment or enter a tracking number first.'});
   if (order.orderStatus==='Delivered' && payload.orderStatus && payload.orderStatus!=='Delivered')
     return sendJson(res,409,{success:false,message:'Delivered orders cannot be reopened.'});
+  if (order.orderStatus==='Delivered' && (payload.customer ||
+      (payload.trackingNumber!==undefined && String(payload.trackingNumber)!==String(order.trackingNumber || ''))))
+    return sendJson(res,409,{success:false,message:'Delivered order details are final.'});
   const collecting = order.orderStatus==='Delivered' && order.paymentStatus==='Pending COD' &&
     payload.paymentStatus==='Paid' && /cod|cash on delivery/i.test(order.paymentMethod);
   if (payload.paymentStatus && payload.paymentStatus!==order.paymentStatus && !collecting)
@@ -3651,6 +3777,10 @@ async function handleUpdateOrder(req, res, id) {
       if (payload.customer[field] !== undefined) customerPatch[field] = cleanText(payload.customer[field], field === 'address' ? 300 : 120);
     }
     order.customer = { ...order.customer, ...customerPatch };
+    const c=order.customer;
+    if (!c.name || !c.address || !c.city || !c.state || !isValidEmail(c.email) ||
+        !isValidIndianPhone(c.phone) || !isValidIndianPincode(c.pincode))
+      return sendJson(res,400,{success:false,message:'Complete the address, email, phone and PIN before saving.'});
   }
   order.updatedAt = new Date().toISOString();
   if (original.paymentStatus !== 'Paid' && order.paymentStatus === 'Paid') order.paidAt = order.updatedAt;
@@ -3676,7 +3806,7 @@ async function handleUpdateOrder(req, res, id) {
       console.warn('Order update rolled back:',error.name);
       return sendJson(res,503,{success:false,message:'Unable to save order changes. Please refresh and retry.'});
     }
-    memoryOrders = null;
+    invalidateOrders();
     memoryOrdersLastFetch = 0;
     if (release) await refreshStockCaches();
   } else {
@@ -3751,7 +3881,9 @@ async function handleShipment(res, id, action) {
       if (order?.manualTracking)
         return sendConflict('Manual tracking is recorded. Verify or clear it before using Delhivery.');
       const journal = shipmentJournal(id);
-      if (journal?.booking || journal?.unreadable || (order && shipmentConflict(order) &&
+      const readingKnownWaybill=action==='track' && journal?.cancelling &&
+        journal.waybill===(order?.delhiveryWaybill || order?.awb);
+      if (journal?.booking || journal?.unreadable || (!readingKnownWaybill && order && shipmentConflict(order) &&
           (journal?.cancelAccepted || journal?.cancelling ? action!=='cancel' : action!=='book')))
         return sendConflict('Reconcile the previous carrier operation before continuing.');
       if (order?.paymentReview && action==='book') return sendConflict('Review the payment before dispatch.');
@@ -3780,6 +3912,8 @@ async function handleShipment(res, id, action) {
           if (journal?.cancelAccepted && journal.waybill===waybill) return {success:true};
           if (!writeJsonFile(key,{waybill,cancelling:true})) throw Error('Cannot record cancellation');
           const response=await delhivery.cancelShipment(waybill);
+          if (response?.rejected && !writeJsonFile(key,{waybill,cancelRejected:true}))
+            throw Error('Cannot journal rejection');
           if (response?.success) {
             accepted=waybill;
             if (!writeJsonFile(key,{waybill,cancelAccepted:true})) throw Error('Cannot journal cancellation');
@@ -3790,7 +3924,7 @@ async function handleShipment(res, id, action) {
       if (action==='track' && result.body?.tracking?.status==='Delivered' && order.orderStatus==='Shipped' && db?.isConfigured) {
         const updated = await db.query("UPDATE orders SET fulfillment_status='Delivered',status='fulfilled',updated_at=NOW(),raw_data=raw_data||$1::jsonb WHERE id=$2 AND awb=$3 AND fulfillment_status='Shipped' RETURNING id",
           [JSON.stringify({orderStatus:'Delivered',status:'fulfilled'}),id,result.body.tracking.awb]);
-        if (updated.rowCount) {memoryOrders=null;result.body.delivered=true;}
+        if (updated.rowCount) {invalidateOrders();result.body.delivered=true;}
       }
       if (!result.patch) return result;
       accepted = result.body.awb || order.trackingNumber || order.delhiveryWaybill || order.awb;
@@ -3816,7 +3950,7 @@ async function handleShipment(res, id, action) {
     // Retain the cancellation journal. lastCancelledShipment makes it inert
     // after commit. A new booking replaces it under the same database lock.
     if (result.patch) {
-      memoryOrders = null;
+      invalidateOrders();
       memoryOrdersLastFetch = 0;
       if (supabase.isConfigured) {
         const patch = result.patch;
@@ -3841,7 +3975,7 @@ async function handleShipment(res, id, action) {
       : 'Could not confirm the shipment. Check Delhivery before retrying.'});
   } finally {
     if (accepted) {
-      memoryOrders = null;
+      invalidateOrders();
       memoryOrdersLastFetch = 0;
       if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
     }
@@ -4345,7 +4479,7 @@ async function handleGenericWebhook(req, res, providerName = 'razorpay') {
     memoryOrders = orders;
     memoryOrdersLastFetch = Date.now();
   } else {
-    memoryOrders = null;
+    invalidateOrders();
     memoryOrdersLastFetch = 0;
   }
 
@@ -4481,7 +4615,7 @@ async function handleDeleteOrder(req, res, id) {
     } catch {
       return sendJson(res,503,{success:false,message:'Order deletion failed. Refresh and retry.'});
     }
-    memoryOrders=null;
+    invalidateOrders();
     memoryOrdersLastFetch=0;
     if (cluster.isWorker && process.connected) process.send({type:'orders-updated'});
   } else if (!writeJsonFile('orders.json',filtered)) {
@@ -5358,6 +5492,13 @@ async function appHandler(req, res) {
         const id = apiRoute.replace('orders/', '').replace(/\/delhivery-cancel\/?$/, '');
         return await handleShipment(res,id,'cancel');
       }
+      if (req.method==='POST' && /^orders\/[^/]+\/retry-receipt$/.test(apiRoute) && db?.isConfigured) {
+        const id=apiRoute.split('/')[1];
+        const sent=await receipts.deliver(id,true);
+        return sendJson(res,sent?200:409,{success:sent,message:sent?'Confirmation sent.':'No unsent receipt available or delivery is pending.'});
+      }
+      if (req.method==='POST' && /^orders\/[^/]+\/resolve-missing-payment$/.test(apiRoute))
+        return await resolveMissingPayment(req,res,apiRoute.split('/')[1]);
       // Cashfree verify
       if (req.method === 'POST' && apiRoute.includes('/cashfree-verify')) {
         const id = apiRoute.replace('orders/', '').replace('/cashfree-verify', '');
@@ -8104,16 +8245,35 @@ async function appHandler(req, res) {
           payload.cart.some(i => !i || (!i.id && !i.handle) || !Number.isSafeInteger(Number(i.quantity)) || Number(i.quantity) < 1 || Number(i.quantity) > MAX_QTY_PER_ITEM))
         return sendJson(res,400,{success:false,message:'Invalid bag contents.'});
       const cart = payload.cart;
+      if (cart.length) {
+        const catalog=await getAllProducts();
+        const counts=new Map();
+        for (const line of cart) {
+          const product=catalog.find(p=>line.id ? String(p.id)===String(line.id) : p.handle===line.handle);
+          if (!product) continue;
+          const limit=productDropLimit(product);
+          if (!limit) continue;
+          const count=(counts.get(product)||0)+Number(line.quantity);
+          if (count>limit) return sendJson(res,400,{success:false,message:'Limit of '+limit+' per bag for '+product.title+'.'});
+          counts.set(product,count);
+        }
+      }
+      const expected=payload.expectedCart;
+      if (expected!==undefined && (!Array.isArray(expected) || cart.length))
+        return sendJson(res,400,{success:false,message:'Invalid cart clear request.'});
 
       const lookupId = userId || email;
       const customers = readJsonFile('customers.json', []);
       const cust = customers.find(c => String(c.id) === String(lookupId) || (email && c.email?.toLowerCase() === email));
 
+      if (expected && !db?.isConfigured && JSON.stringify(cust?.cart || [])!==JSON.stringify(expected))
+        return sendJson(res,409,{success:false,cartChanged:true});
       // Commit the primary store before updating any cache.
       if (db && db.isConfigured && (email || cust?.email)) {
         try {
           const targetEmail = email || cust?.email;
-          const updatedRow = await db.customers.updateCart(targetEmail, cart);
+          const updatedRow = await db.customers.updateCart(targetEmail,cart,expected);
+          if (!updatedRow && expected) return sendJson(res,409,{success:false,cartChanged:true});
           if (!updatedRow) {
             await db.customers.upsert({ id: lookupId, email: targetEmail, cart });
           }
@@ -8473,6 +8633,11 @@ if (!process.env.VERCEL && require.main === module) {
     const startReconLoop = () => {
       if (reconTimerStarted || process.env.NODE_ENV === 'test') return;
       reconTimerStarted = true;
+    if (db?.isConfigured) {
+      const retryReceipts=()=>receipts.drain().catch(()=>console.warn('Receipt retry deferred'));
+      const receiptTimer=setInterval(retryReceipts,60000);
+      receiptTimer.unref();
+    }
       const reconTimer = setInterval(async () => {
         try {
           const r = await reconciliation.reconcileStuckOrders({
@@ -8484,7 +8649,7 @@ if (!process.env.VERCEL && require.main === module) {
             writeJsonFileFn: writeJsonFile
           });
           if (r && r.reconciledCount > 0) {
-            memoryOrders = null;
+            invalidateOrders();
             memoryOrdersLastFetch = 0;
             console.log(`♻️ [RECONCILIATION] Released inventory for ${r.reconciledCount} stale unpaid order(s):`, r.cancelledOrders);
           }
@@ -8500,7 +8665,7 @@ if (!process.env.VERCEL && require.main === module) {
     } else {
       process.on('message', (msg) => {
         if (msg?.type === 'orders-updated') {
-          memoryOrders = null;
+          invalidateOrders();
           memoryOrdersLastFetch = 0;
         }
         if (msg?.type === 'catalog-updated') {

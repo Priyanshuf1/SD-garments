@@ -357,7 +357,7 @@
                 Payment: <strong>${escapeAccountHtml(o.paymentMethod || 'Prepaid UPI')}</strong> (${escapeAccountHtml(o.paymentStatus || 'Paid')})
               </div>
               <div>
-                ${o.trackingNumber ? `
+                ${o.manualTracking ? "Tracking reference: "+escapeAccountHtml(o.trackingNumber) : o.trackingNumber ? `
                   Delhivery AWB: <a href="https://www.delhivery.com/track/package/${encodeURIComponent(o.trackingNumber)}" target="_blank" rel="noopener noreferrer" style="color:#1565c0; font-weight:700; text-decoration:none;">${escapeAccountHtml(o.trackingNumber)} ↗</a>
                 ` : `
                   <a href="/track?id=${encodeURIComponent(o.id)}" target="_blank" style="color:#1565c0; font-weight:700; text-decoration:none;">Track on Delhivery ↗</a>

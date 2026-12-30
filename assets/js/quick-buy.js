@@ -115,6 +115,7 @@
         const identifier = user.id || user.email;
 
         if (localStorage.getItem('bag_pending') === String(identifier)) return this.syncWithServer(this.getCart());
+        if (window.AlleyBag && !await window.AlleyBag.retryClear()) return;
         const snapshot = localStorage.getItem('alleyrich_cart');
         const token = localStorage.getItem('alleyrich_token');
         const res = await fetch(`/api/cart?userId=${encodeURIComponent(identifier)}&email=${encodeURIComponent(user.email || '')}`, {
@@ -422,6 +423,7 @@
       const cart = this.getCart();
       const existingIndex = cart.findIndex(item => this.sameLine(item,p,matchedVariant));
 
+      if (window.AlleyBag && !window.AlleyBag.allowed(p,cart,this.quantity)) return false;
       if (Number(cart[existingIndex]?.quantity || 0) + this.quantity > Math.min(10, matchedVariant.inventory_quantity)) {
         this.refreshSelection?.();
         document.getElementById('qb-stock-feedback').textContent = 'Not enough stock for this selection.';
@@ -440,6 +442,7 @@
           handle: p.handle || 'product',
           variantId: selectedVariantId,
           stockLimit: matchedVariant.inventory_quantity,
+          dropLimit: window.AlleyBag?.limit(p),
           title: p.title,
           size: this.selectedSize,
           price: price,
@@ -836,6 +839,7 @@
     changeCartQty(idx, delta) {
       const cart = this.getCart();
       if (!cart[idx]) return;
+      if (delta>0 && window.AlleyBag && !window.AlleyBag.allowed(cart[idx],cart,delta)) return;
       if (delta > 0 && Number(cart[idx].quantity) + delta > Math.min(10, cart[idx].stockLimit ?? 10)) return;
       cart[idx].quantity = (Number(cart[idx].quantity) || 1) + delta;
       if (cart[idx].quantity <= 0) {

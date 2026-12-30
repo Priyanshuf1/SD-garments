@@ -93,6 +93,7 @@
     </div>
   </main>
 
+  <script src="/assets/js/bag-sync.js?v=bag1"></script>
   <script>
     const params = new URLSearchParams(window.location.search);
     const orderId = params.get('orderId') || '';
@@ -144,14 +145,7 @@
           sessionStorage.removeItem('cf_verify_' + orderId);
           sessionStorage.removeItem('cf_bag_' + orderId);
           if (!snapshot || snapshot !== (localStorage.getItem('alleyrich_cart') || localStorage.getItem('alleyrich_cart_v1'))) return;
-          sessionStorage.removeItem('ar_pending_checkout');
-          for (const key of ['alleyrich_cart','alleyrich_cart_v1','bag_pending']) localStorage.removeItem(key);
-          const user = JSON.parse(localStorage.getItem('alleyrich_user') || 'null');
-          if (user) localStorage.setItem('alleyrich_user',JSON.stringify({...user,cart:[]}));
-          const auth = localStorage.getItem('alleyrich_token');
-          if (auth || user) fetch('/api/cart/sync',{method:'POST',keepalive:true,
-            headers:{'Content-Type':'application/json',...(auth ? {Authorization:'Bearer '+auth} : {})},
-            body:JSON.stringify({cart:[]})}).catch(()=>{});
+          await window.AlleyBag.purchased(snapshot);
         }
       } catch (_) {
         if (!check.hidden) return;

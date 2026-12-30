@@ -50,6 +50,7 @@ jobs:
           node tests/storefront_fulfillment.cjs
           node tests/storefront_payment.cjs
           node tests/checkout_recovery.cjs
+          node tests/checkout_edges.cjs
           node tests/verification_widget.cjs
 
       - name: Test PostgreSQL Adapter, Security & E2E Fixes

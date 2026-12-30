@@ -432,7 +432,7 @@
       document.getElementById('carrier-name').textContent = order.carrier || (awb ? 'Delhivery' : 'Unassigned');
       document.getElementById('carrier-awb').textContent = awb || (/CANCELLED|REFUNDED/.test(statusText) ? '—' : 'Pending dispatch');
       const extLink = document.getElementById('carrier-ext-link');
-      if (awb) {
+      if (awb && !order.manualTracking) {
         extLink.href = 'https://www.delhivery.com/track/package/' + encodeURIComponent(awb);
         extLink.style.display = 'inline-block';
       } else {

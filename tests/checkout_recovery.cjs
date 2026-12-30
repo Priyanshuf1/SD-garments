@@ -7,7 +7,7 @@ const path = require('node:path');
 const {PGlite} = require('@electric-sql/pglite');
 const otp = require('../lib/totp');
 
-async function run() {
+async function run(scenario) {
   const pg = new PGlite();
   const lab = await require('./checkout_lab.cjs').start();
   try {
@@ -48,6 +48,7 @@ async function run() {
       'x-admin-totp':otp.generateTotp(process.env.ADMIN_2FA_SECRET)},'DELETE');
     process.env.ADMIN_2FA_SECRET=otp.generateBase32Secret();
 
+    if (scenario) return await scenario({lab,db,api,place,edit,orderPath,staff,online,cod,stock,tee,hat,line});
     await api('admin/products',{title:'Tiny',price:0.001,stock:1},400);
     const key=randomUUID();
     const send=global.fetch;
@@ -161,4 +162,5 @@ async function run() {
     await pg.close();
   }
 }
-run().catch(error=>{console.error(error);process.exitCode=1;});
+module.exports=run;
+if (require.main===module) run().catch(error=>{console.error(error);process.exitCode=1;});

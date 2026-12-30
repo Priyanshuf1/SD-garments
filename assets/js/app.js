@@ -267,6 +267,7 @@ const AlleyRichApp = {
     const variantId = variant.id || null;
     const existingIndex = this.cart.findIndex(item => (variantId && item.variantId ? String(item.variantId) === String(variantId) : (item.id === product.id && item.size === size)));
 
+    if (window.AlleyBag && !window.AlleyBag.allowed(product,this.cart,quantity)) return false;
     if (variant.available === false || Number(this.cart[existingIndex]?.quantity || 0) + quantity > Math.min(10, variant.inventory_quantity ?? 0)) {
       this.showToast('Not enough stock for this selection.');
       return false;
@@ -284,6 +285,7 @@ const AlleyRichApp = {
         handle: product.handle,
         variantId: variantId,
         stockLimit: variant.inventory_quantity,
+        dropLimit: window.AlleyBag?.limit(product),
         title: product.title,
         size: size,
         price: price,
@@ -300,6 +302,7 @@ const AlleyRichApp = {
 
   updateQuantity(index, delta) {
     if (!this.cart[index]) return;
+    if (delta>0 && window.AlleyBag && !window.AlleyBag.allowed(this.cart[index],this.cart,delta)) return;
     if (delta > 0 && Number(this.cart[index].quantity) + delta > Math.min(10, this.cart[index].stockLimit ?? 10)) return this.showToast('Stock limit reached.');
     this.cart[index].quantity = Number(this.cart[index].quantity) + delta;
     if (this.cart[index].quantity <= 0) {
