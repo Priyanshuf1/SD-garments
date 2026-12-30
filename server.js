@@ -4658,6 +4658,7 @@ async function appHandler(req, res) {
   res.setHeader('X-Frame-Options', isStore3dViewer ? 'SAMEORIGIN' : 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(self)');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   if (process.env.NODE_ENV === 'production' || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
   }
@@ -4680,11 +4681,11 @@ async function appHandler(req, res) {
     "report-uri /csp-report"
   ].join('; ');
 
-  const cspHeaderName = process.env.CSP_ENFORCE === 'true' ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only';
+  const cspHeaderName = process.env.CSP_ENFORCE === 'false' ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy';
   res.setHeader(cspHeaderName, cspDirectives);
 
   // Administrative Route Protection Header
-  if (pathname.startsWith('/admin') || pathname.startsWith('/api/admin')) {
+  if (/^\/(admin|account|checkout|order-success|login)(\.html)?(\/|$)|^\/(api|data)(\/|$)/i.test(pathname)) {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');
   }
 
@@ -4731,6 +4732,13 @@ async function appHandler(req, res) {
   if (/^\/images\/projects\.json$/i.test(normalizedPath)) {
     res.writeHead(404);
     return res.end();
+  }
+
+  // Public RFC 9116 security contact file
+  if (normalizedPath === '/.well-known/security.txt' && (req.method === 'GET' || req.method === 'HEAD')) {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
+    if (req.method === 'HEAD') return res.end();
+    return res.end('Contact: https://alleyrich.com/contact\nCanonical: https://alleyrich.com/.well-known/security.txt\nPreferred-Languages: en\nExpires: 2027-12-30T00:00:00.000Z\n');
   }
 
   // 1. Block dotfiles (.env, .git, .system_generated, etc.) and directory traversal
@@ -4783,7 +4791,7 @@ async function appHandler(req, res) {
 
   if (pathname === '/robots.txt') {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    return res.end(`User-agent: *\nDisallow: /admin\nDisallow: /account\nDisallow: /checkout\nDisallow: /data/\nDisallow: /api/\nAllow: /\nAllow: /collections/\nAllow: /products/\nAllow: /pages/\n\nSitemap: https://alleyrich.com/sitemap.xml\n`);
+    return res.end(`User-agent: *\nAllow: /\nAllow: /collections/\nAllow: /products/\nAllow: /pages/\n\nSitemap: https://alleyrich.com/sitemap.xml\n`);
   }
 
   if (pathname === '/sitemap.xml') {
