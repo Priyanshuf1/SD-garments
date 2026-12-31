@@ -661,6 +661,9 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.bin': 'application/octet-stream',
   '.splinecode': 'application/octet-stream',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.hdr': 'application/octet-stream',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -8702,7 +8705,7 @@ async function appHandler(req, res) {
       return serveVideoWithRange(req, res, localPath);
     }
 
-    const isImmutable = /\.(webp|splinecode|bin|glb|gltf|png|jpg|jpeg|gif|woff2|woff|ttf|svg|ico)$/i.test(ext) || pathname.startsWith('/assets/') || pathname.startsWith('/images/');
+    const isImmutable = /\.(webp|splinecode|bin|glb|gltf|hdr|png|jpg|jpeg|gif|woff2|woff|ttf|svg|ico)$/i.test(ext) || pathname.startsWith('/assets/') || pathname.startsWith('/images/');
     const cacheHeader = isImmutable 
       ? 'public, max-age=31536000, immutable' 
       : (/\.(js|css)$/i.test(ext) ? 'public, max-age=86400, stale-while-revalidate=604800' : 'public, max-age=3600');
