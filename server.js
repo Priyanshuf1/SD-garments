@@ -8730,6 +8730,7 @@ async function appHandler(req, res) {
         }
       }
     }
+    headers['Content-Length'] = fileStat.size;
     res.writeHead(200, headers);
     return fs.createReadStream(localPath).on('error', () => res.destroy()).pipe(res);
   }

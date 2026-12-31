@@ -18,10 +18,58 @@
     html, body {
       width: 100%; height: 100%; overflow: hidden;
       font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      background: #14161a;
+      background: #8ca4bc;
     }
     #stage { display: block; width: 100%; height: 100%; outline: none; cursor: grab; touch-action: pan-y !important; }
     #stage:active { cursor: grabbing; }
+
+    #brand-header {
+      position: fixed;
+      top: clamp(8px, 2vh, 16px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 8;
+      pointer-events: none;
+      user-select: none;
+      text-align: center;
+      white-space: nowrap;
+    }
+    #brand-header .brand-title {
+      font-size: clamp(18px, 2.4vw, 30px);
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      line-height: 1.05;
+      color: #1c1814;
+      text-shadow: 0 1px 14px rgba(255, 255, 255, 0.55);
+      transition: color 0.25s ease, text-shadow 0.25s ease;
+    }
+    #brand-header .brand-rule {
+      width: clamp(140px, 19vw, 240px);
+      height: 1.5px;
+      margin: 3px auto 4px;
+      background: linear-gradient(90deg, transparent, #a88342, transparent);
+    }
+    #brand-header .brand-sub {
+      font-size: clamp(8.5px, 0.8vw, 11px);
+      font-weight: 700;
+      letter-spacing: 0.24em;
+      line-height: 1;
+      text-transform: uppercase;
+      color: #241e18;
+      text-shadow: 0 1px 10px rgba(255, 255, 255, 0.65);
+      transition: color 0.25s ease, text-shadow 0.25s ease;
+    }
+    body.night #brand-header .brand-title {
+      color: #f6e4b2;
+      text-shadow: 0 2px 18px rgba(0, 0, 0, 0.72);
+    }
+    body.night #brand-header .brand-rule {
+      background: linear-gradient(90deg, transparent, #d6b66b, transparent);
+    }
+    body.night #brand-header .brand-sub {
+      color: #f2e6c8;
+      text-shadow: 0 1px 12px rgba(0, 0, 0, 0.78);
+    }
 
     #btn-theme {
       position: fixed; top: 18px; right: 18px; z-index: 10;
@@ -39,21 +87,32 @@
     #btn-theme:focus-visible { outline: 2px solid #d6b66b; outline-offset: 2px; }
 
     .loading {
-      position: fixed; inset: 0; display: grid; place-items: center;
-      background: #14161a; color: #d6b66b; z-index: 30;
-      font-size: 13px; font-weight: 600; letter-spacing: 0.08em;
-      transition: opacity 0.3s ease;
+      position: fixed; inset: 0; z-index: 6;
+      background: #8ca4bc url('./blender-preview.webp') center / cover no-repeat;
+      pointer-events: none;
+      transition: opacity 0.45s ease;
     }
-    .loading.done { opacity: 0; pointer-events: none; }
+    .loading.done { opacity: 0; }
+    @media (max-width: 768px) {
+      #brand-header { top: 14px; max-width: calc(100% - 140px); }
+      #brand-header .brand-title { font-size: clamp(16px, 4.8vw, 22px); letter-spacing: 0.1em; }
+      #brand-header .brand-sub { font-size: 8.5px; letter-spacing: 0.14em; }
+      #btn-theme { top: 12px; right: 12px; padding: 8px 14px; font-size: 11px; }
+    }
     @media (prefers-reduced-motion: reduce) {
-      #btn-theme, .loading { transition: none; }
+      #btn-theme, .loading, #brand-header .brand-title, #brand-header .brand-sub { transition: none; }
     }
   </style>
 </head>
 <body>
   <canvas id="stage" tabindex="0" title="Drag to rotate · Ctrl / ⌘ + scroll to zoom · Double-click to reset" aria-label="Interactive 3D model of SD Garments flagship store. Drag or use arrow keys to rotate. Pinch, use Ctrl or Command with the wheel, or use plus and minus to zoom. Double tap or press Home to reset."></canvas>
+  <div id="loading" class="loading" aria-hidden="true"></div>
+  <div id="brand-header">
+    <div class="brand-title">SD GARMENTS</div>
+    <div class="brand-rule" aria-hidden="true"></div>
+    <div class="brand-sub">PARENT COMPANY OF ALLEYRICH</div>
+  </div>
   <button id="btn-theme" type="button" aria-label="Toggle day and night lighting">Night</button>
-  <div id="loading" class="loading">LOADING 3D STOREFRONT…</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -78,6 +137,8 @@
     renderer.setPixelRatio(pixelRatio());
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
+    // The building and sun are static; bake shadows once instead of every frame.
+    renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -99,14 +160,11 @@
     controls.rotateSpeed = mobile ? 0.52 : 1;
     canvas.style.touchAction = 'pan-y';
 
-    // Let normal wheel scroll pass straight through to the outer page.
-    // Trackpad pinch and Ctrl/Cmd + wheel still zoom the 3D storefront.
     const gestureOptions = { capture: true, passive: true, signal };
     canvas.addEventListener('wheel', (event) => {
       if (!event.ctrlKey && !event.metaKey) event.stopImmediatePropagation();
     }, gestureOptions);
 
-    // Keep native vertical touch scroll; require horizontal commit before rotating.
     controls.touches.ONE = null;
     let swipe = null;
     canvas.addEventListener('pointerdown', (event) => {
@@ -167,14 +225,26 @@
     pmrem.compileEquirectangularShader();
 
     let envDayRT = null, envDayTex = null, envNightRT = null, envNightTex = null;
+    let envNightPromise = null;
     const loadHDR = (file) => new Promise((res, rej) => {
       hdrLoader.load('./assets/scanned/' + file, (tex) => {
         tex.mapping = THREE.EquirectangularReflectionMapping;
         res({ tex, rt: pmrem.fromEquirectangular(tex) });
       }, undefined, rej);
     });
+    function ensureNightEnv() {
+      if (envNightRT) return Promise.resolve();
+      return (envNightPromise ??= loadHDR('env_night.hdr').then((nightEnv) => {
+        envNightTex = nightEnv.tex;
+        envNightRT = nightEnv.rt;
+        if (currentMode === 'night') {
+          scene.environment = envNightRT.texture;
+          scene.background = envNightTex;
+          composer.render();
+        }
+      }).catch(() => { envNightPromise = null; }));
+    }
 
-    // Subtle ground asphalt surrounding the standalone plaza
     const aspDiff = texLoader.load('./assets/scanned/asphalt_02_diff.jpg');
     aspDiff.colorSpace = THREE.SRGBColorSpace;
     const aspNor = texLoader.load('./assets/scanned/asphalt_02_nor.jpg');
@@ -214,7 +284,6 @@
     fillL.position.set(-12, 8, 6);
     scene.add(fillL);
 
-    // Practical showroom & canopy soffit lights for all 3 wings
     const wingLights = [];
     const addWingLights = (rotY) => {
       const g = new THREE.Group(); g.rotation.y = rotY; scene.add(g);
@@ -234,17 +303,14 @@
 
     const emissiveMats = { halo: [], led: [], om: [] };
     let currentMode = new URLSearchParams(location.search).get('mode') === 'night' ? 'night' : 'day';
-    let heroFit = 20;
 
-    // Match the current live storefront's exact zoom & framing envelope.
     function frameInitialView(keepPose = false) {
-      const target = new THREE.Vector3(0, 3.02, 0);
+      const target = new THREE.Vector3(0, 3.45, 0);
       const offset = keepPose ? camera.position.clone().sub(controls.target) : new THREE.Vector3(1, 0.19, 1);
       const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
       const previousFit = controls.maxDistance || 20;
       const zoom = keepPose ? Math.min(1, offset.length() / previousFit) : 1;
       const fit = Math.max(6.48 / tanV, 8.75 / (tanV * camera.aspect));
-      heroFit = fit;
       controls.maxDistance = fit;
       const dist = Math.max(controls.minDistance, fit * zoom);
       camera.position.copy(offset.normalize().multiplyScalar(dist).add(target));
@@ -266,6 +332,7 @@
       currentMode = mode === 'night' ? 'night' : 'day';
       const isNight = currentMode === 'night';
       themeBtn.textContent = isNight ? 'Day' : 'Night';
+      document.body.classList.toggle('night', isNight);
       document.body.style.background = isNight ? '#0b0e16' : '#8ca4bc';
       scene.fog.color.setHex(isNight ? 0x0b0f18 : 0x9cb0c4);
       scene.fog.near = isNight ? 28 : 38;
@@ -274,6 +341,7 @@
       if (isNight) {
         if (envNightRT) scene.environment = envNightRT.texture;
         if (envNightTex) scene.background = envNightTex;
+        else ensureNightEnv();
         scene.environmentIntensity = 0.28;
         sun.intensity = 0.16; sun.color.setHex(0x88a8dc);
         hemi.intensity = 0.12; fillL.intensity = 0.08;
@@ -383,33 +451,17 @@
       renderer.dispose();
     }, { once: true });
 
-    function loadModelWithProgress(url) {
-      return new Promise((resolve, reject) => {
-        gltfLoader.load(
-          url,
-          resolve,
-          (xhr) => {
-            if (xhr.total > 0) {
-              const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
-              loadingEl.textContent = `LOADING 3D STOREFRONT… ${pct}%`;
-            }
-          },
-          reject
-        );
-      });
-    }
-
     async function boot() {
       frameInitialView(false);
       controls.saveState();
       describeZoom();
-      const [dayEnv, nightEnv, gltf] = await Promise.all([
-        loadHDR('env_day_2k.hdr'),
-        loadHDR('env_night.hdr'),
-        loadModelWithProgress('./models/sd_garments_3sided_photoreal.glb'),
+      const firstHdr = currentMode === 'night' ? 'env_night.hdr' : 'env_day_2k.hdr';
+      const [firstEnv, gltf] = await Promise.all([
+        loadHDR(firstHdr),
+        gltfLoader.loadAsync('./models/sd_garments_3sided_photoreal.glb'),
       ]);
-      envDayTex = dayEnv.tex; envDayRT = dayEnv.rt;
-      envNightTex = nightEnv.tex; envNightRT = nightEnv.rt;
+      if (currentMode === 'night') { envNightTex = firstEnv.tex; envNightRT = firstEnv.rt; }
+      else { envDayTex = firstEnv.tex; envDayRT = firstEnv.rt; }
 
       const root = gltf.scene;
       const seenMats = new Set();
@@ -449,16 +501,18 @@
 
       scene.add(root);
       applyTheme(currentMode);
+      renderer.shadowMap.needsUpdate = true;
       composer.render();
       ready = true;
       loadingEl.classList.add('done');
-      loadingEl.setAttribute('aria-hidden', 'true');
       schedule();
+      if (currentMode === 'day') {
+        setTimeout(() => { ensureNightEnv(); }, 1500);
+      }
     }
 
     boot().catch((err) => {
-      console.error(err);
-      loadingEl.textContent = 'FAILED TO LOAD MODEL — CHECK CONSOLE';
+      console.error('3D storefront load failed:', err);
     });
   </script>
 </body>
