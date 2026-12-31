@@ -2,7 +2,7 @@
  * test_d2c_performance.js
  * Verification suite for:
  * 1. Delhivery Live Pincode Serviceability API (/api/shipping/pincode-check)
- * 2. 60 FPS WebGL Engine & Startup Optimization (allyrich-3d-hero.js)
+ * 2. SD Garments 3D engine and startup assets
  * 3. Review Fisheye Optimization & Viewport RAF Pausing (review-fisheye.js)
  * 4. Composite Layer Isolation & Canvas Containment (custom.css & index.html)
  * 5. D2C PDP Features: Sticky Bottom Bar, Delhivery Estimator, Trust Badges (product.html)
@@ -148,9 +148,9 @@ async function runTests() {
       !fs.existsSync(path.join(__dirname, 'assets/js/allyrich-3d-hero.js')) &&
       !fs.existsSync(path.join(__dirname, 'assets/spline/scene.splinecode'))
     );
-    check('Homepage does not preload WebGL scene or Spline runtime', !/<link[^>]+(?:runtime\.js|scene\.splinecode)/i.test(home));
+    check('Homepage does not preload the retired Spline runtime', !/<link[^>]+(?:runtime\.js|scene\.splinecode)/i.test(home));
     check('3D viewer is self-hosted with no external CDN URLs',
-      viewerHtml.includes('./vendor/three/build/three.module.js') &&
+      viewerHtml.includes('./vendor/three/store-engine.min.js') &&
       viewerHtml.includes('./scene/buildStore.js') &&
       !/https?:\/\//i.test(viewerHtml)
     );
@@ -176,14 +176,35 @@ async function runTests() {
     console.log('\n[3] Testing Review Fisheye Optimizations (assets/js/review-fisheye.js):');
     const fisheyeCode = fs.readFileSync(path.join(__dirname, 'assets/js/review-fisheye.js'), 'utf8');
 
-    check('Clamps WebGL pixelRatio to 1.5 on all screens', 
-      fisheyeCode.includes('Math.min(window.devicePixelRatio||1,1.5)') ||
-      fisheyeCode.includes('Math.min(window.devicePixelRatio,1.5)')
+    check('Review renderer ships without a second engine or a cubemap pass',
+      Buffer.byteLength(fisheyeCode) < 32 * 1024 &&
+      fisheyeCode.includes('gl.drawElements') && !fisheyeCode.includes('samplerCube')
+    );
+    check('Pixel density and review texture retention are bounded',
+      fisheyeCode.includes('Math.min(window.devicePixelRatio || 1, 1.5') &&
+      fisheyeCode.includes('deleteTexture')
     );
 
-    check('Optimizes CubeCamera render target to 512 for GPU efficiency', 
-      fisheyeCode.includes('new Zc(512,')
-    );
+    for (const asset of ['/sd-garments-3d/vendor/three/store-engine.min.js','/assets/js/review-fisheye.js']) {
+      const [compressed, identity] = await Promise.all(['br, gzip','gzip;q=0'].map(encoding =>
+        new Promise((resolve,reject) => {
+          http.get(new URL(asset,BASE_URL), {headers:{'Accept-Encoding':encoding}}, res => {
+            const chunks = [];
+            res.on('data', chunk => chunks.push(chunk));
+            res.on('end', () => resolve({headers:res.headers, body:Buffer.concat(chunks)}));
+            res.on('error',reject);
+          }).on('error',reject);
+        })
+      ));
+      check('Startup asset negotiates gzip and serves identical content for '+asset,
+        compressed.headers['content-encoding'] === 'gzip' &&
+        !identity.headers['content-encoding'] &&
+        [compressed,identity].every(r => r.headers.vary?.includes('Accept-Encoding')) &&
+        require('node:zlib').gunzipSync(compressed.body).equals(identity.body) &&
+        identity.body.equals(fs.readFileSync(path.join(__dirname,asset))) &&
+        compressed.body.length < (asset.includes('three/') ? 190 : 10) * 1024
+      );
+    }
 
     check('Completely cancels requestAnimationFrame when off-screen via IntersectionObserver', 
       fisheyeCode.includes('cancelAnimationFrame(this.rafId)') &&

@@ -133,6 +133,35 @@ async function verify() {
     assert.equal(await evaluate(viewer+".querySelector('#btn-theme').textContent"),'Day');
     await evaluate(viewer+".querySelector('#stage').dispatchEvent(new KeyboardEvent('keydown',{key:'Home'}))");
     console.log('PASS storefront model, mobile scroll policy, lighting and review title');
+    const reel = "document.querySelector('#review-canvas-container')";
+    await evaluate(reel + ".scrollIntoView({block:'center',behavior:'instant'})");
+    await until("window.__reviewGallery?.rendered && window.__reviewGallery?.isInViewport");
+    assert.equal(await evaluate("window.__reviewGallery.gl.getError()"), 0, 'reel GL error');
+    assert.equal(await evaluate("getComputedStyle(" + reel + ").touchAction"), 'pan-y');
+    const key = k => evaluate(reel+".dispatchEvent(new KeyboardEvent('keydown',{key:"+JSON.stringify(k)+"}))");
+    await key(' ');
+    await until("window.__reviewGallery.paused && !window.__reviewGallery.rafId");
+    const position = await evaluate("window.__reviewGallery.pos");
+    await key('ArrowRight');
+    await until("window.__reviewGallery.pos > "+(position+0.45));
+    await until("!window.__reviewGallery.rafId");
+    const previous = await evaluate("window.__reviewGallery.pos");
+    const point = await evaluate("(()=>{const r="+reel+".getBoundingClientRect();return [r.left+r.width*.7,r.top+r.height*.5]})()");
+    for (let delta=0; delta<=135; delta+=15) {
+      await send('Input.dispatchTouchEvent',{
+        type:delta ? 'touchMove' : 'touchStart', touchPoints:[{x:point[0]-delta,y:point[1]}]
+      });
+      await sleep(25);
+    }
+    await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await until("window.__reviewGallery.pos > "+(previous+0.4)+" && !window.__reviewGallery.isDragging");
+    await key(' ');
+    await evaluate("window.scrollTo({top:0,behavior:'instant'})");
+    await until("!window.__reviewGallery.isInViewport && !window.__reviewGallery.rafId");
+    const stopped = await evaluate("window.__reviewGallery.pos");
+    await sleep(250);
+    assert.equal(await evaluate("window.__reviewGallery.pos"), stopped, 'offscreen reel must sleep');
+    console.log('PASS review photos, pause, swipe, keyboard navigation and offscreen sleep');
   } finally {
     socket?.close();
     if (browser.pid && browser.exitCode===null) {

@@ -5,14 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SD Garments — 3D Storefront</title>
   <link rel="icon" href="data:," />
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "./vendor/three/build/three.module.js",
-        "three/examples/jsm/": "./vendor/three/examples/jsm/"
-      }
-    }
-  </script>
+  <link rel="modulepreload" href="./vendor/three/store-engine.min.js?v=1">
+  <link rel="modulepreload" href="./scene/buildStore.js?v=fast1">
+  <link rel="modulepreload" href="./scene/batch.js?v=1">
+  <link rel="preload" href="./assets/fonts/sd_main.json" as="fetch" crossorigin>
+  <link rel="preload" href="./assets/fonts/sd_kids.json" as="fetch" crossorigin>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -97,11 +94,9 @@
   <div id="loading" class="loading" role="img" aria-label="SD Garments storefront"></div>
 
   <script type="module">
-    import * as THREE from 'three';
-    import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-    import { FontLoader } from 'three/examples/jsm/loaders/FontLoader.js';
-    import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
-    import { buildSDGarmentsStore } from './scene/buildStore.js?v=perf2';
+    import * as THREE from './vendor/three/store-engine.min.js?v=1';
+    import { buildSDGarmentsStore, litMaterial } from './scene/buildStore.js?v=fast1';
+    const { OrbitControls, TextGeometry } = THREE;
 
     const canvas = document.getElementById('stage');
     const sublineEl = document.getElementById('brand-subline');
@@ -110,14 +105,8 @@
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const abortCtrl = new AbortController();
 
-    // Native lazy iframes can load several screens before the shopper reaches them.
-    if ('IntersectionObserver' in window) await new Promise(resolve => {
-      const watch = new IntersectionObserver(([entry]) => {
-        if (entry.isIntersecting) { watch.disconnect(); resolve(); }
-      }, {rootMargin:'80px'});
-      watch.observe(canvas);
-    });
-
+    // The parent handles network scheduling. Build once before entry, then
+    // only animate the visible scene.
     function wrapAngleDelta(current, target) {
       let delta = (target - current) % (Math.PI * 2);
       if (delta > Math.PI) delta -= Math.PI * 2;
@@ -127,10 +116,23 @@
 
     async function initViewer() {
       const mobile = matchMedia('(pointer: coarse), (max-width: 768px)').matches;
-      const pixelRatio = () => mobile
-        ? Math.min(window.devicePixelRatio, 1.5)
-        : Math.min(window.devicePixelRatio, 2);
-      const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
+      // A software-rendered desktop has many pixels but little GPU budget.
+      const context = canvas.getContext('webgl2',{alpha:true,antialias:devicePixelRatio < 1.5});
+      if (!context) throw Error('WebGL 2 unavailable');
+      const debug = context.getExtension('WEBGL_debug_renderer_info');
+      const software = debug && /swiftshader|llvmpipe|software|basic render driver/i.test(
+        context.getParameter(debug.UNMASKED_RENDERER_WEBGL));
+      const compact = software || mobile || navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 4;
+      let currentMode = new URLSearchParams(location.search).get('mode') === 'night' ? 'night' : 'day';
+      // Start the fonts, texture decodes and geometry before renderer setup.
+      const storePromise = buildSDGarmentsStore(currentMode, compact);
+      const lit = options => litMaterial(compact, options);
+      const pixelRatio = () => {
+        const density = compact ? Math.min(window.devicePixelRatio, 1.5) : Math.min(window.devicePixelRatio, 2);
+        const pixelBudget = software ? 480000 : compact ? 850000 : 2100000;
+        return Math.min(density, Math.sqrt(pixelBudget / (innerWidth*innerHeight)));
+      };
+      const renderer = new THREE.WebGLRenderer({ canvas, context, alpha:true });
       renderer.setPixelRatio(pixelRatio());
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.shadowMap.enabled = true;
@@ -145,9 +147,8 @@
       scene.fog = new THREE.Fog(0xbdd0e4, 44, 96);
 
       const envLoader = new THREE.TextureLoader();
-      const fontLoader = new FontLoader();
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      pmrem.compileEquirectangularShader();
+      const pmrem = compact ? null : new THREE.PMREMGenerator(renderer);
+      pmrem?.compileEquirectangularShader();
       let envDayRT = null, envNightRT = null;
       const loadEnv = (file) => new Promise((res,reject) => {
         envLoader.load('./assets/textures_pbr/' + file, (tex) => {
@@ -178,6 +179,7 @@
       let phase = 0;
       controls.autoRotateSpeed = 0;
       let resumeTimer = null;
+      let manipulating = false;
       let userMoved = false;
       let entranceDone = prefersReducedMotion;
       let entranceT = prefersReducedMotion ? 1 : 0;
@@ -186,6 +188,7 @@
       let viewerReady = false;
 
       controls.addEventListener('start', () => {
+        manipulating = true;
         userMoved = true;
         if (!entranceDone) {
           entranceDone = true;
@@ -197,6 +200,7 @@
         controls.autoRotate = false;
       });
       controls.addEventListener('end', () => {
+        manipulating = false;
         if (!shouldAutoRotate) return;
         if (resumeTimer) clearTimeout(resumeTimer);
         resumeTimer = setTimeout(() => { controls.autoRotate = true; }, 2800);
@@ -210,7 +214,7 @@
       floor.receiveShadow = true;
       scene.add(floor);
       const base = new THREE.Mesh(new THREE.CylinderGeometry(7.72,7.76,.18,128),
-        new THREE.MeshStandardMaterial({color:0xdacdb8,roughness:.64,metalness:.15}));
+        lit({color:0xdacdb8,roughness:.64,metalness:.15}));
       base.position.y = -.10;
       base.receiveShadow = true;
       scene.add(base);
@@ -236,7 +240,7 @@
       const sun = new THREE.DirectionalLight(0xfff1d6, 2.85);
       sun.position.set(8.5, 13.0, 11.0);
       sun.castShadow = true;
-      const shadowSize = mobile ? 1024 : 2048;
+      const shadowSize = compact ? 512 : 1024;
       sun.shadow.mapSize.set(shadowSize, shadowSize);
       sun.shadow.camera.near = 1; sun.shadow.camera.far = 48;
       const d = 12.5;
@@ -269,7 +273,6 @@
       addWingLights(-Math.PI / 2);
       addWingLights(Math.PI / 2);
 
-      let currentMode = new URLSearchParams(location.search).get('mode') === 'night' ? 'night' : 'day';
       let targetNight = currentMode === 'night' ? 1 : 0;
       let nightBlend = targetNight;
       let storeAPI = null;
@@ -295,21 +298,21 @@
       headerGroup.position.set(0, headerBaseY, 0);
       scene.add(headerGroup);
 
-      const headerTitleFaceMat = new THREE.MeshStandardMaterial({
+      const headerTitleFaceMat = lit({
         color: dayTitleFace.clone(),
         roughness: 0.42,
         metalness: 0.48,
         emissive: dayTitleEmissive.clone(),
         emissiveIntensity: 0,
       });
-      const headerTitleSideMat = new THREE.MeshStandardMaterial({
+      const headerTitleSideMat = lit({
         color: dayTitleSide.clone(),
         roughness: 0.30,
         metalness: 0.80,
         emissive: daySideEmissive.clone(),
         emissiveIntensity: 0,
       });
-      const headerRuleMat = new THREE.MeshStandardMaterial({
+      const headerRuleMat = lit({
         color: dayTrimColor.clone(),
         roughness: 0.32,
         metalness: 0.78,
@@ -439,8 +442,8 @@
         scene.fog.color.setHex(isNight ? 0x0b0f18 : 0xbdd0e4);
         if (isNight && envNightRT) scene.environment = envNightRT.texture;
         else if (!isNight && envDayRT) scene.environment = envDayRT.texture;
-        else ensureEnv(mode);
-        hemi.intensity = isNight ? 0.8 : 0.50;
+        else if (!compact && !instant) ensureEnv(mode);
+        hemi.intensity = isNight ? 0.8 : (compact ? 1.2 : 0.50);
         hemi.color.setHex(isNight ? 0x304260 : 0x9dc6f4);
         hemi.groundColor.setHex(isNight ? 0x100e0c : 0x5c554a);
         sun.intensity = isNight ? 0.56 : 2.85;
@@ -456,23 +459,19 @@
         syncSublineProjection();
       }
 
-      let mainFont = null;
-      const initialEnvPromise = loadEnv(currentMode === 'night' ? 'env_night_sky.webp' : 'env_day_sky.webp');
-      let initialEnvRT = null;
-      [initialEnvRT, storeAPI, mainFont] = await Promise.all([
-        initialEnvPromise,
-        buildSDGarmentsStore(currentMode),
-        fontLoader.loadAsync('./assets/fonts/sd_main.json'),
-      ]);
+      const initialEnvPromise = compact ? null :
+        loadEnv(currentMode === 'night' ? 'env_night_sky.webp' : 'env_day_sky.webp').catch(() => null);
+      const [initialEnvRT, store] = await Promise.all([initialEnvPromise, storePromise]);
+      storeAPI = store;
       if (currentMode === 'night') envNightRT = initialEnvRT;
       else envDayRT = initialEnvRT;
 
       // Real extruded 3D lettering using the storefront's own display font (covers all letters in SD GARMENTS).
       headerTitleGeo = new TextGeometry('SD GARMENTS', {
-        font: mainFont,
+        font: storeAPI.fontMain,
         size: 0.72,
         depth: 0.14,
-        curveSegments: 6,
+        curveSegments: 4,
         bevelEnabled: true,
         bevelThickness: 0.018,
         bevelSize: 0.012,
@@ -489,7 +488,7 @@
       headerTitleMesh.receiveShadow = false;
       headerGroup.add(headerTitleMesh);
 
-      scene.environment = currentMode === 'night' ? envNightRT.texture : envDayRT.texture;
+      if (initialEnvRT) scene.environment = initialEnvRT.texture;
       scene.add(storeAPI.root);
 
       const { signal } = abortCtrl;
@@ -501,6 +500,25 @@
         syncSublineProjection();
       };
       frameInitialView();
+      // Spread texture transfer over short tasks so gestures can be handled
+      // between uploads instead of stalling the first frame.
+      const textures = new Set();
+      storeAPI.root.traverse(({material}) => {
+        if (!material) return;
+        for (const map of [material.map,material.emissiveMap,material.normalMap,material.roughnessMap]) {
+          if (map?.image) textures.add(map);
+        }
+      });
+      const compiled = renderer.compileAsync(scene,camera);
+      let deadline = performance.now() + 6;
+      for (const map of textures) {
+        renderer.initTexture(map);
+        if (performance.now() >= deadline) {
+          await (globalThis.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve,0)));
+          deadline = performance.now() + 6;
+        }
+      }
+      await compiled;
       applyEnvironment(currentMode, true);
       reveal();
       controls.saveState();
@@ -552,7 +570,7 @@
         camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
         camera.updateProjectionMatrix();
         renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(pixelRatio());
+        if (renderer.getPixelRatio() !== pixelRatio()) renderer.setPixelRatio(pixelRatio());
         frameInitialView(userMoved);
         describeZoom();
         invalidate();
@@ -568,7 +586,8 @@
 
       let rafId = null, visible = false, previous = 0, dirty = true;
       let scrollResumeAt = 0;
-      const frameMs = mobile ? 1000/30 : 1000/60;
+      const frameMs = compact ? 1000/30 : 1000/60;
+      let scrollTimer;
       try {
         window.parent?.addEventListener('scroll', () => {
           scrollResumeAt = performance.now() + 160;
@@ -582,9 +601,14 @@
         rafId = null;
         if (!visible || document.hidden) return;
         // Yield GPU & main thread briefly while the parent page is actively scrolling.
-        if (now < scrollResumeAt && !userMoved) { schedule(); return; }
+        if (now < scrollResumeAt && !dirty) {
+          clearTimeout(scrollTimer);
+          scrollTimer = setTimeout(schedule,scrollResumeAt-now+1);
+          return;
+        }
         const elapsed = now - previous;
-        if (elapsed < frameMs - 1) { schedule(); return; }
+        const interval = manipulating && !software ? 1000/60 : frameMs;
+        if (elapsed < interval - 1) { schedule(); return; }
         previous = now;
         const dt = Math.min(elapsed / 1000, .06);
         let animating = false;
@@ -596,10 +620,10 @@
             const eased = 1 - Math.pow(1 - entranceT, 3);
             const scaleVal = 0.94 + 0.06 * eased;
             headerGroup.scale.setScalar(scaleVal);
-            const offsetDir = camera.position.clone().sub(controls.target).normalize();
+            const offsetDir = camera.position.sub(controls.target).normalize();
             const settleDist = heroFit * (1 + 0.045 * (1 - eased));
             controls.maxDistance = Math.max(heroFit, settleDist);
-            camera.position.copy(offsetDir.multiplyScalar(settleDist).add(controls.target));
+            offsetDir.multiplyScalar(settleDist).add(controls.target);
             if (entranceT >= 1) {
               entranceDone = true;
               controls.maxDistance = heroFit;
@@ -651,13 +675,14 @@
         if (shouldAutoRotate || changed || turned || animating) schedule();
       }
       controls.addEventListener('change', invalidate);
-      const observer = new IntersectionObserver(([entry]) => {
-        visible = entry.isIntersecting;
+      const observer = new IntersectionObserver(entries => {
+        const entry = entries[entries.length - 1];
+        visible = entry.isIntersecting && entry.intersectionRatio >= 0.35;
         if (visible) {
           if (renderer.getPixelRatio() !== pixelRatio()) syncSize();
           invalidate();
         }
-      });
+      }, {threshold:[0,.35]});
       observer.observe(canvas);
       window.addEventListener('sd3d-tex-ready', invalidate, {signal});
       document.addEventListener('visibilitychange', invalidate, {signal});
@@ -679,6 +704,7 @@
       window.addEventListener('pagehide', event => {
         if (event.persisted) return;
         if (resumeTimer) clearTimeout(resumeTimer);
+        clearTimeout(scrollTimer);
         cancelAnimationFrame(rafId);
         observer.disconnect();
         abortCtrl.abort();
@@ -687,7 +713,7 @@
         headerTitleSideMat.dispose();
         ruleGeo.dispose();
         headerRuleMat.dispose();
-        pmrem.dispose();
+        pmrem?.dispose();
         envDayRT?.dispose();
         envNightRT?.dispose();
         controls.dispose();

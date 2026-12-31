@@ -92,6 +92,18 @@
     item.append(figure,info);
     return item;
   }
+  // Native lazy loading distances vary. On normal connections give the
+  // viewer a head start once the hero has begun playing, even on long pages.
+  const conserve = navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType);
+  const viewer = document.getElementById('sd-garments-iframe');
+  if (viewer && !conserve) {
+    const prepareStore = () => { viewer.loading = 'eager'; };
+    const hero = [...document.querySelectorAll('video-media video')].find(v => v.offsetWidth);
+    if (hero?.paused) {
+      hero.addEventListener('playing',prepareStore,{once:true});
+      setTimeout(prepareStore,1200);
+    } else prepareStore();
+  }
   const CAMPAIGN_PHOTOS = [
     '/assets/videos/hero_mobile.jpg',
     '/assets/videos/lookbook1_mobile_poster.jpg',
@@ -103,11 +115,9 @@
   ];
   function mountGalleryReel(section, stage, photos, altText) {
     stage.parentElement.hidden = false;
-    const observer = new IntersectionObserver(async ([entry])=>{
-      if (!entry.isIntersecting) return;
-      observer.disconnect();
+    const prepare = async () => {
       try {
-        const {mountReel} = await import('/assets/js/review-fisheye.js?v=mob6');
+        const {mountReel} = await import('/assets/js/review-fisheye.js?v=fast1');
         mountReel(photos);
       } catch (error) {
         console.warn('WebGL reel unavailable',error);
@@ -120,7 +130,19 @@
           stage.append(image);
         }
       }
-    }, {rootMargin:'400px'});
+    };
+    // Give the gallery a head start without competing with the hero on
+    // metered connections. The reel only draws when actually in view.
+    if (!conserve) {
+      prepare();
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      const entry = entries[entries.length - 1];
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      prepare();
+    }, {rootMargin:'550px 0px'});
     observer.observe(stage);
   }
   async function loadReviews() {

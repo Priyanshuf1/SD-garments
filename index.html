@@ -652,7 +652,7 @@
 <section id="sd-garments-showcase" class="store-section">
   <iframe
     id="sd-garments-iframe"
-    src="/sd-garments-3d/index.html?v=store3d9"
+    src="/sd-garments-3d/index.html?v=store3d10"
     title="SD Garments 3D Storefront"
     loading="lazy"
     allow="fullscreen"
@@ -863,7 +863,7 @@
   }
 
   function activateVideo(vid) {
-    if (!vid) return;
+    if (!vid || document.hidden || vid.__isOffscreen) return;
 
     var visible = isElementVisible(vid);
     if (!visible) {
@@ -992,7 +992,7 @@
   });
 })();
 </script>
-<script src="/assets/js/store-home.js?v=store34"></script>
+<script src="/assets/js/store-home.js?v=store35"></script>
 <script>(function(){var last='';new ResizeObserver(function(es){var h=es[0].target.getBoundingClientRect().height.toFixed(1)+'px';if(h!==last){last=h;document.documentElement.style.setProperty('--header-height',h);}}).observe(document.querySelector('.store-bar'));})();</script>
   <script>
 (function(){

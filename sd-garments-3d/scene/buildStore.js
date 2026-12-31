@@ -8,22 +8,41 @@
  * Units: 1 unit = 1 meter  |  Ground: Y = 0.00  |  Footprint: 8.40 × 8.40 m
  */
 
-import * as THREE from 'three';
-import { FontLoader } from 'three/examples/jsm/loaders/FontLoader.js';
-import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
+import * as THREE from '../vendor/three/store-engine.min.js?v=1';
+import { batchStore } from './batch.js?v=1';
+const { FontLoader, TextGeometry } = THREE;
+const yieldToPage = () => globalThis.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve,0));
 
 const TEX_BASE = './assets/textures_pbr/';
 const FONT_BASE = './assets/fonts/';
 
-function loadTex(loader, file, isColor = true, repeat = null, pending = null) {
+function loadTex(loader, file, isColor = true, repeat = null, pending = null, compact = false) {
   let resolveFn;
   if (pending) pending.push(new Promise((res) => { resolveFn = res; }));
-  const tex = loader.load(
-    TEX_BASE + file,
-    () => { if (resolveFn) resolveFn(); if (typeof window !== 'undefined') window.dispatchEvent(new Event('sd3d-tex-ready')); },
-    undefined,
-    () => { if (resolveFn) resolveFn(); if (typeof window !== 'undefined') window.dispatchEvent(new Event('sd3d-tex-ready')); }
-  );
+  const ready = () => {
+    resolveFn?.();
+    window.dispatchEvent(new Event('sd3d-tex-ready'));
+  };
+  const tex = loader.load(TEX_BASE + file, async loaded => {
+    const image = loaded.image;
+    const limit = compact ? 384 : 768;
+    const scale = limit / Math.max(image.width,image.height);
+    // Resize off-thread before upload. Keep the original if the browser
+    // cannot provide a correctly oriented ImageBitmap.
+    if (scale < 1 && typeof createImageBitmap === 'function') {
+      loaded.image = null;
+      try {
+        loaded.image = await createImageBitmap(image, {
+          imageOrientation:'flipY', resizeQuality:'medium',
+          resizeWidth:Math.max(1,Math.round(image.width*scale)),
+          resizeHeight:Math.max(1,Math.round(image.height*scale))
+        });
+        loaded.flipY = false;
+      } catch { loaded.image = image; }
+      loaded.needsUpdate = true;
+    }
+    ready();
+  }, undefined, ready);
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.anisotropy = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse), (max-width: 768px)').matches) ? 1 : 4;
   if (repeat) {
@@ -104,7 +123,7 @@ function buildSDMonogram3D(size, depth, mat) {
   lr.bezierCurveTo(cp1[0], cp1[1], cp2[0], cp2[1], end[0], end[1]);
   lr.closePath();
 
-  const cfg = { depth, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.005, bevelSegments: 2, curveSegments: 18 };
+  const cfg = { depth, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.005, bevelSegments: 1, curveSegments: 8 };
   for (const sh of [ul, lr]) {
     const m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, cfg), mat);
     m.castShadow = true; m.receiveShadow = true;
@@ -114,12 +133,12 @@ function buildSDMonogram3D(size, depth, mat) {
 }
 
 /** Articulated mannequin supporting kids, mens (kurta/shirt+pant/nehru), and women (saree/lehenga/kurti). */
-function buildMannequin({ height, topMat, bottomMat, style = 'casual', shawlMat = null, pose = 0 }) {
+function buildMannequin(detail, { height, topMat, bottomMat, style = 'casual', shawlMat = null, pose = 0 }) {
   const g = new THREE.Group();
   const s = height / 1.24;
-  const skinWhite = new THREE.MeshStandardMaterial({ color: 0xe3dfd8, roughness: 0.48, metalness: 0.04 });
-  const headBronze = new THREE.MeshStandardMaterial({ color: 0xa6643a, roughness: 0.16, metalness: 0.92 });
-  const basePlate = new THREE.MeshStandardMaterial({ color: 0x8e9298, roughness: 0.28, metalness: 0.82 });
+  const skinWhite = detail({ color: 0xe3dfd8, roughness: 0.48, metalness: 0.04 });
+  const headBronze = detail({ color: 0xa6643a, roughness: 0.16, metalness: 0.92 });
+  const basePlate = detail({ color: 0x8e9298, roughness: 0.28, metalness: 0.82 });
 
   const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.115 * s, 0.122 * s, 0.014 * s, 24), basePlate);
   plate.position.y = 0.007 * s; g.add(plate);
@@ -200,15 +219,15 @@ function buildMannequin({ height, topMat, bottomMat, style = 'casual', shawlMat 
 
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.032 * s, 0.036 * s, 0.075 * s, 14), skinWhite);
   neck.position.y = 0.99 * s; g.add(neck);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.092 * s, 22, 16), headBronze);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.092 * s, 12, 10), headBronze);
   head.position.y = 1.12 * s; head.scale.set(0.82, 1.12, 0.92); head.castShadow = true; g.add(head);
   return g;
 }
 
 /** Boutique floor hanging garment rack for Mens & Women showrooms. */
-function buildGarmentRack(colors, matFrame, isSaree = false) {
+function buildGarmentRack(detail, colors, matFrame, isSaree = false) {
   const g = new THREE.Group();
-  const baseMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.6 });
+  const baseMat = detail({ color: 0x3b2a1e, roughness: 0.6 });
   // Stand legs + crossbar
   const base = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.05, 0.34), baseMat);
   base.position.y = 0.025; g.add(base);
@@ -222,7 +241,7 @@ function buildGarmentRack(colors, matFrame, isSaree = false) {
   // Draped hanging garments / sarees on brass hangers
   colors.forEach((col, i) => {
     const gx = -0.32 + i * 0.32;
-    const mat = new THREE.MeshStandardMaterial({ color: col, roughness: isSaree ? 0.42 : 0.78, metalness: isSaree ? 0.14 : 0.02 });
+    const mat = detail({ color: col, roughness: isSaree ? 0.42 : 0.78, metalness: isSaree ? 0.14 : 0.02 });
     const hook = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.08, 6), matFrame);
     hook.position.set(gx, 1.37, 0); g.add(hook);
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.24, isSaree ? 1.02 : 0.72, 0.10), mat);
@@ -230,18 +249,18 @@ function buildGarmentRack(colors, matFrame, isSaree = false) {
     if (isSaree) {
       // Gold zari border accent across draped saree bottom
       const zari = new THREE.Mesh(new THREE.BoxGeometry(0.245, 0.08, 0.105),
-        new THREE.MeshStandardMaterial({ color: 0xc9a349, roughness: 0.35, metalness: 0.72 }));
+        detail({ color: 0xc9a349, roughness: 0.35, metalness: 0.72 }));
       zari.position.set(gx, 0.40, 0); g.add(zari);
     }
   });
   return g;
 }
 
-function buildBranchingFicusPlant() {
+function buildBranchingFicusPlant(detail) {
   const g = new THREE.Group();
-  const potMat = new THREE.MeshStandardMaterial({ color: 0x263254, roughness: 0.44, metalness: 0.08 });
-  const soilMat = new THREE.MeshStandardMaterial({ color: 0x2e2116, roughness: 0.96 });
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0x4b3826, roughness: 0.92 });
+  const potMat = detail({ color: 0x263254, roughness: 0.44, metalness: 0.08 });
+  const soilMat = detail({ color: 0x2e2116, roughness: 0.96 });
+  const barkMat = detail({ color: 0x4b3826, roughness: 0.92 });
   const pot = new THREE.Mesh(new THREE.LatheGeometry([
     new THREE.Vector2(0, 0), new THREE.Vector2(0.082, 0), new THREE.Vector2(0.118, 0.22), new THREE.Vector2(0.125, 0.238), new THREE.Vector2(0.110, 0.22),
   ], 18), potMat);
@@ -254,15 +273,15 @@ function buildBranchingFicusPlant() {
   leafShape.quadraticCurveTo(0.008, 0.095, 0, 0.112);
   leafShape.quadraticCurveTo(-0.008, 0.095, -0.020, 0.068);
   leafShape.quadraticCurveTo(-0.028, 0.028, 0, 0);
-  const leafGeo = new THREE.ShapeGeometry(leafShape, 4);
+  const leafGeo = new THREE.ShapeGeometry(leafShape, 2);
   const lp = leafGeo.attributes.position;
   for (let i = 0; i < lp.count; i++) lp.setZ(i, -lp.getY(i) * lp.getY(i) * 1.45);
   leafGeo.computeVertexNormals();
 
   const leafMats = [
-    new THREE.MeshStandardMaterial({ color: 0x2d4e23, roughness: 0.34, side: THREE.DoubleSide }),
-    new THREE.MeshStandardMaterial({ color: 0x3b632c, roughness: 0.38, side: THREE.DoubleSide }),
-    new THREE.MeshStandardMaterial({ color: 0x4b7433, roughness: 0.42, side: THREE.DoubleSide }),
+    detail({ color: 0x2d4e23, roughness: 0.34, side: THREE.DoubleSide }),
+    detail({ color: 0x3b632c, roughness: 0.38, side: THREE.DoubleSide }),
+    detail({ color: 0x4b7433, roughness: 0.42, side: THREE.DoubleSide }),
   ];
   let seed = 42;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -293,12 +312,12 @@ function buildBranchingFicusPlant() {
   return g;
 }
 
-function buildToyScooter(bodyColor, accentColor) {
+function buildToyScooter(detail, bodyColor, accentColor) {
   const g = new THREE.Group();
-  const bodyMat = new THREE.MeshPhysicalMaterial({ color: bodyColor, roughness: 0.22, metalness: 0.08, clearcoat: 0.8 });
-  const accentMat = new THREE.MeshPhysicalMaterial({ color: accentColor, roughness: 0.25, metalness: 0.08, clearcoat: 0.8 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.72 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.16, metalness: 0.92 });
+  const bodyMat = detail({ color: bodyColor, roughness: 0.22, metalness: 0.08, clearcoat: 0.8 });
+  const accentMat = detail({ color: accentColor, roughness: 0.25, metalness: 0.08, clearcoat: 0.8 });
+  const darkMat = detail({ color: 0x1e2024, roughness: 0.72 });
+  const chromeMat = detail({ color: 0xd9dde2, roughness: 0.16, metalness: 0.92 });
   for (const wz of [-0.19, 0.21]) {
     const tire = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.024, 10, 16), darkMat);
     tire.rotation.y = Math.PI / 2; tire.position.set(0, 0.10, wz); g.add(tire);
@@ -314,11 +333,11 @@ function buildToyScooter(bodyColor, accentColor) {
   return g;
 }
 
-function buildToyCar(color = 0x9e1c20) {
+function buildToyCar(detail, color = 0x9e1c20) {
   const g = new THREE.Group();
-  const bodyMat = new THREE.MeshPhysicalMaterial({ color, roughness: 0.20, metalness: 0.36, clearcoat: 1.0 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.68 });
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x202a30, roughness: 0.06, transparent: true, opacity: 0.78 });
+  const bodyMat = detail({ color, roughness: 0.20, metalness: 0.36, clearcoat: 1.0 });
+  const trimMat = detail({ color: 0x1e2024, roughness: 0.68 });
+  const glassMat = detail({ color: 0x202a30, roughness: 0.06, transparent: true, opacity: 0.78 });
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.17, 0.72), bodyMat);
   body.position.set(0, 0.18, 0); g.add(body);
   const hood = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.32), bodyMat);
@@ -332,10 +351,30 @@ function buildToyCar(color = 0x9e1c20) {
   return g;
 }
 
-export async function buildSDGarmentsStore(mode = 'day') {
+// Keep dynamic point lighting on phones without the full image-based
+// reflection and normal-map pipeline. Materials stay live for night mode.
+export function litMaterial(compact, options) {
+  if (!compact) return new THREE.MeshStandardMaterial(options);
+  const {roughness, metalness, normalMap, normalScale, roughnessMap, ...diffuse} = options;
+  return new THREE.MeshLambertMaterial(diffuse);
+}
+
+export async function buildSDGarmentsStore(mode = 'day', compact = false) {
+  const lit = options => litMaterial(compact, options);
+  // Small, non-reactive props can share a single material per finish.
+  const finishes = new Map();
+  function detail(options) {
+    const key = JSON.stringify(options);
+    if (!finishes.has(key)) {
+      const {clearcoat, ...surface} = options;
+      const material = clearcoat && !compact ? new THREE.MeshPhysicalMaterial(options) : lit(surface);
+      finishes.set(key,material);
+    }
+    return finishes.get(key);
+  }
   const texLoader = new THREE.TextureLoader();
   const fontLoader = new FontLoader();
-  const [fontMain, fontKids] = await Promise.all([
+  const fonts = Promise.all([
     fontLoader.loadAsync(FONT_BASE + 'sd_main.json'),
     fontLoader.loadAsync(FONT_BASE + 'sd_kids.json'),
   ]);
@@ -355,7 +394,7 @@ export async function buildSDGarmentsStore(mode = 'day') {
   };
 
   const texPending = [];
-  const lt = (f, c = true, r = null) => loadTex(texLoader, f, c, r, texPending);
+  const lt = (f, c = true, r = null) => compact && !c ? null : loadTex(texLoader, f, c, r, texPending, compact);
 
   // Shared PBR maps
   const acpUpperMap = lt('acp_upper_albedo.webp', true);
@@ -407,9 +446,11 @@ export async function buildSDGarmentsStore(mode = 'day') {
   const tWomenLehengaTeal = lt('women_lehenga_teal.webp', true);
   const tWomenKurtiRose = lt('women_kurti_rose.webp', true);
 
+  const [fontMain, fontKids] = await fonts;
+
   // Shared materials
   const makeAcpMat = (map, roughMap, normalMap) => {
-    const m = new THREE.MeshStandardMaterial({
+    const m = lit({
       color: 0xffffff, map, roughnessMap: roughMap, normalMap,
       normalScale: new THREE.Vector2(0.55, 0.55), metalness: 0.36, roughness: 0.85,
     });
@@ -420,46 +461,46 @@ export async function buildSDGarmentsStore(mode = 'day') {
   const matAcpLower = makeAcpMat(acpLowerMap, acpLowerRough, acpLowerNorm);
   const matAcpPillar = makeAcpMat(acpPillarMap, acpPillarRough, acpPillarNorm);
   const matAcpSide = makeAcpMat(acpSideMap, acpSideRough, acpSideNorm);
-  const matAcpSolid = new THREE.MeshStandardMaterial({ color: 0x3b3e42, roughness: 0.48, metalness: 0.34 });
+  const matAcpSolid = lit({ color: 0x3b3e42, roughness: 0.48, metalness: 0.34 });
   reactive.acpSolidMats.push(matAcpSolid);
 
-  const matRoof = new THREE.MeshStandardMaterial({ color: 0x5c5f63, roughness: 0.90, metalness: 0.04 });
-  const matStepsTread = new THREE.MeshStandardMaterial({ map: stepsMap, normalMap: stepsNorm, normalScale: new THREE.Vector2(0.65, 0.65), roughness: 0.86, metalness: 0.03 });
-  const matStepsRiser = new THREE.MeshStandardMaterial({ map: riserMap, normalMap: riserNorm, normalScale: new THREE.Vector2(0.75, 0.75), roughness: 0.90, metalness: 0.02 });
+  const matRoof = lit({ color: 0x5c5f63, roughness: 0.90, metalness: 0.04 });
+  const matStepsTread = lit({ map: stepsMap, normalMap: stepsNorm, normalScale: new THREE.Vector2(0.65, 0.65), roughness: 0.86, metalness: 0.03 });
+  const matStepsRiser = lit({ map: riserMap, normalMap: riserNorm, normalScale: new THREE.Vector2(0.75, 0.75), roughness: 0.90, metalness: 0.02 });
   const stepBoxMats = [matStepsRiser, matStepsRiser, matStepsTread, matStepsRiser, matStepsRiser, matStepsRiser];
-  const matGraniteDark = new THREE.MeshStandardMaterial({ map: graniteDarkMap, roughness: 0.38, metalness: 0.14 });
-  const matBrassFrame = new THREE.MeshStandardMaterial({ color: 0xb99648, roughnessMap: goldBrushRough, normalMap: goldBrushNorm, normalScale: new THREE.Vector2(0.18, 0.18), roughness: 0.56, metalness: 0.80 });
-  const matChrome = new THREE.MeshStandardMaterial({ color: 0xd4d8de, roughness: 0.18, metalness: 0.92 });
-  const matWhiteTrim = new THREE.MeshStandardMaterial({ color: 0xdcdad2, roughness: 0.42, metalness: 0.12 });
-  const matDarkTrim = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.52, metalness: 0.30 });
+  const matGraniteDark = lit({ map: graniteDarkMap, roughness: 0.38, metalness: 0.14 });
+  const matBrassFrame = lit({ color: 0xb99648, roughnessMap: goldBrushRough, normalMap: goldBrushNorm, normalScale: new THREE.Vector2(0.18, 0.18), roughness: 0.56, metalness: 0.80 });
+  const matChrome = lit({ color: 0xd4d8de, roughness: 0.18, metalness: 0.92 });
+  const matWhiteTrim = lit({ color: 0xdcdad2, roughness: 0.42, metalness: 0.12 });
+  const matDarkTrim = lit({ color: 0x1e2024, roughness: 0.52, metalness: 0.30 });
 
-  const matGlass = new THREE.MeshPhysicalMaterial({
+  const matGlass = compact ? lit({color:0xb8d0ce, transparent:true, opacity:0.23, depthWrite:false, side:THREE.DoubleSide}) : new THREE.MeshPhysicalMaterial({
     color: 0xb8d0ce, roughness: 0.04, metalness: 0.08, clearcoat: 1.0, clearcoatRoughness: 0.04,
     ior: 1.52, reflectivity: 0.9, transparent: true, opacity: 0.23, depthWrite: false, side: THREE.DoubleSide,
   });
   reactive.glassMat = matGlass;
 
-  const matSignFace = new THREE.MeshStandardMaterial({ color: 0xd8bc82, roughness: 0.24, metalness: 0.84, emissive: 0x423010, emissiveIntensity: 0.0 });
-  const matSignSide = new THREE.MeshStandardMaterial({ color: 0x866b3c, roughness: 0.34, metalness: 0.78 });
-  const matHaloBack = new THREE.MeshStandardMaterial({ color: 0xffefc2, emissive: 0xffd278, emissiveIntensity: 0.06, roughness: 0.5 });
+  const matSignFace = lit({ color: 0xd8bc82, roughness: 0.24, metalness: 0.84, emissive: 0x423010, emissiveIntensity: 0.0 });
+  const matSignSide = lit({ color: 0x866b3c, roughness: 0.34, metalness: 0.78 });
+  const matHaloBack = lit({ color: 0xffefc2, emissive: 0xffd278, emissiveIntensity: 0.06, roughness: 0.5 });
   const matHaloOuter = new THREE.MeshBasicMaterial({ color: 0xffd178, transparent: true, opacity: 0.0, depthWrite: false, blending: THREE.AdditiveBlending });
-  const matSDLogoGold = new THREE.MeshStandardMaterial({ color: 0xcba852, roughness: 0.25, metalness: 0.84, emissive: 0x886820, emissiveIntensity: 0.02 });
-  const matDownlightLens = new THREE.MeshStandardMaterial({ color: 0xfff5dc, emissive: 0xffd996, emissiveIntensity: 1.15, roughness: 0.18 });
+  const matSDLogoGold = lit({ color: 0xcba852, roughness: 0.25, metalness: 0.84, emissive: 0x886820, emissiveIntensity: 0.02 });
+  const matDownlightLens = lit({ color: 0xfff5dc, emissive: 0xffd996, emissiveIntensity: 1.15, roughness: 0.18 });
   const matLightWash = new THREE.MeshBasicMaterial({ map: makeSpotConeTexture(), transparent: true, opacity: 0.0, depthWrite: false, blending: THREE.AdditiveBlending });
   const aoTex = makeLinearAOTexture();
   const matAO = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, opacity: 0.50, depthWrite: false });
-  const matBladeFace = new THREE.MeshStandardMaterial({ map: bladeFaceMap, roughness: 0.18, metalness: 0.10, emissive: 0xffd27a, emissiveMap: bladeFaceMap, emissiveIntensity: 0.04 });
-  const matAlcoveWall = new THREE.MeshStandardMaterial({ map: goldAlcoveMap, roughness: 0.36, metalness: 0.44, emissive: 0xc29028, emissiveMap: goldAlcoveMap, emissiveIntensity: 0.12 });
-  const matIntWall = new THREE.MeshStandardMaterial({ color: 0xd8d0c2, roughness: 0.90, emissive: 0x16120d, emissiveIntensity: 0.06 });
-  const matIntCeil = new THREE.MeshStandardMaterial({ color: 0xe6e0d4, roughness: 0.88, emissive: 0x1e1912, emissiveIntensity: 0.12 });
-  const matCeilingLed = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffeed0, emissiveIntensity: 1.3 });
-  const matSdWallFront = new THREE.MeshStandardMaterial({ map: sdLogoWallMap, roughness: 0.44, metalness: 0.22, emissive: 0x36240a, emissiveIntensity: 0.04 });
-  const matFluted = new THREE.MeshStandardMaterial({ map: flutedMap, normalMap: flutedNorm, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.68, metalness: 0.04, emissive: 0x36240e, emissiveIntensity: 0.04 });
-  const matCounterLed = new THREE.MeshStandardMaterial({ color: 0xffebb8, emissive: 0xffcd72, emissiveIntensity: 1.2 });
-  const matOm = new THREE.MeshStandardMaterial({ map: omPlaqueMap, emissive: 0xffc456, emissiveMap: omPlaqueMap, emissiveIntensity: 0.65, roughness: 0.28 });
-  const matShelfSide = new THREE.MeshStandardMaterial({ color: 0x9b744c, roughness: 0.72 });
-  const matFloorTile = new THREE.MeshStandardMaterial({ map: tileFloorMap, roughness: 0.16, metalness: 0.08 });
-  const matSdEdge = new THREE.MeshStandardMaterial({ color: 0x742814, roughness: 0.62 });
+  const matBladeFace = lit({ map: bladeFaceMap, roughness: 0.18, metalness: 0.10, emissive: 0xffd27a, emissiveMap: bladeFaceMap, emissiveIntensity: 0.04 });
+  const matAlcoveWall = lit({ map: goldAlcoveMap, roughness: 0.36, metalness: 0.44, emissive: 0xc29028, emissiveMap: goldAlcoveMap, emissiveIntensity: 0.12 });
+  const matIntWall = lit({ color: 0xd8d0c2, roughness: 0.90, emissive: 0x16120d, emissiveIntensity: 0.06 });
+  const matIntCeil = lit({ color: 0xe6e0d4, roughness: 0.88, emissive: 0x1e1912, emissiveIntensity: 0.12 });
+  const matCeilingLed = lit({ color: 0xffffff, emissive: 0xffeed0, emissiveIntensity: 1.3 });
+  const matSdWallFront = lit({ map: sdLogoWallMap, roughness: 0.44, metalness: 0.22, emissive: 0x36240a, emissiveIntensity: 0.04 });
+  const matFluted = lit({ map: flutedMap, normalMap: flutedNorm, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.68, metalness: 0.04, emissive: 0x36240e, emissiveIntensity: 0.04 });
+  const matCounterLed = lit({ color: 0xffebb8, emissive: 0xffcd72, emissiveIntensity: 1.2 });
+  const matOm = lit({ map: omPlaqueMap, emissive: 0xffc456, emissiveMap: omPlaqueMap, emissiveIntensity: 0.65, roughness: 0.28 });
+  const matShelfSide = lit({ color: 0x9b744c, roughness: 0.72 });
+  const matFloorTile = lit({ map: tileFloorMap, roughness: 0.16, metalness: 0.08 });
+  const matSdEdge = lit({ color: 0x742814, roughness: 0.62 });
 
   reactive.signFaceMat = matSignFace;
   reactive.signSideMat = matSignSide;
@@ -479,10 +520,14 @@ export async function buildSDGarmentsStore(mode = 'day') {
   reactive.sdLogoMat = matSDLogoGold;
 
   // Helpers to build crisp extruded text signage
+  const signs = new Map();
   const makeTextMesh = (text, font, size, depth, bevelSize, posY, xAlign, xRef, track, mat, zOff) => {
+    const key = [text, size, depth, bevelSize, posY, xAlign, xRef, track].join(':');
+    const cached=signs.get(key);
+    if (cached) return cached.clone();
     const g = new TextGeometry(text, {
-      font, size, depth, curveSegments: 8,
-      bevelEnabled: true, bevelThickness: depth > 0.03 ? 0.010 : 0.006, bevelSize, bevelSegments: 2,
+      font, size, depth, curveSegments: depth > 0.03 ? 4 : 2,
+      bevelEnabled: true, bevelThickness: depth > 0.03 ? 0.010 : 0.006, bevelSize, bevelSegments: 1,
     });
     g.computeBoundingBox();
     const bb = g.boundingBox;
@@ -494,6 +539,7 @@ export async function buildSDGarmentsStore(mode = 'day') {
     const m = new THREE.Mesh(g, mat);
     m.position.z = zOff;
     if (depth > 0.03) m.castShadow = true;
+    signs.set(key,m);
     return m;
   };
 
@@ -583,7 +629,7 @@ export async function buildSDGarmentsStore(mode = 'day') {
     }
     const drum = new THREE.Mesh(
       new THREE.CylinderGeometry(0.38, 0.38, 0.14, 40),
-      new THREE.MeshStandardMaterial({ color: 0xd8d6d0, roughness: 0.34, metalness: 0.28 })
+      lit({ color: 0xd8d6d0, roughness: 0.34, metalness: 0.28 })
     );
     drum.rotation.z = Math.PI / 2; drum.position.set(0, 0, 0.54); drum.castShadow = true;
     bg.add(drum);
@@ -724,7 +770,7 @@ export async function buildSDGarmentsStore(mode = 'day') {
     }
 
     mannequins.forEach((mc) => {
-      const m = buildMannequin(mc);
+      const m = buildMannequin(detail, mc);
       m.position.set(mc.x, 0.78, -0.26);
       inner.add(m);
     });
@@ -794,7 +840,7 @@ export async function buildSDGarmentsStore(mode = 'day') {
 
     // Interior slate column (visible left of center pillar)
     const intCol = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 2.38, 18),
-      new THREE.MeshStandardMaterial({ color: 0x50545a, roughness: 0.68 }));
+      lit({ color: 0x50545a, roughness: 0.68 }));
     intCol.position.set(-0.78, 1.87, -1.42); inner.add(intCol);
 
     // Center-back mahogany + gold "SD" focal wall panel
@@ -803,8 +849,8 @@ export async function buildSDGarmentsStore(mode = 'day') {
     sdWall.position.set(0.62, 1.85, -1.98); inner.add(sdWall);
 
     // Wing-specific left & right stocked shelves (BOYS/GIRLS, SHIRTS/KURTAS, KURTIS/SAREES!)
-    const mLeftShelf = new THREE.MeshStandardMaterial({ map: leftShelfTex, roughness: 0.74, emissive: 0x161214, emissiveIntensity: 0.04 });
-    const mRightShelf = new THREE.MeshStandardMaterial({ map: rightShelfTex, roughness: 0.74, emissive: 0x161214, emissiveIntensity: 0.04 });
+    const mLeftShelf = lit({ map: leftShelfTex, roughness: 0.74, emissive: 0x161214, emissiveIntensity: 0.04 });
+    const mRightShelf = lit({ map: rightShelfTex, roughness: 0.74, emissive: 0x161214, emissiveIntensity: 0.04 });
     reactive.shelfMats.push(mLeftShelf, mRightShelf);
 
     const shelfL = new THREE.Mesh(new THREE.BoxGeometry(1.66, 2.32, 0.22),
@@ -817,7 +863,7 @@ export async function buildSDGarmentsStore(mode = 'day') {
 
     // Lower wooden counter beneath shelves
     const backCtr = new THREE.Mesh(new THREE.BoxGeometry(4.10, 0.66, 0.30),
-      new THREE.MeshStandardMaterial({ color: 0x8e5628, roughness: 0.58 }));
+      lit({ color: 0x8e5628, roughness: 0.58 }));
     backCtr.position.set(0.0, 1.01, -1.86); inner.add(backCtr);
 
     // Curved fluted cream-oak billing counter (tucked cleanly inside right diagonal wall!)
@@ -835,7 +881,7 @@ export async function buildSDGarmentsStore(mode = 'day') {
     ctShape.lineTo(0.30, 0.76); ctShape.quadraticCurveTo(-0.04, 0.76, -0.04, 0.42); ctShape.closePath();
     const ctrTop = new THREE.Mesh(
       new THREE.ExtrudeGeometry(ctShape, { depth: 0.22, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.008, bevelSegments: 2, curveSegments: 20 }),
-      new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.32, metalness: 0.24 })
+      lit({ color: 0x2c3036, roughness: 0.32, metalness: 0.24 })
     );
     ctrTop.rotation.x = Math.PI / 2; ctrTop.position.set(1.56, 1.64, -1.04); inner.add(ctrTop);
     const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.022, 0.026), matCounterLed);
@@ -851,7 +897,7 @@ export async function buildSDGarmentsStore(mode = 'day') {
     inner.add(omG);
 
     // Branching ficus plant tucked near right glass corner
-    const plant = buildBranchingFicusPlant();
+    const plant = buildBranchingFicusPlant(detail);
     plant.position.set(3.38, 0.682, -0.28); inner.add(plant);
 
     // Wing-specific showcase centerpiece in front of SD focal wall!
@@ -862,10 +908,11 @@ export async function buildSDGarmentsStore(mode = 'day') {
 
   // ---- Build Kids Wear Centerpiece (Front +Z) ----
   const kidsCenter = new THREE.Group();
-  const s1 = buildToyScooter(0xe8e2d6, 0xd8a836); s1.position.set(0.46, 0.682, -1.06); s1.rotation.y = 0.22; kidsCenter.add(s1);
-  const tc = buildToyCar(0x9e1c20); tc.position.set(0.88, 0.682, -1.36); tc.rotation.y = 0.14; kidsCenter.add(tc);
-  const s2 = buildToyScooter(0xe2e8e4, 0x4ca2a6); s2.position.set(1.26, 0.682, -1.02); s2.rotation.y = -0.25; kidsCenter.add(s2);
+  const s1 = buildToyScooter(detail, 0xe8e2d6, 0xd8a836); s1.position.set(0.46, 0.682, -1.06); s1.rotation.y = 0.22; kidsCenter.add(s1);
+  const tc = buildToyCar(detail, 0x9e1c20); tc.position.set(0.88, 0.682, -1.36); tc.rotation.y = 0.14; kidsCenter.add(tc);
+  const s2 = buildToyScooter(detail, 0xe2e8e4, 0x4ca2a6); s2.position.set(1.26, 0.682, -1.02); s2.rotation.y = -0.25; kidsCenter.add(s2);
 
+  await yieldToPage();
   buildWing({
     name: 'Wing_Front_Kids_Wear',
     rotY: 0,
@@ -873,19 +920,20 @@ export async function buildSDGarmentsStore(mode = 'day') {
     leftShelfTex: tBoys,
     rightShelfTex: tGirls,
     mannequins: [
-      { x: -2.82, height: 1.24, topMat: new THREE.MeshStandardMaterial({ map: tBoyShirt, roughness: 0.84 }), bottomMat: new THREE.MeshStandardMaterial({ color: 0x626656, roughness: 0.86 }), style: 'casual', pose: 0 },
-      { x: -2.23, height: 1.30, topMat: new THREE.MeshStandardMaterial({ color: 0xe6dac4, roughness: 0.82 }), bottomMat: new THREE.MeshStandardMaterial({ map: tGirlSkirt, roughness: 0.84 }), style: 'dress', pose: 1 },
-      { x: -1.66, height: 1.16, topMat: new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.84 }), bottomMat: new THREE.MeshStandardMaterial({ color: 0x4b627e, roughness: 0.86 }), style: 'casual', pose: 0 },
+      { x: -2.82, height: 1.24, topMat: lit({ map: tBoyShirt, roughness: 0.84 }), bottomMat: lit({ color: 0x626656, roughness: 0.86 }), style: 'casual', pose: 0 },
+      { x: -2.23, height: 1.30, topMat: lit({ color: 0xe6dac4, roughness: 0.82 }), bottomMat: lit({ map: tGirlSkirt, roughness: 0.84 }), style: 'dress', pose: 1 },
+      { x: -1.66, height: 1.16, topMat: lit({ color: 0x1e2024, roughness: 0.84 }), bottomMat: lit({ color: 0x4b627e, roughness: 0.86 }), style: 'casual', pose: 0 },
     ],
     centerProp: kidsCenter,
   });
 
   // ---- Build Mens Wear Centerpiece (Left -X) ----
   const mensCenter = new THREE.Group();
-  const menRack = buildGarmentRack([0xdfd2b4, 0x26446c, 0x7c202a], matBrassFrame, false);
+  const menRack = buildGarmentRack(detail, [0xdfd2b4, 0x26446c, 0x7c202a], matBrassFrame, false);
   menRack.position.set(0.82, 0.682, -1.16);
   mensCenter.add(menRack);
 
+  await yieldToPage();
   buildWing({
     name: 'Wing_Left_Mens_Wear',
     rotY: -Math.PI / 2,
@@ -893,19 +941,20 @@ export async function buildSDGarmentsStore(mode = 'day') {
     leftShelfTex: tMenShirtShelf,
     rightShelfTex: tMenKurtaShelf,
     mannequins: [
-      { x: -2.82, height: 1.56, topMat: new THREE.MeshStandardMaterial({ map: tMenKurtaIvory, roughness: 0.72 }), bottomMat: new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.82 }), style: 'kurta', pose: 0 },
-      { x: -2.23, height: 1.62, topMat: new THREE.MeshStandardMaterial({ map: tMenShirtBlue, roughness: 0.78 }), bottomMat: new THREE.MeshStandardMaterial({ color: 0x2d323a, roughness: 0.84 }), style: 'men', pose: 1 },
-      { x: -1.66, height: 1.54, topMat: new THREE.MeshStandardMaterial({ map: tMenNehruMaroon, roughness: 0.68 }), bottomMat: new THREE.MeshStandardMaterial({ color: 0xe4dccb, roughness: 0.82 }), style: 'kurta', pose: 0 },
+      { x: -2.82, height: 1.56, topMat: lit({ map: tMenKurtaIvory, roughness: 0.72 }), bottomMat: lit({ color: 0xe8e2d4, roughness: 0.82 }), style: 'kurta', pose: 0 },
+      { x: -2.23, height: 1.62, topMat: lit({ map: tMenShirtBlue, roughness: 0.78 }), bottomMat: lit({ color: 0x2d323a, roughness: 0.84 }), style: 'men', pose: 1 },
+      { x: -1.66, height: 1.54, topMat: lit({ map: tMenNehruMaroon, roughness: 0.68 }), bottomMat: lit({ color: 0xe4dccb, roughness: 0.82 }), style: 'kurta', pose: 0 },
     ],
     centerProp: mensCenter,
   });
 
   // ---- Build Women Wear Centerpiece (Right +X) ----
   const womenCenter = new THREE.Group();
-  const womenRack = buildGarmentRack([0x9c182b, 0x16686a, 0xc28a24], matBrassFrame, true);
+  const womenRack = buildGarmentRack(detail, [0x9c182b, 0x16686a, 0xc28a24], matBrassFrame, true);
   womenRack.position.set(0.82, 0.682, -1.16);
   womenCenter.add(womenRack);
 
+  await yieldToPage();
   buildWing({
     name: 'Wing_Right_Women_Wear',
     rotY: Math.PI / 2,
@@ -913,9 +962,9 @@ export async function buildSDGarmentsStore(mode = 'day') {
     leftShelfTex: tWomenKurtiShelf,
     rightShelfTex: tWomenSareeShelf,
     mannequins: [
-      { x: -2.82, height: 1.50, topMat: new THREE.MeshStandardMaterial({ color: 0x8e1424, roughness: 0.56 }), bottomMat: new THREE.MeshStandardMaterial({ map: tWomenSareeRed, roughness: 0.58 }), shawlMat: new THREE.MeshStandardMaterial({ map: tWomenSareeRed, roughness: 0.52 }), style: 'saree', pose: 0 },
-      { x: -2.23, height: 1.56, topMat: new THREE.MeshStandardMaterial({ color: 0x145a5c, roughness: 0.52 }), bottomMat: new THREE.MeshStandardMaterial({ map: tWomenLehengaTeal, roughness: 0.56 }), shawlMat: new THREE.MeshStandardMaterial({ color: 0xc9a048, roughness: 0.45, metalness: 0.25 }), style: 'lehenga', pose: 1 },
-      { x: -1.66, height: 1.48, topMat: new THREE.MeshStandardMaterial({ map: tWomenKurtiRose, roughness: 0.68 }), bottomMat: new THREE.MeshStandardMaterial({ color: 0xe8d8cc, roughness: 0.82 }), style: 'kurti', pose: 0 },
+      { x: -2.82, height: 1.50, topMat: lit({ color: 0x8e1424, roughness: 0.56 }), bottomMat: lit({ map: tWomenSareeRed, roughness: 0.58 }), shawlMat: lit({ map: tWomenSareeRed, roughness: 0.52 }), style: 'saree', pose: 0 },
+      { x: -2.23, height: 1.56, topMat: lit({ color: 0x145a5c, roughness: 0.52 }), bottomMat: lit({ map: tWomenLehengaTeal, roughness: 0.56 }), shawlMat: lit({ color: 0xc9a048, roughness: 0.45, metalness: 0.25 }), style: 'lehenga', pose: 1 },
+      { x: -1.66, height: 1.48, topMat: lit({ map: tWomenKurtiRose, roughness: 0.68 }), bottomMat: lit({ color: 0xe8d8cc, roughness: 0.82 }), style: 'kurti', pose: 0 },
     ],
     centerProp: womenCenter,
   });
@@ -925,8 +974,8 @@ export async function buildSDGarmentsStore(mode = 'day') {
   // =========================================================================
   const solarGroup = new THREE.Group();
   solarGroup.name = 'Rooftop_Solar_Panels';
-  const matSteel = new THREE.MeshStandardMaterial({ color: 0x8e949c, roughness: 0.44, metalness: 0.72 });
-  const matSolarFace = new THREE.MeshStandardMaterial({
+  const matSteel = lit({ color: 0x8e949c, roughness: 0.44, metalness: 0.72 });
+  const matSolarFace = lit({
     color: 0xffffff, map: solarMap, normalMap: solarNorm, normalScale: new THREE.Vector2(0.45, 0.45),
     roughness: 0.26, metalness: 0.22,
   });
@@ -955,6 +1004,7 @@ export async function buildSDGarmentsStore(mode = 'day') {
     for (const m of reactive.acpSolidMats) {
       m.color.setHex(isNight ? 0x262a32 : 0x3b3e42);
     }
+    matLightWash.visible = matHaloOuter.visible = isNight;
     if (isNight) {
       matSignFace.color.setHex(0x281e10); matSignFace.emissive.setHex(0x221604); matSignFace.emissiveIntensity = 0.28;
       matSignSide.color.setHex(0x6e5222);
@@ -996,7 +1046,46 @@ export async function buildSDGarmentsStore(mode = 'day') {
     }
   }
 
+  await yieldToPage();
+  await batchStore(root, yieldToPage);
   applyMode(mode);
-  await Promise.race([Promise.all(texPending), new Promise((res) => setTimeout(res, 4000))]);
-  return { root, solarGroup, applyMode, reactive };
+
+  // Material maps refine progressively. Slow details mustn't gate interaction.
+  // Temporary maps retain the shader defines, so arrivals don't recompile shaders.
+  const fills = new Map();
+  const missing = [];
+  root.traverse(({material}) => {
+    if (!material) return;
+    for (const key of ['map','emissiveMap','normalMap','roughnessMap']) {
+      const tex=material[key];
+      if (!tex || tex.image) continue;
+      const rgb=key==='normalMap' ? '#8080ff' : tex===acpUpperMap || tex===acpLowerMap || tex===acpSideMap || tex===acpPillarMap ? '#424245' : '#dddddd';
+      if (!fills.has(rgb)) {
+        const canvas=document.createElement('canvas');
+        canvas.width=canvas.height=1;
+        const ctx=canvas.getContext('2d');
+        ctx.fillStyle=rgb; ctx.fillRect(0,0,1,1);
+        const fill=new THREE.CanvasTexture(canvas);
+        fill.colorSpace=tex.colorSpace;
+        fills.set(rgb,fill);
+      }
+      material[key]=fills.get(rgb);
+      missing.push({material,key,tex});
+    }
+  });
+  if (missing.length) {
+    const restore = () => {
+      for (let i=missing.length-1;i>=0;i--) {
+        const {material,key,tex}=missing[i];
+        if (tex.image) { material[key]=tex; missing.splice(i,1); }
+      }
+    };
+    window.addEventListener('sd3d-tex-ready',restore);
+    Promise.all(texPending).then(()=>{
+      restore();
+      window.removeEventListener('sd3d-tex-ready',restore);
+      if (!missing.length) fills.forEach(fill=>fill.dispose());
+    });
+  }
+  return { root, solarGroup, applyMode, reactive, fontMain };
 }

@@ -201,6 +201,35 @@ const TAX_RATE_PERCENT = Math.max(0, parseFloat(process.env.TAX_RATE_PERCENT || 
 // High-speed in-memory cache for static HTML templates (sub-millisecond RAM delivery)
 const staticHtmlCache = new Map();
 
+// Limit the in-memory gzip cache to a fixed set of public startup assets.
+// Concurrent cold requests share one asynchronous compression task per file.
+const startupAssets = new Set([
+  '/sd-garments-3d/index.html',
+  '/sd-garments-3d/vendor/three/store-engine.min.js',
+  '/sd-garments-3d/scene/buildStore.js',
+  '/sd-garments-3d/scene/batch.js',
+  '/sd-garments-3d/assets/fonts/sd_main.json',
+  '/sd-garments-3d/assets/fonts/sd_kids.json',
+  '/assets/js/review-fisheye.js',
+  '/assets/js/store-home.js'
+]);
+const startupCache = new Map();
+const gzipAsset = require('node:util').promisify(zlib.gzip);
+
+async function compressedStartupAsset(file, modified) {
+  let cached = startupCache.get(file);
+  if (cached?.modified !== modified) {
+    cached = { modified, bytes: fs.promises.readFile(file).then(data => gzipAsset(data)) };
+    startupCache.set(file, cached);
+  }
+  try {
+    return await cached.bytes;
+  } catch {
+    if (startupCache.get(file) === cached) startupCache.delete(file);
+    return null;
+  }
+}
+
 function serveCachedHtml(req, res, filePath) {
   let cached = staticHtmlCache.get(filePath);
   const modified = [filePath, path.join(DATA_DIR,'settings.json')].map(f => fs.statSync(f,{throwIfNoEntry:false})?.mtimeMs).join(':');
@@ -8645,7 +8674,8 @@ async function appHandler(req, res) {
     ['/tick.mp3', '/background.png', '/collections.html', '/product.html', '/track.html',
      '/data/collections.json', '/data/customers.json', '/data/subscribers.json',
      '/data/settings.json', '/data/reviews.json', '/data/discounts.json'].includes(pathname);
-  if (publicFile && fs.existsSync(localPath) && fs.statSync(localPath).isFile()) {
+  const fileStat = publicFile && fs.statSync(localPath,{throwIfNoEntry:false});
+  if (fileStat?.isFile()) {
     const ext = path.extname(localPath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
@@ -8658,12 +8688,28 @@ async function appHandler(req, res) {
       ? 'public, max-age=31536000, immutable' 
       : (/\.(js|css)$/i.test(ext) ? 'public, max-age=86400, stale-while-revalidate=604800' : 'public, max-age=3600');
 
-    res.writeHead(200, {
+    const headers = {
       'Content-Type': contentType,
       'Cache-Control': pathname.startsWith('/data/') ? 'private, no-store' : cacheHeader,
       'Access-Control-Allow-Origin': '*'
-    });
-    return fs.createReadStream(localPath).pipe(res);
+    };
+    if (startupAssets.has(pathname)) {
+      headers.Vary = 'Accept-Encoding';
+      const encodings = (req.headers['accept-encoding'] || '').split(',');
+      const acceptsGzip = encodings.some(value => {
+        const match = /^\s*gzip\s*(?:;\s*q\s*=\s*([\d.]+))?\s*$/i.exec(value);
+        return match && (match[1] === undefined || (Number(match[1]) > 0 && Number(match[1]) <= 1));
+      });
+      if (acceptsGzip) {
+        const bytes = await compressedStartupAsset(localPath, fileStat.mtimeMs);
+        if (bytes) {
+          res.writeHead(200, { ...headers, 'Content-Encoding':'gzip', 'Content-Length':bytes.length });
+          return res.end(bytes);
+        }
+      }
+    }
+    res.writeHead(200, headers);
+    return fs.createReadStream(localPath).on('error', () => res.destroy()).pipe(res);
   }
 
   // Storefront JSON endpoints
