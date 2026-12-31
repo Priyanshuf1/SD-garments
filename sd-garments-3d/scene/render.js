@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three/store-engine.min.js?v=blender2';
-import { progressiveLoader, batchBuilding, loadImage } from './stream.js?v=3';
+import { progressiveLoader, batchBuilding, loadImage } from './stream.js?v=4';
 const { GLTFLoader, HDRLoader, EffectComposer, RenderPass, UnrealBloomPass, OutputPass } = THREE;
+const OPT_TEX_IDS = new Set([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,26,27,28,29,30,32,33,34,35,36,37,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56]);
 
 // This same renderer runs on the main thread when OffscreenCanvas is unavailable.
 export function createStore({canvas,base,modelBase,mode,view,original},notify) {
@@ -25,7 +26,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     };
     let width = view.width, height = view.height;
     const gltfLoader = new GLTFLoader();
-    const loadTextures = progressiveLoader(gltfLoader,modelBase,signal);
+    const loadTextures = progressiveLoader(gltfLoader,modelBase,signal,base+'assets/web-tex/',OPT_TEX_IDS);
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     const glCtx = renderer.getContext();
     const dbgExt = glCtx.getExtension('WEBGL_debug_renderer_info');
@@ -149,10 +150,10 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       pending.set(mode,job);
     }
 
-    const aspDiff = surface('asphalt_02_diff.jpg');
+    const aspDiff = surface('asphalt_02_diff.webp');
     aspDiff.colorSpace = THREE.SRGBColorSpace;
     const aspNor = surface('asphalt_02_nor.jpg');
-    const aspRough = surface('asphalt_02_rough.jpg');
+    const aspRough = surface('asphalt_02_rough.webp');
     for (const t of [aspDiff, aspNor, aspRough]) {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(22, 22);
@@ -211,9 +212,11 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       /#pragma unroll_loop_start\s*for \( int i = 0; i < NUM_POINT_LIGHTS;[\s\S]*?#pragma unroll_loop_end/,
       `for (int i = 0; i < storeLightCount; i++) {
         pointLight = pointLights[i];
-        getPointLightInfo(pointLight, geometryPosition, directLight);
-        if (directLight.visible) {
-          RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+        if (dot(pointLight.color, pointLight.color) > 1e-6) {
+          getPointLightInfo(pointLight, geometryPosition, directLight);
+          if (directLight.visible) {
+            RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+          }
         }
       }`
     );
