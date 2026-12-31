@@ -6,6 +6,8 @@
   <title>SD Garments — 3D Storefront</title>
   <link rel="icon" href="data:," />
   <link rel="preload" as="fetch" href="./stream/c5a8d0547ade4fc4/structure.glb" crossorigin>
+  <link rel="preload" as="fetch" href="./assets/scanned/env_day_2k.hdr" crossorigin>
+  <link rel="preload" as="fetch" href="./stream/c5a8d0547ade4fc4/ambient-v1.bin" crossorigin>
   <link rel="modulepreload" href="./vendor/three/store-controls.min.js?v=1">
   <link rel="preload" href="./vendor/three/store-engine.min.js?v=blender2" as="script" crossorigin>
   <link rel="preload" href="./view-tall.webp?v=cycles1" as="image" media="(aspect-ratio < 1.35)">
@@ -190,10 +192,12 @@
     controls.autoRotateSpeed = 1.15;
     let resumeTimer = null;
     let userMoved = false;
+    let parentScrolling = false, parentScrollEnd = 0;
+    const syncGate = () => send('interacting', interacting || parentScrolling);
     controls.addEventListener('start', () => {
       interacting = true;
       userMoved = true;
-      send('interacting', true);
+      syncGate();
       invalidate();
       if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
       controls.autoRotate = false;
@@ -201,7 +205,7 @@
     controls.addEventListener('end', () => {
       if (!interacting) return;
       interacting = false;
-      send('interacting', false);
+      syncGate();
       if (!shouldAutoRotate) return;
       if (resumeTimer) clearTimeout(resumeTimer);
       resumeTimer = setTimeout(() => { controls.autoRotate = true; invalidate(); }, 2800);
@@ -321,7 +325,10 @@
     controls.addEventListener('change',invalidate);
     try {
       window.parent.addEventListener('scroll',() => {
-        if (visible) resumeScroll = performance.now()+105;
+        if (visible) resumeScroll = performance.now()+220;
+        if (!parentScrolling) { parentScrolling = true; syncGate(); }
+        clearTimeout(parentScrollEnd);
+        parentScrollEnd = setTimeout(() => { parentScrolling = false; syncGate(); }, 220);
       },{passive:true,signal});
     } catch {}
     let observer;

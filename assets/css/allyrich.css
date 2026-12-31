@@ -894,9 +894,7 @@
   transform: translateX(-50%);
   width: calc(100vw - 32px);
   max-width: 440px;
-  background: rgba(18, 18, 20, 0.95);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(14, 14, 16, 0.97);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
   padding: 20px 22px 18px;

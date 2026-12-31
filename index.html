@@ -67,7 +67,7 @@
 
 
 <link href="/assets/css/storefront.css?v=mob6" rel="stylesheet" type="text/css" media="all" />
-<link rel="stylesheet" href="/assets/css/custom.css?v=store3d4">
+<link rel="stylesheet" href="/assets/css/custom.css?v=store3d5">
 <style>
   /* 1:1 Streetwear Product Card Styles & Dual Image Hover */
   .product-card {
@@ -343,7 +343,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Barlow:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;1,300&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=compact37">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=compact38">
   
   <!-- Critical Render-Blocking Preloader (Frame 0 Display) -->
   <link rel="preload" as="image" href="/assets/ar-logo.png" fetchpriority="high">
@@ -659,7 +659,7 @@
 <section id="sd-garments-showcase" class="store-section">
   <iframe
     id="sd-garments-iframe"
-    src="/sd-garments-3d/index.html?v=store3d18"
+    src="/sd-garments-3d/index.html?v=store3d19"
     title="SD Garments 3D Storefront"
     loading="lazy"
     allow="fullscreen"
@@ -923,6 +923,29 @@
       } else {
         initHomeMegaHover();
       }
+    })();
+  </script>
+  <script>
+    (function() {
+      if (navigator.connection && navigator.connection.saveData) return;
+      function warm3D() {
+        ['/sd-garments-3d/stream/c5a8d0547ade4fc4/structure.glb',
+         '/sd-garments-3d/assets/scanned/env_day_2k.hdr',
+         '/sd-garments-3d/stream/c5a8d0547ade4fc4/ambient-v1.bin'].forEach(function(href) {
+          var link = document.createElement('link');
+          link.rel = 'prefetch';
+          link.as = 'fetch';
+          link.crossOrigin = 'anonymous';
+          link.href = href;
+          document.head.appendChild(link);
+        });
+      }
+      function schedule() {
+        if ('requestIdleCallback' in window) requestIdleCallback(warm3D, { timeout: 2200 });
+        else setTimeout(warm3D, 1600);
+      }
+      if (document.readyState === 'complete') schedule();
+      else window.addEventListener('load', schedule, { once: true });
     })();
   </script>
 
