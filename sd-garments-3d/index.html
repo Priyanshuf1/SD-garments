@@ -73,8 +73,7 @@
       appearance: none; cursor: pointer;
       padding: 10px 18px; border-radius: 999px;
       border: 1px solid rgba(214, 182, 107, 0.55);
-      background: rgba(18, 20, 26, 0.78);
-      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      background: rgba(18, 20, 26, 0.90);
       color: #f6e4b2; font: 600 13px/1 "Segoe UI", system-ui, sans-serif;
       letter-spacing: 0.04em;
       box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
@@ -128,8 +127,8 @@
     const modelBase = './stream/c5a8d0547ade4fc4/';
     // Supersample 1x screens and respect high-density phone displays, while
     // bounding the size of the bloom targets on large desktop screens.
-    const pixelRatio = () => Math.max(1,Math.min(3,Math.max(window.devicePixelRatio,1.5),
-      Math.sqrt(1900000 / Math.max(1, innerWidth * innerHeight))));
+    const pixelRatio = () => Math.max(1,Math.min(3,mobile ? Math.max(window.devicePixelRatio,1.5) : Math.min(window.devicePixelRatio,2),
+      Math.sqrt((mobile ? 1900000 : 1450000) / Math.max(1, innerWidth * innerHeight))));
     const camera = new THREE.PerspectiveCamera(42.184679, innerWidth / Math.max(1,innerHeight),0.1,180);
     const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = !prefersReducedMotion;
@@ -194,6 +193,7 @@
     controls.addEventListener('start', () => {
       interacting = true;
       userMoved = true;
+      send('interacting', true);
       invalidate();
       if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
       controls.autoRotate = false;
@@ -201,6 +201,7 @@
     controls.addEventListener('end', () => {
       if (!interacting) return;
       interacting = false;
+      send('interacting', false);
       if (!shouldAutoRotate) return;
       if (resumeTimer) clearTimeout(resumeTimer);
       resumeTimer = setTimeout(() => { controls.autoRotate = true; invalidate(); }, 2800);
@@ -235,7 +236,7 @@
       currentMode = mode === 'night' ? 'night' : 'day';
       const isNight = currentMode === 'night';
       themeBtn.textContent = isNight ? 'Day' : 'Night';
-      if (!ready) document.body.classList.toggle('night', isNight);
+      document.body.classList.toggle('night', isNight);
       document.body.style.background = isNight ? '#0b0e16' : '#8ca4bc';
       send('theme',currentMode);
       invalidate();
@@ -279,7 +280,7 @@
     }
     window.addEventListener('resize', syncSize, { signal, passive: true });
 
-    let rafId = 0, previous = 0, resumeScroll = 0, scrollTimer;
+    let rafId = 0, previous = 0, resumeScroll = 0, scrollTimer, lastFrameMs = 0;
     let visible = !('IntersectionObserver' in window), ready = false, dirty = true;
     function schedule() {
       // Stationary launches already show the full Cycles frame. Don't shade
@@ -305,7 +306,8 @@
         return;
       }
       const elapsed = now-previous;
-      if (elapsed < 15) {schedule(); return;}
+      const minGap = interacting ? 15 : Math.min(50, Math.max(24, lastFrameMs * 1.4));
+      if (elapsed < minGap) {schedule(); return;}
       previous = now;
       const changed = controls.update(Math.min(elapsed/1000,0.06));
       if ((dirty || changed) && !drawing) {
@@ -363,10 +365,12 @@
       if (signal.aborted) return;
       if (type === 'frame') {
         drawing = false;
-        if (value && (fullFrame || userMoved || currentMode === 'night')) reveal();
-        if (value && canvas.dataset.mode !== value) {
-          canvas.dataset.mode = value;
-          document.body.classList.toggle('night',value === 'night');
+        const mode = typeof value === 'string' ? value : value?.mode;
+        if (value && typeof value === 'object' && Number.isFinite(value.ms)) lastFrameMs = value.ms;
+        if (mode === currentMode && (fullFrame || userMoved || currentMode === 'night')) reveal();
+        if (mode === currentMode && canvas.dataset.mode !== mode) {
+          canvas.dataset.mode = mode;
+          document.body.classList.toggle('night',mode === 'night');
         }
         if (dirty || controls.autoRotate || controls.enableDamping) schedule();
       } else if (type === 'ready') {
@@ -425,13 +429,13 @@
       const canTransfer = canvas.transferControlToOffscreen && window.Worker &&
           window.createImageBitmap && !new URLSearchParams(location.search).has('compat');
       if (canTransfer) {
-        worker = new Worker('./scene/render.js?v=2',{type:'module'});
+        worker = new Worker('./scene/render.js?v=3',{type:'module'});
         worker.onmessage = ({data}) => notify(data.type,data.value);
         worker.onerror = fallback;
         options.canvas = canvas.transferControlToOffscreen();
         send('init',options,[options.canvas]);
       } else {
-        const {createStore} = await import('./scene/render.js?v=2');
+        const {createStore} = await import('./scene/render.js?v=3');
         if (signal.aborted) return;
         receive = createStore({...options,canvas,mode:currentMode,view:view()},notify);
       }

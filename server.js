@@ -8722,7 +8722,9 @@ async function appHandler(req, res) {
       'Cache-Control': pathname.startsWith('/data/') ? 'private, no-store' : cacheHeader,
       'Access-Control-Allow-Origin': '*'
     };
-    if (startupAssets.has(pathname)) {
+    const gzPath = ext === '.hdr' ? localPath + '.gz' : null;
+    const gzStat = gzPath ? fs.statSync(gzPath, { throwIfNoEntry: false }) : null;
+    if (startupAssets.has(pathname) || gzStat?.isFile()) {
       headers.Vary = 'Accept-Encoding';
       const encodings = (req.headers['accept-encoding'] || '').split(',');
       const acceptsGzip = encodings.some(value => {
@@ -8730,15 +8732,22 @@ async function appHandler(req, res) {
         return match && (match[1] === undefined || (Number(match[1]) > 0 && Number(match[1]) <= 1));
       });
       if (acceptsGzip) {
+        if (gzStat?.isFile()) {
+          res.writeHead(200, { ...headers, 'Content-Encoding':'gzip', 'Content-Length':gzStat.size });
+          if (req.method === 'HEAD') return res.end();
+          return fs.createReadStream(gzPath).on('error', () => res.destroy()).pipe(res);
+        }
         const bytes = await compressedStartupAsset(localPath, fileStat.mtimeMs);
         if (bytes) {
           res.writeHead(200, { ...headers, 'Content-Encoding':'gzip', 'Content-Length':bytes.length });
+          if (req.method === 'HEAD') return res.end();
           return res.end(bytes);
         }
       }
     }
     headers['Content-Length'] = fileStat.size;
     res.writeHead(200, headers);
+    if (req.method === 'HEAD') return res.end();
     return fs.createReadStream(localPath).on('error', () => res.destroy()).pipe(res);
   }
 

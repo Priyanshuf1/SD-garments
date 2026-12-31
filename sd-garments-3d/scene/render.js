@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three/store-engine.min.js?v=blender2';
-import { progressiveLoader, batchBuilding, loadImage } from './stream.js?v=2';
+import { progressiveLoader, batchBuilding, loadImage } from './stream.js?v=3';
 const { GLTFLoader, HDRLoader, EffectComposer, RenderPass, UnrealBloomPass, OutputPass } = THREE;
 
 // This same renderer runs on the main thread when OffscreenCanvas is unavailable.
@@ -8,10 +8,31 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     const {signal} = abortCtrl;
     let currentMode = mode, requested = mode, ready = false;
     let compiling = false;
+    let interacting = false;
+    let waiters = [];
+    const isGatePaused = () => interacting || pending.has('night');
+    const wakeGate = () => {
+      if (isGatePaused()) return;
+      const list = waiters; waiters = [];
+      for (const resolve of list) resolve();
+    };
+    const streamGate = {
+      paused: isGatePaused,
+      wait: () => new Promise(resolve => {
+        if (!isGatePaused() || signal.aborted) return resolve();
+        waiters.push(resolve);
+      })
+    };
     let width = view.width, height = view.height;
     const gltfLoader = new GLTFLoader();
     const loadTextures = progressiveLoader(gltfLoader,modelBase,signal);
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const glCtx = renderer.getContext();
+    const dbgExt = glCtx.getExtension('WEBGL_debug_renderer_info');
+    const isSoftware = !!(dbgExt && /swiftshader|llvmpipe|software|basic render driver/i.test(
+      String(glCtx.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) || '')
+    ));
+    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy?.() || 4);
     renderer.setPixelRatio(view.dpr);
     renderer.setSize(width, height, false);
     renderer.shadowMap.enabled = true;
@@ -48,35 +69,51 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     // Daylight uses the canvas' native MSAA. Allocate the HDR bloom targets
     // only on the first visit to night mode, at the same pixel density.
     let composer, bloomPass, outputPass;
+    let composerFailed = false;
     function nightComposer() {
+      if (composerFailed) return null;
       if (!composer) {
-        const w = width, h = height;
-        const gl = renderer.getContext();
-        const samples = gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES);
-        const target = new THREE.WebGLRenderTarget(w,h,{
-          type:THREE.HalfFloatType,
-          samples:Math.max(0,...Array.from(samples || []).filter(n => n <= 4))
-        });
-        composer = new EffectComposer(renderer,target);
-        composer.addPass(new RenderPass(scene,camera));
-        bloomPass = new UnrealBloomPass(new THREE.Vector2(w,h),0.18,0.34,1.10);
-        composer.addPass(bloomPass);
-        outputPass = new OutputPass();
-        composer.addPass(outputPass);
-        composer.setSize(w,h);
+        try {
+          const w = width, h = height;
+          const gl = renderer.getContext();
+          let sampleCount = 0;
+          if (!isSoftware && typeof gl.getInternalformatParameter === 'function') {
+            try {
+              const supported = gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES);
+              sampleCount = Math.max(0,...Array.from(supported || []).filter(n => n <= 4));
+            } catch { sampleCount = 0; }
+          }
+          const target = new THREE.WebGLRenderTarget(w,h,{
+            type:THREE.HalfFloatType,
+            samples:sampleCount
+          });
+          composer = new EffectComposer(renderer,target);
+          composer.setPixelRatio(renderer.getPixelRatio());
+          composer.addPass(new RenderPass(scene,camera));
+          bloomPass = new UnrealBloomPass(new THREE.Vector2(w,h),0.18,0.34,1.10);
+          composer.addPass(bloomPass);
+          outputPass = new OutputPass();
+          composer.addPass(outputPass);
+          composer.setSize(w,h);
+        } catch (err) {
+          console.warn('Night bloom composer unavailable, using direct render:', err);
+          composer = null;
+          composerFailed = true;
+          return null;
+        }
       }
       return composer;
     }
 
     function renderScene() {
-      if (currentMode === 'night') nightComposer().render();
+      const nc = currentMode === 'night' ? nightComposer() : null;
+      if (nc) nc.render();
       else renderer.render(scene,camera);
     }
 
     async function compileScene() {
-      // Material variants depend on both the environment and the output
-      // color space. Compile against the actual target before switching.
-      const target = currentMode === 'night' ? nightComposer().readBuffer : null;
+      const nc = currentMode === 'night' ? nightComposer() : null;
+      const target = nc ? nc.readBuffer : null;
       renderer.setRenderTarget(target);
       let job;
       try { job = renderer.compileAsync(scene,camera); }
@@ -108,7 +145,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
         const rt = pmrem.fromEquirectangular(tex);
         environments.set(mode,{tex,rt});
       }).catch(() => console.warn('Store environment unavailable',file))
-        .finally(() => pending.delete(mode));
+        .finally(() => { pending.delete(mode); wakeGate(); });
       pending.set(mode,job);
     }
 
@@ -119,7 +156,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     for (const t of [aspDiff, aspNor, aspRough]) {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(22, 22);
-      t.anisotropy = 8;
+      t.anisotropy = maxAniso;
     }
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(140, 140),
@@ -293,16 +330,36 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     async function updateLighting() {
       if (!ready || compiling) return;
       const target = requested;
-      await pending.get(target);
-      if (target !== requested || signal.aborted || compiling) return;
+      if (signal.aborted) return;
       compiling = true;
       try {
+        // Switch lighting, fog, fallback sky & glowing emissives immediately so the Night toggle feels instant.
         applyTheme(target);
         await compileScene();
+        renderScene();
+        acknowledge(0);
+      } catch (err) {
+        console.warn('Theme compile fallback:', err);
       } finally {
         compiling = false;
-        if (target !== requested) await updateLighting();
+        if (target !== requested) return updateLighting();
         invalidate();
+      }
+      // Once HDR reflections finish downloading (paused texture queue gives it full bandwidth), upgrade seamlessly.
+      const envJob = pending.get(target);
+      if (envJob) {
+        await envJob;
+        if (target === requested && !signal.aborted && environments.has(target) && !compiling) {
+          compiling = true;
+          try {
+            applyTheme(target);
+            await compileScene();
+          } finally {
+            compiling = false;
+            if (target !== requested) return updateLighting();
+            invalidate();
+          }
+        }
       }
     }
 
@@ -351,11 +408,14 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     // Posting a frame to WebGL is asynchronous. Don't build up seconds of
     // queued frames on slow GPUs or software renderers. Poll without blocking
     // input and let the next frame use the latest camera state.
-    function acknowledge() {
+    function acknowledge(renderMs = 0) {
       const mode = currentMode;
+      if (!isSoftware) {
+        return notify('frame', { mode, ms: renderMs });
+      }
       const gl = renderer.getContext();
       const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-      if (!fence) return notify('frame',mode);
+      if (!fence) return notify('frame', { mode, ms: renderMs });
       gl.flush();
       const check = () => {
         if (signal.aborted || gl.isContextLost()) return;
@@ -364,13 +424,14 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
           return;
         }
         gl.deleteSync(fence);
-        notify('frame',mode);
+        notify('frame', { mode, ms: renderMs });
       };
       setTimeout(check,0);
     }
 
     function dispose() {
       abortCtrl.abort();
+      const list = waiters; waiters = []; for (const resolve of list) resolve();
       for (const {rt,tex} of environments.values()) {rt.dispose();tex.dispose();}
       ambient.value.dispose();
       pmrem.dispose();
@@ -428,7 +489,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
           } else if (mat.isMeshStandardMaterial) {
             mat.envMapIntensity = mName.includes('Gold') ? 1.15 : mName.includes('ACP') ? 0.95 : 0.72;
           }
-          if (mat.map) mat.map.anisotropy = 8;
+          if (mat.map) mat.map.anisotropy = maxAniso;
         }
       });
 
@@ -454,8 +515,12 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
         updateLighting().catch(error=>console.warn('Lighting could not be updated',error));
       }
       if (streaming) {
-        const {completed,total} = await loadTextures(seenMats,renderer,invalidate);
+        const {completed,total} = await loadTextures(seenMats,renderer,invalidate,streamGate);
         notify('textures',completed+'/'+total);
+        // Gently cache night HDR in background after Day textures finish so Night clicks later are instant.
+        if (currentMode === 'day' && !environments.has('night') && !pending.has('night')) {
+          ensureEnv('night');
+        }
       } else notify('textures','original');
     }
 
@@ -464,6 +529,11 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       if (type === 'dispose') return dispose();
       if (signal.aborted) return;
       if (type === 'build') return boot(value);
+      if (type === 'interacting') {
+        interacting = !!value;
+        wakeGate();
+        return;
+      }
       if (type === 'theme') {
         requested = value;
         ensureEnv(value);
@@ -472,9 +542,10 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       if (type === 'frame') {
         syncView(value);
         if (ready && !compiling) {
+          const t0 = performance.now();
           renderScene();
-          acknowledge();
-        } else notify('frame');
+          acknowledge(performance.now() - t0);
+        } else notify('frame', { mode: null, ms: 0 });
       }
     };
 }

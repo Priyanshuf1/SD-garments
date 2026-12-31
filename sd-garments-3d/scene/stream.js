@@ -75,7 +75,7 @@ export function progressiveLoader(loader,base,signal) {
     }
   }));
 
-  async function finish(materials,renderer,invalidate) {
+  async function finish(materials,renderer,invalidate,gate) {
     for (const material of materials) {
       for (const texture of Object.values(material)) {
         if (texture?.isTexture) maps.get(texture.userData.sourceIndex)?.targets.add(texture);
@@ -90,9 +90,12 @@ export function progressiveLoader(loader,base,signal) {
     let completed = 0;
     async function next() {
       while (queue.length && !signal.aborted) {
+        if (gate?.paused?.()) await gate.wait();
+        if (signal.aborted) return;
         const item = queue.shift();
         try {
           const image = await item.early || await loadImage(item.url,signal);
+          if (gate?.paused?.()) await gate.wait();
           await yieldTask();
           if (signal.aborted) return;
           // WebGL2 storage is immutable. Retire the 1x1 allocation before
@@ -115,7 +118,7 @@ export function progressiveLoader(loader,base,signal) {
         }
       }
     }
-    await Promise.all(Array.from({length:4},next));
+    await Promise.all(Array.from({length:3},next));
     return {completed,total};
   }
   return finish;
