@@ -429,13 +429,13 @@
       const canTransfer = canvas.transferControlToOffscreen && window.Worker &&
           window.createImageBitmap && !new URLSearchParams(location.search).has('compat');
       if (canTransfer) {
-        worker = new Worker('./scene/render.js?v=3',{type:'module'});
+        worker = new Worker('./scene/render.js?v=4',{type:'module'});
         worker.onmessage = ({data}) => notify(data.type,data.value);
         worker.onerror = fallback;
         options.canvas = canvas.transferControlToOffscreen();
         send('init',options,[options.canvas]);
       } else {
-        const {createStore} = await import('./scene/render.js?v=3');
+        const {createStore} = await import('./scene/render.js?v=4');
         if (signal.aborted) return;
         receive = createStore({...options,canvas,mode:currentMode,view:view()},notify);
       }

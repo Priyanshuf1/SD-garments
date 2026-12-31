@@ -37,7 +37,7 @@ export async function loadImage(url,signal,flip = false) {
   return canvas;
 }
 
-export function progressiveLoader(loader,base,signal) {
+export function progressiveLoader(loader,base,signal,optBase = '',optIds = null) {
   const maps = new Map();
   loader.register(parser => ({
     name:'StoreTextures',
@@ -57,7 +57,9 @@ export function progressiveLoader(loader,base,signal) {
         texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
         texture.name = image.name;
         texture.userData.sourceIndex = id;
-        record = {texture, url:base+image.uri, targets:new Set(), id};
+        const fallbackUrl = base + image.uri;
+        const url = optBase && optIds?.has(id) ? optBase + id + '.webp' : fallbackUrl;
+        record = {texture, url, fallbackUrl, targets:new Set(), id};
         // Decode the sign and solar cells during geometry preparation so
         // these small, highly visible details are ready for the first draw.
         if (image.name === 'blade_sign_real' || image.name === 'solar_panel_real') {
@@ -113,12 +115,13 @@ export function progressiveLoader(loader,base,signal) {
         } catch {
           if (!item.retried && !signal.aborted) {
             item.retried = true;
+            if (item.fallbackUrl && item.url !== item.fallbackUrl) item.url = item.fallbackUrl;
             queue.push(item);
           } else if (!signal.aborted) console.warn('Store texture unavailable',item.url);
         }
       }
     }
-    await Promise.all(Array.from({length:3},next));
+    await Promise.all(Array.from({length:6},next));
     return {completed,total};
   }
   return finish;
