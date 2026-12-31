@@ -185,7 +185,8 @@ async function runTests() {
       fisheyeCode.includes('deleteTexture')
     );
 
-    for (const asset of ['/sd-garments-3d/vendor/three/store-engine.min.js','/assets/js/review-fisheye.js']) {
+    for (const asset of ['/sd-garments-3d/vendor/three/store-engine.min.js','/assets/js/review-fisheye.js',
+                         '/assets/js/quick-buy.js','/assets/css/allyrich.css']) {
       const [compressed, identity] = await Promise.all(['br, gzip','gzip;q=0'].map(encoding =>
         new Promise((resolve,reject) => {
           http.get(new URL(asset,BASE_URL), {headers:{'Accept-Encoding':encoding}}, res => {
@@ -202,7 +203,7 @@ async function runTests() {
         [compressed,identity].every(r => r.headers.vary?.includes('Accept-Encoding')) &&
         require('node:zlib').gunzipSync(compressed.body).equals(identity.body) &&
         identity.body.equals(fs.readFileSync(path.join(__dirname,asset))) &&
-        compressed.body.length < (asset.includes('three/') ? 190 : 10) * 1024
+        compressed.body.length < (asset.includes('three/') ? 190 : asset.includes('review-fisheye') ? 10 : 30) * 1024
       );
     }
 

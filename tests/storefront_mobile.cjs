@@ -104,6 +104,11 @@ async function verify() {
       await layout('product');
       await size(320);
       await evaluate("window.scrollTo({top:document.body.scrollHeight,behavior:'instant'})");
+      await until("document.body.classList.contains('pdp-sticky-active')");
+      await evaluate("window.scrollTo({top:0,behavior:'instant'})");
+      await until("!document.body.classList.contains('pdp-sticky-active')");
+      console.log('PASS sticky bar after jumping past the Add to Bag button in either direction');
+      await evaluate("window.scrollTo({top:document.body.scrollHeight,behavior:'instant'})");
       await sleep(550);
       assert.ok(await evaluate(`(() => {
         const bottom = document.querySelector('.site-footer__copyright').getBoundingClientRect().bottom;
@@ -129,6 +134,52 @@ async function verify() {
     assert.equal(await zoom('Home'),100);
     assert.equal(await zoom('-'),100);
     console.log('PASS default framing, zoom in, reset and maximum distance');
+    const stage = viewer+".querySelector('#stage')";
+    const getZoom = () => evaluate("parseInt("+stage+".getAttribute('aria-description'))");
+    const centerModel = async () => {
+      await evaluate(frame+".scrollIntoView({block:'center',behavior:'instant'})");
+      await sleep(200);
+      return evaluate("((r)=>({x:Math.floor(r.x+r.width/2),y:Math.floor(r.y+r.height/2)}))("+frame+".getBoundingClientRect())");
+    };
+
+    // Use browser input so default scrolling across the frame boundary is tested.
+    const {x,y} = await centerModel();
+    const start = await evaluate('Math.round(scrollY)');
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+    await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:-86});
+    await until('scrollY < '+(start-20));
+    assert.equal(await getZoom(),100);
+    await centerModel();
+    await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:-60,modifiers:2});
+    await until("parseInt("+stage+".getAttribute('aria-description')) > 100");
+    assert.ok(Math.abs(await evaluate('scrollY')-start)<5);
+    const magnification = await getZoom();
+    await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:80});
+    await until('scrollY > '+(start+20));
+    assert.equal(await getZoom(),magnification);
+    await zoom('Home');
+    await centerModel();
+
+    async function gesture(points) {
+      for (let n=0; n<=10; n++) {
+        await send('Input.dispatchTouchEvent',{type:n?'touchMove':'touchStart',touchPoints:points(n)});
+        await sleep(24);
+      }
+      await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await sleep(300);
+    }
+    await gesture(n => [{x:x+n,y:y+60-n*12,id:1}]);
+    await until('scrollY > '+(start+20));
+    assert.equal(await getZoom(),100);
+    await centerModel();
+    await gesture(n => [{x:x-34-n*4,y,id:1},{x:x+34+n*4,y,id:2}]);
+    assert.ok(await getZoom()>100,'Two fingers should zoom');
+    assert.ok(Math.abs(await evaluate('scrollY')-start)<5);
+    await zoom('Home');
+    await gesture(n => [{x:x+60-n*12,y:y+n,id:1}]);
+    assert.ok(Math.abs(await evaluate('scrollY')-start)<5,'Dragging should stay on the model');
+    assert.equal(await getZoom(),100);
+    console.log('PASS wheel scroll before and after zoom, Ctrl-wheel, vertical swipe, pinch and horizontal drag');
     await evaluate(viewer+".querySelector('#btn-theme').click()");
     assert.equal(await evaluate(viewer+".querySelector('#btn-theme').textContent"),'Day');
     await evaluate(viewer+".querySelector('#stage').dispatchEvent(new KeyboardEvent('keydown',{key:'Home'}))");

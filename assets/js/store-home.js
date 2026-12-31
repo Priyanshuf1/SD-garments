@@ -187,17 +187,26 @@
       track.replaceChildren(...selected.map(renderProduct));
       section.hidden = !selected.length;
       const [left,right] = section.querySelectorAll('[data-step]');
+      let lastPosition = 0;
       function update() {
-        left.disabled = track.scrollLeft <= 1;
-        right.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 1;
+        const position = track.scrollLeft;
+        const atStart = position <= 1;
+        const atEnd = position >= lastPosition - 1;
+        if (left.disabled !== atStart) left.disabled = atStart;
+        if (right.disabled !== atEnd) right.disabled = atEnd;
       }
       for (const control of [left,right]) control.onclick = () => {
         const stride = track.children[1]?.offsetLeft - track.firstElementChild?.offsetLeft;
         track.scrollBy({left: Number(control.dataset.step)*(stride || track.clientWidth),behavior:'smooth'});
       };
       track.addEventListener('scroll',update,{passive:true});
-      new ResizeObserver(update).observe(track);
-      update();
+      // Measure after layout, never between individual product shelf writes.
+      const measure = new ResizeObserver(() => {
+        lastPosition = Math.max(0, track.scrollWidth - track.clientWidth);
+        update();
+      });
+      measure.observe(track);
+      if (track.firstElementChild) measure.observe(track.firstElementChild);
     }
     window.WishlistEngine?.renderButtons();
     window.WishlistEngine?.decorateCards();

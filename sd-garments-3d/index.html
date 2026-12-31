@@ -88,7 +88,7 @@
   </style>
 </head>
 <body>
-  <canvas id="stage" tabindex="0" aria-label="SD Garments, parent company of ALLEYRICH. Drag or use arrow keys to rotate. Pinch or use plus and minus to zoom. Double tap or press Home to reset."></canvas>
+  <canvas id="stage" tabindex="0" title="Drag to rotate · Ctrl / ⌘ + scroll to zoom · Double-click to reset" aria-label="SD Garments, parent company of ALLEYRICH. Drag or use arrow keys to rotate. Pinch, use Ctrl or Command with the wheel, or use plus and minus to zoom. Double tap or press Home to reset."></canvas>
   <div id="brand-subline" aria-hidden="true">PARENT COMPANY OF ALLEYRICH</div>
   <button id="btn-theme" hidden type="button" aria-label="Toggle day and night lighting">Night</button>
   <div id="loading" class="loading" role="img" aria-label="SD Garments storefront"></div>
@@ -173,6 +173,45 @@
       controls.maxPolarAngle = Math.PI * 0.495;
       canvas.style.touchAction = 'pan-y';
 
+      // OrbitControls normally consumes every wheel event, even at the
+      // zoom limit. Let the browser scroll the outer page natively. Trackpad
+      // pinch produces a Ctrl-wheel event and still reaches OrbitControls.
+      const gestureOptions = { capture:true, passive:true, signal:abortCtrl.signal };
+      canvas.addEventListener('wheel', event => {
+        if (!event.ctrlKey && !event.metaKey) event.stopImmediatePropagation();
+      }, gestureOptions);
+
+      // OrbitControls keeps its normal mouse and two-finger pinch handling.
+      // A single finger must commit to a horizontal drag before rotating.
+      // Never prevent native vertical panning or move the camera on a tap.
+      controls.touches.ONE = null;
+      let swipe = null;
+      canvas.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'touch') return;
+        swipe = event.isPrimary
+          ? { id:event.pointerId, x:event.clientX, y:event.clientY, rotating:false }
+          : null;
+      }, gestureOptions);
+      canvas.addEventListener('pointermove', event => {
+        if (event.pointerId !== swipe?.id) return;
+        const dx = event.clientX - swipe.x;
+        if (!swipe.rotating) {
+          const dy = event.clientY - swipe.y;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+          if (Math.abs(dx) <= Math.abs(dy) * 1.2) { swipe = null; return; }
+          swipe.rotating = true;
+          controls.dispatchEvent({type:'start'});
+        }
+        swipe.x = event.clientX;
+        controls.rotateLeft(2 * Math.PI * dx * controls.rotateSpeed / canvas.clientHeight);
+      }, gestureOptions);
+      const finishSwipe = event => {
+        if (swipe?.id === event.pointerId) swipe = null;
+      };
+      for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+        canvas.addEventListener(type, finishSwipe, gestureOptions);
+      }
+
       const shouldAutoRotate = !prefersReducedMotion;
       controls.autoRotate = shouldAutoRotate;
       // Show the lit entrances on a gentle arc. Dragging still allows a complete orbit.
@@ -200,6 +239,7 @@
         controls.autoRotate = false;
       });
       controls.addEventListener('end', () => {
+        if (!manipulating) return;
         manipulating = false;
         if (!shouldAutoRotate) return;
         if (resumeTimer) clearTimeout(resumeTimer);

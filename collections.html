@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="/assets/css/storefront.css">
-  <link rel="stylesheet" href="/assets/css/custom.css?v=bag30">
+  <link rel="stylesheet" href="/assets/css/storefront.css?v=mob6">
+  <link rel="stylesheet" href="/assets/css/custom.css?v=store3d4">
 
   <style>
     :root {
@@ -657,9 +657,8 @@
     .product-card:hover .product-card__image--secondary {
       opacity: 1;
     }
-    .product-card:hover .product-card__image--primary {
-      opacity: 0;
-    }
+    /* The secondary image fades over the primary. Keep the primary visible
+       underneath when a model image is missing, loading or unavailable. */
 
     /* Wishlist Heart Button on Card */
     .wishlist-btn {
@@ -1145,7 +1144,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Barlow:ital,wght@0,200;0,300;0,400;0,500;0,600;0,700;1,300&family=Shippori+Mincho+B1:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/allyrich.css?v=compact34">
+  <link rel="stylesheet" href="/assets/css/allyrich.css?v=compact37">
   <script>document.documentElement.classList.add('no-loader');</script>
 <style>
   /* Zara Minimalist Product Card Layout (Matching #C4C4C4 Background with Black Text) */
@@ -1947,7 +1946,7 @@
 </footer>
 
   <!-- Scripts -->
-  <script src="/assets/js/wishlist.js?v=brand1"></script>
+  <script src="/assets/js/wishlist.js?v=brand2"></script>
   <script src="/assets/js/bag-sync.js?v=bag1"></script>
   <script src="/assets/js/auth.js?v=bag29"></script>
 
@@ -2565,6 +2564,7 @@
 
         this.renderPagination(totalPages, totalProducts);
 
+        const eagerCount = window.matchMedia('(max-width: 767px)').matches ? 4 : 8;
         grid.innerHTML = pageProducts.map((p, idx) => {
           const primaryImg = p.images?.[0]?.src || p.image || '/assets/photo-pending.svg';
           const secondaryImg = p.images?.[1]?.position>2 ? '' : p.images?.[1]?.src || p.hoverImage || '';
@@ -2579,7 +2579,7 @@
           const formattedCompare = hasDiscount ? `₹ ${rawCompare.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '';
 
           const isWishlisted = wishlistedHandles.has(p.handle);
-          const isAboveFold = idx < 8;
+          const isAboveFold = idx < eagerCount;
 
           const safeTitle = this.esc(p.title || 'Streetwear');
           const safeHandleAttr = this.esc(p.handle);
@@ -2597,7 +2597,7 @@
 
                 <a href="/products/${safeHandleUrl}" class="product-card__media" draggable="false" data-instant>
                   <img src="${safePrimaryImg}" alt="${safeTitle}" loading="${isAboveFold ? 'eager' : 'lazy'}" ${idx < 4 ? 'fetchpriority="high"' : ''} decoding="async" class="product-card__image product-card__image--primary object-cover aspect-tall" onerror="this.onerror=null;this.src='/assets/photo-pending.svg';">
-                  ${safeSecondaryImg ? `<img src="${safeSecondaryImg}" alt="${safeTitle} Model View" decoding="async" class="product-card__image product-card__image--secondary" onerror="this.style.display='none';">` : ''}
+                  ${safeSecondaryImg ? `<img src="${safeSecondaryImg}" alt="${safeTitle} Model View" decoding="async" loading="lazy" fetchpriority="low" class="product-card__image product-card__image--secondary" onerror="this.remove()">` : ''}
                 </a>
               </div>
 
@@ -2620,25 +2620,6 @@
             </product-card>
           `;
         }).join('');
-
-        // Immediate Preloader: Pre-cache secondary hover images 600px ahead of scroll
-        if ('IntersectionObserver' in window) {
-          const imgObserver = new IntersectionObserver((entries, obs) => {
-            entries.forEach(entry => {
-              if (entry.isIntersecting) {
-                const card = entry.target;
-                const secImg = card.querySelector('.product-card__image--secondary');
-                if (secImg && secImg.src) {
-                  const pre = new Image();
-                  pre.src = secImg.src;
-                }
-                obs.unobserve(card);
-              }
-            });
-          }, { rootMargin: '600px 0px' });
-
-          grid.querySelectorAll('.product-card').forEach(c => imgObserver.observe(c));
-        }
       },
 
       setLayout(cols) {
@@ -2993,12 +2974,12 @@
       CollectionEngine.init();
     }
   </script>
-<script src="/assets/js/quick-buy.js?v=bag35"></script>
+<script src="/assets/js/quick-buy.js?v=bag36"></script>
 <script src="/assets/js/allyrich-loader.js"></script>
-<script src="/assets/js/chat-widget.js?v=fix2"></script>
+<script src="/assets/js/chat-widget.js?v=mob4"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>
-  <script src="/assets/js/ai-support.js?v=fix2" defer></script>
-  <script src="/assets/js/alleyrich-motion.js?v=20261230_motion" defer></script>
+  <script src="/assets/js/ai-support.js?v=mob5" defer></script>
+  <script src="/assets/js/alleyrich-motion.js?v=perf2" defer></script>
 <script src="/assets/js/cookie-consent.js" defer></script>
 </body>
 </html>

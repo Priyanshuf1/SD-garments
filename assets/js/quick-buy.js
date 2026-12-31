@@ -813,26 +813,36 @@
     },
 
     initPdpStickyBar() {
-      const mainBuyBtn = document.getElementById('pdp-add-cart-btn');
+      const mainAddBtn = document.getElementById('pdp-add-cart-btn');
       const stickyBar = document.getElementById('pdp-mobile-sticky-bar');
-      if (!mainBuyBtn || !stickyBar) return;
-      if (stickyBar.dataset.initialized || !('IntersectionObserver' in window)) return;
+      if (!mainAddBtn || !stickyBar || stickyBar.dataset.initialized) return;
       stickyBar.dataset.initialized = 'true';
-
+      function showSticky(visible) {
+        stickyBar.classList.toggle('visible', visible);
+        document.body.classList.toggle('pdp-sticky-active', visible);
+      }
+      const checkPosition = () => showSticky(mainAddBtn.getBoundingClientRect().bottom < 0);
       if ('IntersectionObserver' in window) {
-        const obs = new IntersectionObserver((entries) => {
-          entries.forEach(entry => {
-            const isPast = !entry.isIntersecting && entry.boundingClientRect.top < 0;
-            if (isPast) {
-              stickyBar.classList.add('visible');
-              document.body.classList.add('pdp-sticky-active');
-            } else {
-              stickyBar.classList.remove('visible');
-              document.body.classList.remove('pdp-sticky-active');
-            }
-          });
-        }, { threshold: 0 });
-        obs.observe(mainBuyBtn);
+        // The observer handles regular scrolling. Check once after a large
+        // jump that may have skipped the button entirely.
+        const stickyObserver = new IntersectionObserver(entries => {
+          const entry = entries[entries.length - 1];
+          showSticky(!entry.isIntersecting && entry.boundingClientRect.bottom < 0);
+        });
+        stickyObserver.observe(mainAddBtn);
+        if ('onscrollend' in document) {
+          document.addEventListener('scrollend', checkPosition, {passive:true});
+        } else {
+          let settled;
+          window.addEventListener('scroll', () => {
+            clearTimeout(settled);
+            settled = setTimeout(checkPosition,100);
+          }, {passive:true});
+        }
+      } else {
+        checkPosition();
+        window.addEventListener('scroll', checkPosition, {passive:true});
+        window.addEventListener('resize', checkPosition, {passive:true});
       }
     },
 
