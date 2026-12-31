@@ -392,9 +392,9 @@
   </script>
 
 <style>
-#main>.slideshow .slideshow__slide{aspect-ratio:1280/568;background:#ebe8e1 url('/assets/videos/hero_desktop.jpg?v=gallery-b86ba9') center/contain no-repeat}
+#main>.slideshow .slideshow__slide{aspect-ratio:1280/568;background:#ebe8e1 url('/assets/videos/hero_desktop.jpg?v=light9') center/contain no-repeat}
 #main>.slideshow video-media video{object-fit:contain!important}
-@media(max-width:699px){#main>.slideshow .slideshow__slide{aspect-ratio:1280/568;background-image:url('/assets/videos/hero_mobile.jpg?v=gallery-b86ba9')}}
+@media(max-width:699px){#main>.slideshow .slideshow__slide{aspect-ratio:1280/568;background-image:url('/assets/videos/hero_mobile.jpg?v=light9')}}
 </style></head>
 
   <body class="store-home">
@@ -635,8 +635,7 @@
 </header>
 <main id="main">
 <div class="slideshow"><div class="slideshow__slide">
-<video-media class="hidden sm:block"><video muted loop autoplay playsinline preload="none" poster="/assets/videos/hero_desktop.jpg?v=gallery-b86ba9"><source data-src="/assets/videos/hero_desktop.webm?v=gallery-b86ba9" type="video/webm"><source data-src="/assets/videos/hero_desktop.mp4?v=gallery-b86ba9" type="video/mp4"></video></video-media>
-<video-media class="sm:hidden"><video muted loop autoplay playsinline preload="none" poster="/assets/videos/hero_mobile.jpg?v=gallery-b86ba9"><source data-src="/assets/videos/hero_mobile.webm?v=gallery-b86ba9" type="video/webm"><source data-src="/assets/videos/hero_mobile.mp4?v=gallery-b86ba9" type="video/mp4"></video></video-media>
+<video-media><video id="gallery-hero" muted loop autoplay playsinline preload="auto" aria-label="ALLEYRICH studio collection"><source media="(max-width:699.98px)" src="/assets/videos/hero_mobile.mp4?v=light9" type="video/mp4"><source src="/assets/videos/hero_desktop.mp4?v=light9" type="video/mp4"></video></video-media>
 </div></div>
 <div class="news-band"><div class="ar-ticker" aria-label="Ships under 48 hours. Limited quantities. No restocks."><div class="ar-ticker-track" aria-hidden="true"><div><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i></div><div><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i><span>SHIPS UNDER 48 HOURS</span><i aria-hidden="true">✦</i><span>LIMITED QUANTITIES</span><i aria-hidden="true">✦</i><span>NO RESTOCKS</span><i aria-hidden="true">✦</i></div></div></div></div>
 <section class="section-stack" data-shelf="alleyrich_basics">
@@ -841,163 +840,20 @@
 </style>
 
 <script id="alleyrich-video-controller">
-(function() {
-  function isElementVisible(el) {
-    if (!el) return false;
-    if (el.offsetParent === null) return false;
-    var style = window.getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden') return false;
-    var vm = el.closest('video-media');
-    if (vm) {
-      var vmStyle = window.getComputedStyle(vm);
-      if (vmStyle.display === 'none' || vmStyle.visibility === 'hidden') return false;
-    }
-    return true;
-  }
-
-  function hydrateVideoSources(vid) {
-    if (vid.dataset.hydrated) return;
-    let changed = false;
-    vid.querySelectorAll('source[data-src]').forEach(function(srcEl) {
-      srcEl.src = srcEl.getAttribute('data-src');
-      srcEl.removeAttribute('data-src');
-      changed = true;
-    });
-    if (changed) {
-      vid.dataset.hydrated = '1';
-      vid.preload = 'auto';
-      try { vid.load(); } catch (e) {}
-    }
-  }
-
-  function activateVideo(vid) {
-    if (!vid || document.hidden || vid.__isOffscreen) return;
-
-    var visible = isElementVisible(vid);
-    if (!visible) {
-      if (!vid.paused) {
-        try { vid.pause(); } catch (e) {}
-      }
-      return;
-    }
-
-    hydrateVideoSources(vid);
-    vid.muted = true;
-    vid.defaultMuted = true;
-    vid.playsInline = true;
-    vid.loop = true;
-    vid.setAttribute('muted', '');
-    vid.setAttribute('playsinline', '');
-    vid.setAttribute('autoplay', '');
-    vid.setAttribute('loop', '');
-
-
-    var vm = vid.closest('video-media');
-    if (vm) {
-      vm.setAttribute('loaded', '');
-      vm.setAttribute('playing', '');
-    }
-
-    if (vid.paused) {
-      var p = vid.play();
-      if (p !== undefined) {
-        p.catch(function() {
-          // Will auto-resume on first interaction
-        });
-      }
-    }
-  }
-
-  function setupAllVideos() {
-    var allVideos = document.querySelectorAll('video');
-    allVideos.forEach(function(v) {
-      activateVideo(v);
-
-      v.addEventListener('loadedmetadata', function() { activateVideo(v); });
-      v.addEventListener('canplay', function() { activateVideo(v); });
-      v.addEventListener('playing', function() {
-        var vm = v.closest('video-media');
-        if (vm) {
-          vm.setAttribute('loaded', '');
-          vm.setAttribute('playing', '');
-        }
-      });
-      v.addEventListener('pause', function() {
-        if (!v.__isOffscreen && isElementVisible(v)) {
-          setTimeout(function() {
-            if (!v.__isOffscreen) activateVideo(v);
-          }, 80);
-        }
-      });
-    });
-
-    if ('IntersectionObserver' in window) {
-      var io = new IntersectionObserver(function(entries) {
-        entries.forEach(function(entry) {
-          var vid = entry.target;
-          if (entry.isIntersecting) {
-            vid.__isOffscreen = false;
-            activateVideo(vid);
-          } else {
-            vid.__isOffscreen = true;
-            try { vid.pause(); } catch (e) {}
-          }
-        });
-      }, { threshold: 0.05 });
-
-      allVideos.forEach(function(v) { io.observe(v); });
-    }
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', setupAllVideos);
-  } else {
-    setupAllVideos();
-  }
-
-  var resizeTimer;
-  window.addEventListener('resize', function() {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(function() {
-      document.querySelectorAll('video').forEach(function(v) {
-        if (!v.__isOffscreen) activateVideo(v);
-      });
-    }, 150);
-  }, { passive: true });
-
-  // Tab visibility: pause off-screen or background tab decoding to save CPU/battery
-  document.addEventListener('visibilitychange', function() {
-    if (document.hidden) {
-      document.querySelectorAll('video').forEach(function(v) {
-        try { v.pause(); } catch (e) {}
-      });
-    } else {
-      document.querySelectorAll('video').forEach(function(v) {
-        if (!v.__isOffscreen) {
-          activateVideo(v);
-        }
-      });
-    }
-  });
-
-  // Light watchdog that skips playing videos to avoid forced style reads.
-  setInterval(function() {
-    if (document.hidden) return;
-    document.querySelectorAll('video').forEach(function(v) {
-      if (!v.__isOffscreen && v.paused && isElementVisible(v)) {
-        activateVideo(v);
-      }
-    });
-  }, 8000);
-
-  // User gesture interaction unlocks autoplay in strict mobile/desktop browsers
-  ['click', 'touchstart', 'scroll', 'keydown', 'mousemove'].forEach(function(evt) {
-    window.addEventListener(evt, function() {
-      document.querySelectorAll('video').forEach(function(v) {
-        if (!v.__isOffscreen) activateVideo(v);
-      });
-    }, { passive: true, once: true });
-  });
+(function(){
+ const video=document.getElementById('gallery-hero');
+ if(!video)return;
+ let visible=true;
+ function sync(){
+   if(document.hidden || !visible){video.pause();return;}
+   if(video.paused)video.play().catch(()=>{});
+ }
+ if('IntersectionObserver' in window){
+   new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;sync()}).observe(video);
+ }
+ document.addEventListener('visibilitychange',sync);
+ window.addEventListener('pageshow',sync);
+ window.addEventListener('pointerdown',sync,{once:true,passive:true});
 })();
 </script>
 <script src="/assets/js/store-home.js?v=store36"></script>
