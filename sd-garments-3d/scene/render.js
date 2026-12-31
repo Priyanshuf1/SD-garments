@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three/store-engine.min.js?v=blender2';
-import { progressiveLoader, batchBuilding, loadImage } from './stream.js?v=4';
+import { progressiveLoader, batchBuilding, loadImage } from './stream.js?v=5';
 const { GLTFLoader, HDRLoader, EffectComposer, RenderPass, UnrealBloomPass, OutputPass } = THREE;
 const OPT_TEX_IDS = new Set([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,26,27,28,29,30,32,33,34,35,36,37,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56]);
 
@@ -26,7 +26,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     };
     let width = view.width, height = view.height;
     const gltfLoader = new GLTFLoader();
-    const loadTextures = progressiveLoader(gltfLoader,modelBase,signal,base+'assets/web-tex/',OPT_TEX_IDS);
+    const loadTextures = progressiveLoader(gltfLoader,modelBase,signal,base+'assets/web-tex/',OPT_TEX_IDS,base+'assets/web-tex-fast/');
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     const glCtx = renderer.getContext();
     const dbgExt = glCtx.getExtension('WEBGL_debug_renderer_info');
@@ -123,46 +123,89 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     }
 
     const hdrLoader = new HDRLoader();
-    function surface(file) {
+    const asphaltUpgrades = [];
+    function surface(fastFile, fullFile, isSRGB = false) {
       const map = new THREE.Texture();
       map.flipY = false;
-      loadImage(base+'assets/scanned/'+file,signal,true).then(image => {
-        if (signal.aborted) return;
-        map.image = image;
-        map.needsUpdate = true;
-        invalidate();
-      }).catch(() => { if (!signal.aborted) console.warn('Store paving unavailable',file); });
+      if (isSRGB) map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(22, 22);
+      map.anisotropy = maxAniso;
+      if (fastFile) {
+        loadImage(base+'assets/scanned/'+fastFile,signal,true,'high').then(image => {
+          if (signal.aborted || map.userData.hdLoaded) { if (typeof image?.close === 'function') try { image.close(); } catch {} return; }
+          map.image = image;
+          map.needsUpdate = true;
+          invalidate();
+        }).catch(() => {});
+      }
+      asphaltUpgrades.push({ key: isSRGB ? 'map' : (fullFile.includes('_nor') ? 'normalMap' : 'roughnessMap'), prev: map, file: fullFile, isSRGB });
       return map;
+    }
+    function upgradeAsphalt() {
+      return Promise.all(asphaltUpgrades.map(async entry => {
+        if (signal.aborted || entry.done) return;
+        if (streamGate.paused()) await streamGate.wait();
+        if (signal.aborted) return;
+        try {
+          const image = await loadImage(base+'assets/scanned/'+entry.file,signal,true,'low');
+          if (signal.aborted) { if (typeof image?.close === 'function') try { image.close(); } catch {} return; }
+          entry.done = true;
+          entry.prev.userData.hdLoaded = true;
+          const hd = new THREE.Texture(image);
+          hd.flipY = false;
+          if (entry.isSRGB) hd.colorSpace = THREE.SRGBColorSpace;
+          hd.wrapS = hd.wrapT = THREE.RepeatWrapping;
+          hd.repeat.set(22, 22);
+          hd.anisotropy = maxAniso;
+          hd.needsUpdate = true;
+          const old = ground.material[entry.key];
+          const oldImg = old?.image;
+          ground.material[entry.key] = hd;
+          ground.material.needsUpdate = true;
+          old?.dispose();
+          if (oldImg && oldImg !== image && typeof oldImg.close === 'function') try { oldImg.close(); } catch {}
+          entry.prev = hd;
+          invalidate();
+        } catch { if (!signal.aborted) console.warn('Store paving unavailable',entry.file); }
+      }));
     }
     const pmrem = new THREE.PMREMGenerator(renderer);
     const environments = new Map();
     const pending = new Map();
-    function ensureEnv(mode) {
-      if (environments.has(mode) || pending.has(mode)) return;
-      const file = mode === 'day' ? 'env_day_2k.hdr' : 'env_night.hdr';
+    function ensureEnv(mode, tier) {
+      const desiredTier = mode === 'day' ? (tier || '1k') : 'full';
+      const existing = environments.get(mode);
+      if (existing && (mode !== 'day' || existing.tier === '2k' || desiredTier === '1k')) return;
+      const key = mode === 'day' && desiredTier === '2k' ? 'day-2k' : mode;
+      if (pending.has(key)) return;
+      const file = mode === 'day'
+        ? (desiredTier === '2k' ? 'env_day_2k.hdr' : 'env_day_1k.hdr')
+        : 'env_night.hdr';
       const job = hdrLoader.loadAsync(base+'assets/scanned/'+file).then(tex => {
         if (signal.aborted) {tex.dispose();return;}
         tex.mapping = THREE.EquirectangularReflectionMapping;
         const rt = pmrem.fromEquirectangular(tex);
-        environments.set(mode,{tex,rt});
+        const prev = environments.get(mode);
+        environments.set(mode,{tex,rt,tier:desiredTier});
+        if (currentMode === mode) {
+          applyTheme(mode);
+        }
+        if (prev && prev.tex !== tex) {
+          setTimeout(() => { try { prev.tex.dispose(); prev.rt.dispose(); } catch {} }, 500);
+        }
       }).catch(() => console.warn('Store environment unavailable',file))
-        .finally(() => { pending.delete(mode); wakeGate(); });
-      pending.set(mode,job);
+        .finally(() => { pending.delete(key); wakeGate(); });
+      pending.set(key,job);
     }
 
-    const aspDiff = surface('asphalt_02_diff.webp');
-    aspDiff.colorSpace = THREE.SRGBColorSpace;
-    const aspNor = surface('asphalt_02_nor.jpg');
-    const aspRough = surface('asphalt_02_rough.webp');
-    for (const t of [aspDiff, aspNor, aspRough]) {
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.repeat.set(22, 22);
-      t.anisotropy = maxAniso;
-    }
+    const aspDiff = surface('asphalt_02_diff_fast.webp', 'asphalt_02_diff.webp', true);
+    const aspNor = surface(null, 'asphalt_02_nor.jpg', false);
+    const aspRough = surface('asphalt_02_rough_fast.webp', 'asphalt_02_rough.webp', false);
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(140, 140),
       new THREE.MeshStandardMaterial({
-        color: 0xd8dadb, map: aspDiff, normalMap: aspNor, normalScale: new THREE.Vector2(1.0, 1.0),
+        color: 0xd8dadb, map: aspDiff, normalMap: null, normalScale: new THREE.Vector2(1.0, 1.0),
         roughnessMap: aspRough, roughness: 0.94, metalness: 0.02,
       })
     );
@@ -522,13 +565,27 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
         updateLighting().catch(error=>console.warn('Lighting could not be updated',error));
       }
       if (streaming) {
-        const {completed,total} = await loadTextures(seenMats,renderer,invalidate,streamGate);
+        let asphaltJob = null;
+        // Silently upgrade full asphalt PBR and HD textures while the user interacts with Stage 1.
+        // Keep the energy-matched 1K Day HDRI (0.97 MB gz) active to avoid WebGLBackground swap stalls.
+        const onStage1 = ({completed, total}) => {
+          notify('textures', completed+'/'+total);
+          notify('stage', '1');
+          asphaltJob = upgradeAsphalt();
+        };
+        const {completed,total} = await loadTextures(seenMats,renderer,invalidate,streamGate,onStage1);
         notify('textures',completed+'/'+total);
-        // Gently cache night HDR in background after Day textures finish so Night clicks later are instant.
+        await asphaltJob;
+        notify('stage', 'hd');
+        // Gently cache night HDR in background after HD Day finishes so Night clicks later are instant.
         if (currentMode === 'day' && !environments.has('night') && !pending.has('night')) {
           ensureEnv('night');
         }
-      } else notify('textures','original');
+      } else {
+        upgradeAsphalt();
+        notify('textures','original');
+        notify('stage','hd');
+      }
     }
 
     ensureEnv(currentMode);

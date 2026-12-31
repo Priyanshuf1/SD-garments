@@ -14,9 +14,9 @@ const baseColors = {
 
 const yieldTask = () => globalThis.scheduler?.yield?.() ?? new Promise(done => setTimeout(done,0));
 
-export async function loadImage(url,signal,flip = false) {
+export async function loadImage(url,signal,flip = false,priority = 'low') {
   if (typeof createImageBitmap === 'function') {
-    const response = await fetch(url,{signal,priority:'low'});
+    const response = await fetch(url,{signal,priority});
     if (!response.ok) throw Error('Image unavailable');
     return createImageBitmap(await response.blob(),{
       imageOrientation:flip ? 'flipY' : 'none', colorSpaceConversion:'none'
@@ -37,7 +37,7 @@ export async function loadImage(url,signal,flip = false) {
   return canvas;
 }
 
-export function progressiveLoader(loader,base,signal,optBase = '',optIds = null) {
+export function progressiveLoader(loader,base,signal,optBase = '',optIds = null,fastBase = '') {
   const maps = new Map();
   loader.register(parser => ({
     name:'StoreTextures',
@@ -59,11 +59,13 @@ export function progressiveLoader(loader,base,signal,optBase = '',optIds = null)
         texture.userData.sourceIndex = id;
         const fallbackUrl = base + image.uri;
         const url = optBase && optIds?.has(id) ? optBase + id + '.webp' : fallbackUrl;
-        record = {texture, url, fallbackUrl, targets:new Set(), id};
+        const fastUrl = fastBase ? fastBase + id + '.webp' : '';
+        record = {texture, url, fastUrl, fallbackUrl, targets:new Set(), id};
         // Decode the sign and solar cells during geometry preparation so
         // these small, highly visible details are ready for the first draw.
         if (image.name === 'blade_sign_real' || image.name === 'solar_panel_real') {
-          record.early = loadImage(record.url,signal).then(bitmap => {
+          const earlyUrl = fastUrl || record.url;
+          record.early = loadImage(earlyUrl,signal).then(bitmap => {
             texture.image = bitmap;
             texture.needsUpdate = true;
             return bitmap;
@@ -77,7 +79,61 @@ export function progressiveLoader(loader,base,signal,optBase = '',optIds = null)
     }
   }));
 
-  async function finish(materials,renderer,invalidate,gate) {
+  function applyBitmap(item, image, renderer) {
+    const first = item.targets.values().next().value;
+    const prevSource = first?.source;
+    const prevData = prevSource?.data;
+    const source = new THREE.Source(image);
+    for (const texture of item.targets) {
+      texture.dispose();
+      texture.source = source;
+      texture.needsUpdate = true;
+    }
+    renderer.initTexture(first);
+    if (prevData && prevData !== image && typeof prevData.close === 'function') {
+      try { prevData.close(); } catch {}
+    }
+  }
+
+  async function runStage(items, useFast, concurrency, renderer, invalidate, gate) {
+    const queue = items.map(item => ({
+      item,
+      url: useFast ? item.fastUrl : item.url,
+      early: useFast ? item.early : null,
+      retried: false
+    }));
+    const total = queue.length;
+    let completed = 0;
+    async function next() {
+      while (queue.length && !signal.aborted) {
+        if (gate?.paused?.()) await gate.wait();
+        if (signal.aborted) return;
+        const job = queue.shift();
+        try {
+          const image = await job.early || await loadImage(job.url, signal, false, useFast ? 'high' : 'low');
+          if (gate?.paused?.()) await gate.wait();
+          await yieldTask();
+          if (signal.aborted) {
+            if (typeof image?.close === 'function') try { image.close(); } catch {}
+            return;
+          }
+          applyBitmap(job.item, image, renderer);
+          completed++;
+          invalidate();
+        } catch {
+          if (!job.retried && !signal.aborted) {
+            job.retried = true;
+            if (job.item.fallbackUrl && job.url !== job.item.fallbackUrl) job.url = job.item.fallbackUrl;
+            queue.push(job);
+          } else if (!signal.aborted) console.warn('Store texture unavailable', job.url);
+        }
+      }
+    }
+    await Promise.all(Array.from({length: concurrency}, next));
+    return { completed, total };
+  }
+
+  async function finish(materials,renderer,invalidate,gate,onStage1) {
     for (const material of materials) {
       for (const texture of Object.values(material)) {
         if (texture?.isTexture) maps.get(texture.userData.sourceIndex)?.targets.add(texture);
@@ -86,43 +142,17 @@ export function progressiveLoader(loader,base,signal,optBase = '',optIds = null)
     // Decals, solar array and display colors before surface-detail maps.
     const order = [24,23,38,33,6,15,9,42,43,55,56,54,53,52,1,12,31,25];
     const priority = id => order.includes(id) ? order.indexOf(id) : 100+id;
-    const queue = [...maps.values()].filter(item=>item.targets.size)
+    const items = [...maps.values()].filter(item=>item.targets.size)
       .sort((a,b)=>priority(a.id)-priority(b.id));
-    const total = queue.length;
-    let completed = 0;
-    async function next() {
-      while (queue.length && !signal.aborted) {
-        if (gate?.paused?.()) await gate.wait();
-        if (signal.aborted) return;
-        const item = queue.shift();
-        try {
-          const image = await item.early || await loadImage(item.url,signal);
-          if (gate?.paused?.()) await gate.wait();
-          await yieldTask();
-          if (signal.aborted) return;
-          // WebGL2 storage is immutable. Retire the 1x1 allocation before
-          // uploading the original dimensions, including every transformed UV copy.
-          const source = new THREE.Source(image);
-          for (const texture of item.targets) {
-            texture.dispose();
-            texture.source = source;
-            texture.needsUpdate = true;
-          }
-          // All instances and UV transforms share this same GPU source.
-          renderer.initTexture(item.targets.values().next().value);
-          completed++;
-          invalidate();
-        } catch {
-          if (!item.retried && !signal.aborted) {
-            item.retried = true;
-            if (item.fallbackUrl && item.url !== item.fallbackUrl) item.url = item.fallbackUrl;
-            queue.push(item);
-          } else if (!signal.aborted) console.warn('Store texture unavailable',item.url);
-        }
-      }
+    if (fastBase) {
+      const stage1 = await runStage(items, true, 8, renderer, invalidate, gate);
+      onStage1?.(stage1);
+      // Let the user interact with Stage 1 immediately before Stage 2 swaps full HD silently.
+      await yieldTask();
+      const stage2 = await runStage(items, false, 3, renderer, invalidate, gate);
+      return stage2;
     }
-    await Promise.all(Array.from({length:6},next));
-    return {completed,total};
+    return runStage(items, false, 6, renderer, invalidate, gate);
   }
   return finish;
 }

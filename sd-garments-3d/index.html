@@ -6,7 +6,7 @@
   <title>SD Garments — 3D Storefront</title>
   <link rel="icon" href="data:," />
   <link rel="preload" as="fetch" href="./stream/c5a8d0547ade4fc4/structure.glb" crossorigin>
-  <link rel="preload" as="fetch" href="./assets/scanned/env_day_2k.hdr" crossorigin>
+  <link rel="preload" as="fetch" href="./assets/scanned/env_day_1k.hdr" crossorigin>
   <link rel="preload" as="fetch" href="./stream/c5a8d0547ade4fc4/ambient-v1.bin" crossorigin>
   <link rel="modulepreload" href="./vendor/three/store-controls.min.js?v=1">
   <link rel="preload" href="./vendor/three/store-engine.min.js?v=blender2" as="script" crossorigin>
@@ -387,6 +387,9 @@
       } else if (type === 'textures') {
         canvas.dataset.textures = value;
         invalidate();
+      } else if (type === 'stage') {
+        canvas.dataset.stage = value;
+        invalidate();
       }
       else if (type === 'lost') {
         ready = drawing = false;
@@ -436,13 +439,13 @@
       const canTransfer = canvas.transferControlToOffscreen && window.Worker &&
           window.createImageBitmap && !new URLSearchParams(location.search).has('compat');
       if (canTransfer) {
-        worker = new Worker('./scene/render.js?v=5',{type:'module'});
+        worker = new Worker('./scene/render.js?v=6',{type:'module'});
         worker.onmessage = ({data}) => notify(data.type,data.value);
         worker.onerror = fallback;
         options.canvas = canvas.transferControlToOffscreen();
         send('init',options,[options.canvas]);
       } else {
-        const {createStore} = await import('./scene/render.js?v=5');
+        const {createStore} = await import('./scene/render.js?v=6');
         if (signal.aborted) return;
         receive = createStore({...options,canvas,mode:currentMode,view:view()},notify);
       }
