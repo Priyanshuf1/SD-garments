@@ -128,7 +128,7 @@
     // Supersample 1x screens and respect high-density phone displays, while
     // bounding the size of the bloom targets on large desktop screens.
     const pixelRatio = () => Math.max(1,Math.min(3,mobile ? Math.max(window.devicePixelRatio,1.5) : Math.min(window.devicePixelRatio,2),
-      Math.sqrt((mobile ? 1900000 : 1450000) / Math.max(1, innerWidth * innerHeight))));
+      Math.sqrt((mobile ? 1900000 : 2100000) / Math.max(1, innerWidth * innerHeight))));
     const camera = new THREE.PerspectiveCamera(42.184679, innerWidth / Math.max(1,innerHeight),0.1,180);
     const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = !prefersReducedMotion;
@@ -429,13 +429,13 @@
       const canTransfer = canvas.transferControlToOffscreen && window.Worker &&
           window.createImageBitmap && !new URLSearchParams(location.search).has('compat');
       if (canTransfer) {
-        worker = new Worker('./scene/render.js?v=4',{type:'module'});
+        worker = new Worker('./scene/render.js?v=5',{type:'module'});
         worker.onmessage = ({data}) => notify(data.type,data.value);
         worker.onerror = fallback;
         options.canvas = canvas.transferControlToOffscreen();
         send('init',options,[options.canvas]);
       } else {
-        const {createStore} = await import('./scene/render.js?v=4');
+        const {createStore} = await import('./scene/render.js?v=5');
         if (signal.aborted) return;
         receive = createStore({...options,canvas,mode:currentMode,view:view()},notify);
       }

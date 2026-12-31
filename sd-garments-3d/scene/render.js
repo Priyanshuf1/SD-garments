@@ -33,7 +33,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     const isSoftware = !!(dbgExt && /swiftshader|llvmpipe|software|basic render driver/i.test(
       String(glCtx.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) || '')
     ));
-    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy?.() || 4);
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy?.() || 8);
     renderer.setPixelRatio(view.dpr);
     renderer.setSize(width, height, false);
     renderer.shadowMap.enabled = true;
@@ -91,7 +91,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
           composer = new EffectComposer(renderer,target);
           composer.setPixelRatio(renderer.getPixelRatio());
           composer.addPass(new RenderPass(scene,camera));
-          bloomPass = new UnrealBloomPass(new THREE.Vector2(w,h),0.18,0.34,1.10);
+          bloomPass = new UnrealBloomPass(new THREE.Vector2(w,h),0.14,0.28,1.25);
           composer.addPass(bloomPass);
           outputPass = new OutputPass();
           composer.addPass(outputPass);
@@ -162,7 +162,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(140, 140),
       new THREE.MeshStandardMaterial({
-        color: 0xa4a09a, map: aspDiff, normalMap: aspNor, normalScale: new THREE.Vector2(0.85, 0.85),
+        color: 0xd8dadb, map: aspDiff, normalMap: aspNor, normalScale: new THREE.Vector2(1.0, 1.0),
         roughnessMap: aspRough, roughness: 0.94, metalness: 0.02,
       })
     );
@@ -194,13 +194,13 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       const g = new THREE.Group(); g.rotation.y = rotY; scene.add(g);
       const alc = new THREE.PointLight(0xffd27a, 1.8, 4.6, 1.5);
       alc.position.set(-2.03, 2.66, 3.85); g.add(alc);
-      wingLights.push({ l: alc, day: 0.68, night: 3.4 });
+      wingLights.push({ l: alc, day: 0.72, night: 3.1 });
       const intL = new THREE.PointLight(0xfff0d4, 2.1, 7.2, 1.4);
       intL.position.set(1.15, 2.75, 2.95); g.add(intL);
-      wingLights.push({ l: intL, day: 1.65, night: 5.6 });
+      wingLights.push({ l: intL, day: 1.75, night: 4.8 });
       const spill = new THREE.PointLight(0xffd286, 0.0, 9.2, 1.5);
       spill.position.set(0.0, 4.55, 5.85); g.add(spill);
-      wingLights.push({ l: spill, day: 0.0, night: 2.8 });
+      wingLights.push({ l: spill, day: 0.0, night: 2.1 });
     };
     addWingLights(0);
     addWingLights(-Math.PI / 2);
@@ -224,19 +224,22 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     // connects the source images directly, bypassing these tint and roughness nodes.
     // Each tuple holds roughness scale, bias, saturation, value and linear RGB tint.
     const finishes = {
-      ACP_Upper:[.60,.16], ACP_Lower:[.65,.18], ACP_Pillar:[.68,.18], ACP_Rear_Wall:[.66,.18],
-      Gold_Champagne_Letters:[.48,.08], Gold_Monogram:[.58,.12], Gold_Alcove_Frame:[.62,.14],
-      Gold_Alcove_Wall:[.72,.16,1.34,.86,[1.1,.86,.44]],
-      Concrete_Step_Tread:[.95,.06,.55,1.58,[1.04,.98,.88]],
-      Concrete_Step_Riser:[1,.08,.55,1.18,[1,.96,.87]],
-      Concrete_Sidewalk:[1,.08,.65,1.28,[1.04,.98,.88]],
-      Granite_Dark_Sill:[.52,.08,.55,.62], Solar_Monocrystalline:[1,0,.8,.64],
-      Interior_Marble_Floor:[.45,.06,.75,.95,[1.04,.96,.84]],
-      Interior_Warm_Plaster:[1,0,.35,.92,[1.02,.97,.90]],
-      Teak_Counter_Wood:[.72,.12,1,1,[1.05,.8,.56]],
-      Oak_Fluted_Slat:[.78,.10,.85,.92,[1.04,.94,.78]],
-      Mahogany_Focal_Wood:[.65,.12,1,1,[.75,.28,.18]],
-      Asphalt_Road:[1.05,.06,.65,.92]
+      ACP_Upper:[.54,.14,1.0,1.0,[0.95,1.0,1.14]], ACP_Lower:[.62,.16,1.0,0.68,[1.02,0.96,0.84]],
+      ACP_Pillar:[.64,.16,1.0,0.92,[1.0,0.99,0.96]], ACP_Rear_Wall:[.64,.16,1.0,0.92,[0.97,1.0,1.06]],
+      Gold_Champagne_Letters:[.40,.06,1.26,1.04,[1.08,0.98,0.78]],
+      Gold_Monogram:[.46,.08,1.26,1.04,[1.08,0.98,0.78]],
+      Gold_Alcove_Frame:[.50,.10,1.18,1.02,[1.06,0.97,0.80]],
+      Gold_Alcove_Wall:[.70,.15,1.28,.88,[1.08,.88,.48]],
+      Concrete_Step_Tread:[.95,.06,.52,1.42,[1.03,.98,.90]],
+      Concrete_Step_Riser:[1,.08,.52,1.08,[1,.96,.89]],
+      Concrete_Sidewalk:[1,.08,.58,1.18,[1.03,.98,.90]],
+      Granite_Dark_Sill:[.50,.08,.55,.58], Solar_Monocrystalline:[1,0,.85,.66],
+      Interior_Marble_Floor:[.42,.05,.72,.96,[1.03,.97,.88]],
+      Interior_Warm_Plaster:[1,0,.32,.93,[1.01,.97,.92]],
+      Teak_Counter_Wood:[.70,.12,1.02,1,[1.05,.82,.58]],
+      Oak_Fluted_Slat:[.76,.10,.88,.94,[1.04,.95,.80]],
+      Mahogany_Focal_Wood:[.62,.12,1.04,1,[.78,.30,.20]],
+      Asphalt_Road:[1.04,.06,.18,.94]
     };
     const fabrics = {
       cloth_red:[.58,.14,.16],cloth_navy:[.10,.16,.30],cloth_cream:[.82,.76,.66],
@@ -306,7 +309,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
           reflectedLight.directDiffuse *= mix(1.0,visibility,0.21);
           if (storeSurface == 3) {
             float facing = abs(dot(normal,normalize(vViewPosition)));
-            diffuseColor.a = 0.055 + 0.225 * pow(1.0-facing,3.0);
+            diffuseColor.a = 0.075 + 0.24 * pow(1.0-facing,2.8);
           }
         `)
         .replace('#include <tonemapping_fragment>',`#include <tonemapping_fragment>
@@ -320,8 +323,9 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       const name = mat.name;
       const values = finishes[name];
       const tint = fabrics[name] || values?.[4];
-      if (tint && mat.map) mat.color.multiply(new THREE.Color(...tint));
-      if (mat.map) mat.color.multiplyScalar(name.startsWith('cloth_') ? 1.2 : (values?.[3] ?? 1));
+      if (tint && (mat.map || values)) mat.color.multiply(new THREE.Color(...tint));
+      if (mat.map && name.startsWith('cloth_')) mat.color.multiplyScalar(1.2);
+      else if (values?.[3] != null) mat.color.multiplyScalar(values[3]);
       mat.onBeforeCompile = useShopLighting;
     }
     ground.material.name = 'Asphalt_Road';
@@ -369,32 +373,32 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     function applyTheme(mode) {
       currentMode = mode === 'night' ? 'night' : 'day';
       const isNight = currentMode === 'night';
-      scene.fog.color.setHex(isNight ? 0x0b0f18 : 0x9cb0c4);
-      scene.fog.near = isNight ? 28 : 38;
-      scene.fog.far = isNight ? 88 : 112;
+      scene.fog.color.setHex(isNight ? 0x080b12 : 0xa0b5cc);
+      scene.fog.near = isNight ? 22 : 44;
+      scene.fog.far = isNight ? 74 : 132;
 
       const env = environments.get(currentMode);
-      scene.background = env?.tex ?? new THREE.Color(isNight ? 0x0b0f18 : 0xa5bdd6);
+      scene.background = env?.tex ?? new THREE.Color(isNight ? 0x080b12 : 0x99b3d1);
       scene.environment = env?.rt.texture ?? null;
       scene.backgroundRotation.y = scene.environmentRotation.y = isNight ? 0 : 128*Math.PI/180;
-      scene.backgroundIntensity = isNight ? 0.065 : 1.08;
-      scene.environmentIntensity = isNight ? 0.30 : 0.77;
-      sun.intensity = isNight ? 0.17 : 5.45;
-      sun.color.setHex(isNight ? 0x88a8dc : 0xfff2d8);
-      hemi.intensity = isNight ? 0.14 : 0.16;
-      fillL.intensity = isNight ? 0.09 : 0.12;
-      renderer.toneMappingExposure = isNight ? 1.10 : 1.01;
+      scene.backgroundIntensity = isNight ? 0.024 : 0.96;
+      scene.environmentIntensity = isNight ? 0.34 : 0.78;
+      sun.intensity = isNight ? 0.14 : 5.65;
+      sun.color.setHex(isNight ? 0x88a8dc : 0xfff3dc);
+      hemi.intensity = isNight ? 0.11 : 0.15;
+      fillL.intensity = isNight ? 0.07 : 0.11;
+      renderer.toneMappingExposure = isNight ? 1.08 : 0.99;
       invalidate();
       for (const wl of wingLights) wl.l.intensity = isNight ? wl.night : wl.day;
       for (const mat of emissiveMats.halo) {
         mat.emissive.setHex(0xffc966);
-        mat.emissiveIntensity = isNight ? 3.2 : 0.0;
+        mat.emissiveIntensity = isNight ? 2.9 : 0.0;
       }
       for (const mat of emissiveMats.led) {
-        mat.emissiveIntensity = isNight ? 3.4 : 1.3;
+        mat.emissiveIntensity = isNight ? 3.2 : 1.3;
       }
       for (const mat of emissiveMats.om) {
-        mat.emissiveIntensity = isNight ? 2.6 : 1.1;
+        mat.emissiveIntensity = isNight ? 2.5 : 1.1;
       }
     }
 
@@ -473,13 +477,13 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
           finishMaterial(mat);
           if (isGlass) {
             mat.transparent = true;
-            mat.opacity = 0.055;
+            mat.opacity = 0.085;
             mat.color.setRGB(0.94,0.98,1);
             mat.depthWrite = false;
-            mat.roughness = 0.014;
-            mat.metalness = 1;
+            mat.roughness = 0.025;
+            mat.metalness = 0.85;
             mat.side = THREE.DoubleSide;
-            mat.envMapIntensity = 1.45;
+            mat.envMapIntensity = 1.55;
           } else if (mName === 'Om_Plaque_Glow') {
             mat.transparent = true;
             mat.alphaTest = 0.05;
