@@ -1,0 +1,388 @@
+import * as THREE from '../vendor/three/store-engine.min.js?v=blender1';
+import { progressiveLoader, batchBuilding, loadImage } from './stream.js?v=1';
+const { GLTFLoader, HDRLoader, EffectComposer, RenderPass, UnrealBloomPass, OutputPass } = THREE;
+
+// This same renderer runs on the main thread when OffscreenCanvas is unavailable.
+export function createStore({canvas,base,modelBase,mode,view,original},notify) {
+    const abortCtrl = new AbortController();
+    const {signal} = abortCtrl;
+    let currentMode = mode, requested = mode, ready = false;
+    let compiling = false;
+    let width = view.width, height = view.height;
+    const gltfLoader = new GLTFLoader();
+    const loadTextures = progressiveLoader(gltfLoader,modelBase,signal);
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(view.dpr);
+    renderer.setSize(width, height, false);
+    renderer.shadowMap.enabled = true;
+    // The building and sun are static; bake shadows once instead of every frame.
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.98;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x9cb0c4, 34, 96);
+
+    const camera = new THREE.PerspectiveCamera(35, width / Math.max(1, height), 0.1, 180);
+
+    function syncView(v) {
+      if (width !== v.width || height !== v.height || renderer.getPixelRatio() !== v.dpr) {
+        width = v.width; height = v.height;
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        renderer.setDrawingBufferSize(width,height,v.dpr);
+        composer?.setPixelRatio(v.dpr);
+        composer?.setSize(width,height);
+      }
+      camera.position.fromArray(v.position);
+      camera.quaternion.fromArray(v.rotation);
+      camera.updateMatrixWorld();
+    }
+    syncView(view);
+    const invalidate = () => { if (ready) notify('invalidate'); };
+
+    // Daylight uses the canvas' native MSAA. Allocate the HDR bloom targets
+    // only on the first visit to night mode, at the same pixel density.
+    let composer, bloomPass, outputPass;
+    function nightComposer() {
+      if (!composer) {
+        const w = width, h = height;
+        const gl = renderer.getContext();
+        const samples = gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES);
+        const target = new THREE.WebGLRenderTarget(w,h,{
+          type:THREE.HalfFloatType,
+          samples:Math.max(0,...Array.from(samples || []).filter(n => n <= 4))
+        });
+        composer = new EffectComposer(renderer,target);
+        composer.addPass(new RenderPass(scene,camera));
+        bloomPass = new UnrealBloomPass(new THREE.Vector2(w,h),0.18,0.34,1.10);
+        composer.addPass(bloomPass);
+        outputPass = new OutputPass();
+        composer.addPass(outputPass);
+        composer.setSize(w,h);
+      }
+      return composer;
+    }
+
+    function renderScene() {
+      if (currentMode === 'night') nightComposer().render();
+      else renderer.render(scene,camera);
+    }
+
+    async function compileScene() {
+      // Material variants depend on both the environment and the output
+      // color space. Compile against the actual target before switching.
+      const target = currentMode === 'night' ? nightComposer().readBuffer : null;
+      renderer.setRenderTarget(target);
+      let job;
+      try { job = renderer.compileAsync(scene,camera); }
+      finally { renderer.setRenderTarget(null); }
+      await job;
+    }
+
+    const hdrLoader = new HDRLoader();
+    function surface(file) {
+      const map = new THREE.Texture();
+      map.flipY = false;
+      loadImage(base+'assets/scanned/'+file,signal,true).then(image => {
+        if (signal.aborted) return;
+        map.image = image;
+        map.needsUpdate = true;
+        invalidate();
+      }).catch(() => { if (!signal.aborted) console.warn('Store paving unavailable',file); });
+      return map;
+    }
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const environments = new Map();
+    const pending = new Map();
+    function ensureEnv(mode) {
+      if (environments.has(mode) || pending.has(mode)) return;
+      const file = mode === 'day' ? 'env_day_2k.hdr' : 'env_night.hdr';
+      const job = hdrLoader.loadAsync(base+'assets/scanned/'+file).then(tex => {
+        if (signal.aborted) {tex.dispose();return;}
+        tex.mapping = THREE.EquirectangularReflectionMapping;
+        const rt = pmrem.fromEquirectangular(tex);
+        environments.set(mode,{tex,rt});
+      }).catch(() => console.warn('Store environment unavailable',file))
+        .finally(() => pending.delete(mode));
+      pending.set(mode,job);
+    }
+
+    const aspDiff = surface('asphalt_02_diff.jpg');
+    aspDiff.colorSpace = THREE.SRGBColorSpace;
+    const aspNor = surface('asphalt_02_nor.jpg');
+    const aspRough = surface('asphalt_02_rough.jpg');
+    for (const t of [aspDiff, aspNor, aspRough]) {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(22, 22);
+      t.anisotropy = 8;
+    }
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(140, 140),
+      new THREE.MeshStandardMaterial({
+        color: 0xa4a09a, map: aspDiff, normalMap: aspNor, normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: aspRough, roughness: 0.94, metalness: 0.02,
+      })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.02;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const hemi = new THREE.HemisphereLight(0xc8dcf2, 0x5c544c, 0.36);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xfff2d8, 2.10);
+    sun.position.set(10.5, 14.5, 12.0);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 1; sun.shadow.camera.far = 52;
+    const d = 13.5;
+    sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+    sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+    sun.shadow.bias = -0.00035; sun.shadow.normalBias = 0.024;
+    scene.add(sun);
+
+    const fillL = new THREE.DirectionalLight(0xd4e6fa, 0.38);
+    fillL.position.set(-12, 8, 6);
+    scene.add(fillL);
+
+    const wingLights = [];
+    const addWingLights = (rotY) => {
+      const g = new THREE.Group(); g.rotation.y = rotY; scene.add(g);
+      const alc = new THREE.PointLight(0xffd27a, 1.8, 4.6, 1.5);
+      alc.position.set(-2.03, 2.66, 3.85); g.add(alc);
+      wingLights.push({ l: alc, day: 1.35, night: 5.2 });
+      const intL = new THREE.PointLight(0xfff0d4, 2.1, 7.2, 1.4);
+      intL.position.set(1.15, 2.75, 2.95); g.add(intL);
+      wingLights.push({ l: intL, day: 1.65, night: 5.6 });
+      const spill = new THREE.PointLight(0xffd286, 0.0, 9.2, 1.5);
+      spill.position.set(0.0, 4.55, 5.85); g.add(spill);
+      wingLights.push({ l: spill, day: 0.0, night: 2.8 });
+    };
+    addWingLights(0);
+    addWingLights(-Math.PI / 2);
+    addWingLights(Math.PI / 2);
+
+    // Keep one runtime loop for the nine unshadowed shop lights. Three's
+    // default expands the entire physical shading code nine times per material.
+    const shopLighting = THREE.ShaderChunk.lights_fragment_begin.replace(
+      /#pragma unroll_loop_start\s*for \( int i = 0; i < NUM_POINT_LIGHTS;[\s\S]*?#pragma unroll_loop_end/,
+      `for (int i = 0; i < storeLightCount; i++) {
+        pointLight = pointLights[i];
+        getPointLightInfo(pointLight, geometryPosition, directLight);
+        if (directLight.visible) {
+          RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+        }
+      }`
+    );
+    function useShopLighting(shader) {
+      shader.uniforms.storeLightCount = {value:wingLights.length};
+      shader.fragmentShader = 'uniform int storeLightCount;\n' +
+        shader.fragmentShader.replace('#include <lights_fragment_begin>',shopLighting);
+    }
+    ground.material.onBeforeCompile = useShopLighting;
+
+    const emissiveMats = { halo: [], led: [], om: [] };
+    // Slow or out-of-order HDR responses must never change the user's selection.
+    // Don't compile a second, temporary version of every night shader without reflections.
+    async function updateLighting() {
+      if (!ready || compiling) return;
+      const target = requested;
+      await pending.get(target);
+      if (target !== requested || signal.aborted || compiling) return;
+      compiling = true;
+      try {
+        applyTheme(target);
+        await compileScene();
+      } finally {
+        compiling = false;
+        if (target !== requested) await updateLighting();
+        invalidate();
+      }
+    }
+
+    function applyTheme(mode) {
+      currentMode = mode === 'night' ? 'night' : 'day';
+      const isNight = currentMode === 'night';
+      scene.fog.color.setHex(isNight ? 0x0b0f18 : 0x9cb0c4);
+      scene.fog.near = isNight ? 28 : 38;
+      scene.fog.far = isNight ? 88 : 112;
+
+      const env = environments.get(currentMode);
+      scene.background = env?.tex ?? new THREE.Color(isNight ? 0x0b0f18 : 0xa5bdd6);
+      scene.environment = env?.rt.texture ?? null;
+      scene.backgroundIntensity = isNight ? 0.09 : 1;
+      scene.environmentIntensity = isNight ? 0.28 : 0.50;
+      sun.intensity = isNight ? 0.16 : 2.10;
+      sun.color.setHex(isNight ? 0x88a8dc : 0xfff2d8);
+      hemi.intensity = isNight ? 0.12 : 0.36;
+      fillL.intensity = isNight ? 0.08 : 0.38;
+      renderer.toneMappingExposure = isNight ? 1.08 : 0.90;
+      invalidate();
+      for (const wl of wingLights) wl.l.intensity = isNight ? wl.night : wl.day;
+      for (const mat of emissiveMats.halo) {
+        mat.emissive.setHex(0xffc966);
+        mat.emissiveIntensity = isNight ? 3.2 : 0.0;
+      }
+      for (const mat of emissiveMats.led) {
+        mat.emissiveIntensity = isNight ? 3.4 : 1.3;
+      }
+      for (const mat of emissiveMats.om) {
+        mat.emissiveIntensity = isNight ? 2.6 : 1.1;
+      }
+    }
+
+    canvas.addEventListener('webglcontextlost',e=>{
+      e.preventDefault();
+      notify('lost');
+    },{signal});
+    canvas.addEventListener('webglcontextrestored',()=>{
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
+      for (const env of environments.values()) pmrem.fromEquirectangular(env.tex,env.rt);
+      if (ready) {renderScene();notify('ready');invalidate();}
+    },{signal});
+    // Posting a frame to WebGL is asynchronous. Don't build up seconds of
+    // queued frames on slow GPUs or software renderers. Poll without blocking
+    // input and let the next frame use the latest camera state.
+    function acknowledge() {
+      const mode = currentMode;
+      const gl = renderer.getContext();
+      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+      if (!fence) return notify('frame');
+      gl.flush();
+      const check = () => {
+        if (signal.aborted || gl.isContextLost()) return;
+        if (gl.clientWaitSync(fence,0,0) === gl.TIMEOUT_EXPIRED) {
+          setTimeout(check,4);
+          return;
+        }
+        gl.deleteSync(fence);
+        notify('frame',mode);
+      };
+      setTimeout(check,0);
+    }
+
+    function dispose() {
+      abortCtrl.abort();
+      for (const {rt,tex} of environments.values()) {rt.dispose();tex.dispose();}
+      pmrem.dispose();
+      bloomPass?.dispose();
+      outputPass?.dispose();
+      composer?.dispose();
+      renderer.dispose();
+    }
+
+    async function boot(bytes) {
+      let gltf, streaming = !!bytes;
+      if (streaming) {
+        gltf = await gltfLoader.parseAsync(bytes,modelBase);
+      } else {
+        const loader = new GLTFLoader();
+        // Image elements support blob: images under the site's existing CSP.
+        loader.register(parser => {
+          parser.textureLoader = new THREE.TextureLoader();
+          return {name:'LocalImageLoader'};
+        });
+        gltf = await loader.loadAsync(original);
+      }
+      if (signal.aborted) return;
+      const root = gltf.scene;
+      const seenMats = new Set();
+      root.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const mat = obj.material;
+        const mName = (mat && mat.name) || '';
+        const isGlass = mName.includes('Glass_Transparent');
+        obj.castShadow = !isGlass && !mName.includes('LED_') && !mName.includes('Om_Plaque');
+        obj.receiveShadow = !isGlass;
+
+        if (mat && !seenMats.has(mat)) {
+          seenMats.add(mat);
+          mat.onBeforeCompile = useShopLighting;
+          if (isGlass) {
+            mat.transparent = true;
+            mat.opacity = 0.13;
+            mat.depthWrite = false;
+            mat.roughness = 0.04;
+            mat.metalness = 0.06;
+            mat.side = THREE.DoubleSide;
+            mat.envMapIntensity = 1.45;
+          } else if (mName === 'Om_Plaque_Glow') {
+            mat.transparent = true;
+            mat.alphaTest = 0.05;
+            mat.side = THREE.DoubleSide;
+            emissiveMats.om.push(mat);
+          } else if (mName === 'Gold_Halo_Acrylic') {
+            emissiveMats.halo.push(mat);
+          } else if (mName.startsWith('LED_')) {
+            emissiveMats.led.push(mat);
+          } else if (mat.isMeshStandardMaterial) {
+            mat.envMapIntensity = mName.includes('Gold') ? 1.15 : mName.includes('ACP') ? 0.95 : 0.72;
+          }
+          if (mat.map) mat.map.anisotropy = 8;
+        }
+      });
+
+      await batchBuilding(root);
+      if (signal.aborted) return;
+      scene.add(root);
+      renderer.shadowMap.needsUpdate = true;
+      // Bound the initial wait for the environment on slow connections.
+      // Keep the shader inputs stable until the first frame has been drawn.
+      const active = requested;
+      if (pending.has(active)) {
+        await Promise.race([pending.get(active),new Promise(done => setTimeout(done,240))]);
+      }
+      applyTheme(requested);
+      if (signal.aborted) return;
+      await compileScene();
+      if (signal.aborted) return;
+      renderScene();
+      ready = true;
+      notify('ready');
+      if (currentMode !== requested || (!scene.environment && (pending.has(requested) || environments.has(requested)))) {
+        updateLighting().catch(error=>console.warn('Lighting could not be updated',error));
+      }
+      if (streaming) {
+        const {completed,total} = await loadTextures(seenMats,renderer,invalidate);
+        notify('textures',completed+'/'+total);
+      }
+    }
+
+    ensureEnv(currentMode);
+    return function receive({type,value}) {
+      if (type === 'dispose') return dispose();
+      if (signal.aborted) return;
+      if (type === 'build') return boot(value);
+      if (type === 'theme') {
+        requested = value;
+        ensureEnv(value);
+        return updateLighting();
+      }
+      if (type === 'frame') {
+        syncView(value);
+        if (ready && !compiling) {
+          renderScene();
+          acknowledge();
+        } else notify('frame');
+      }
+    };
+}
+
+if (typeof document === 'undefined') {
+  const notify = (type,value) => self.postMessage({type,value});
+  let receive;
+  self.onmessage = async ({data}) => {
+    try {
+      if (data.type === 'init') receive = createStore(data.value,notify);
+      else await receive(data);
+    } catch (err) {
+      console.error('Store worker:',err);
+      notify('fallback');
+    }
+  };
+}

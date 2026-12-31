@@ -206,8 +206,11 @@ const staticHtmlCache = new Map();
 const startupAssets = new Set([
   '/sd-garments-3d/index.html',
   '/sd-garments-3d/vendor/three/store-engine.min.js',
+  '/sd-garments-3d/vendor/three/store-controls.min.js',
   '/sd-garments-3d/scene/buildStore.js',
   '/sd-garments-3d/scene/batch.js',
+  '/sd-garments-3d/scene/stream.js',
+  '/sd-garments-3d/scene/render.js',
   '/sd-garments-3d/assets/fonts/sd_main.json',
   '/sd-garments-3d/assets/fonts/sd_kids.json',
   '/assets/css/ai-support.css',
@@ -8682,6 +8685,10 @@ async function appHandler(req, res) {
     if (fs.existsSync(videoFile)) {
       return serveVideoWithRange(req, res, videoFile);
     }
+  }
+
+  if (pathname.startsWith('/sd-garments-3d/stream/')) {
+    return require('./lib/store-3d.cjs')(req,res,pathname);
   }
 
   // Check local files

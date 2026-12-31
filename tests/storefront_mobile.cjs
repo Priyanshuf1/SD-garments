@@ -14,7 +14,7 @@ async function verify() {
     : process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'alleyrich-hero-'));
   const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', '--no-first-run',
-    '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-networking',
+    process.env.STORE_SOFTWARE_GL === '1' ? '--use-angle=swiftshader' : '--enable-gpu', '--enable-unsafe-swiftshader', '--disable-background-networking',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
     '--user-data-dir=' + profile, 'about:blank'], {stdio: 'ignore', windowsHide: true});
   let socket;
@@ -127,7 +127,7 @@ async function verify() {
     assert.equal(await evaluate("getComputedStyle("+viewer+".querySelector('#stage')).touchAction"),'pan-y');
     await until("((stage)=>stage.width/stage.clientWidth > 1)("+viewer+".querySelector('#stage'))");
     const density = await evaluate("((stage)=>stage.width / stage.clientWidth)("+viewer+".querySelector('#stage'))");
-    assert.ok(density > 1 && density <= 1.5, 'mobile render density '+density);
+    assert.ok(Math.abs(density-2) < 0.01, 'mobile render density '+density);
     const zoom = key => evaluate("((s)=>{s.dispatchEvent(new KeyboardEvent('keydown',{key:'"+key+"'}));return parseInt(s.getAttribute('aria-description'))})("+viewer+".querySelector('#stage'))");
     assert.equal(await zoom('-'),100);
     assert.ok(await zoom('+')>100);
@@ -180,8 +180,14 @@ async function verify() {
     assert.ok(Math.abs(await evaluate('scrollY')-start)<5,'Dragging should stay on the model');
     assert.equal(await getZoom(),100);
     console.log('PASS wheel scroll before and after zoom, Ctrl-wheel, vertical swipe, pinch and horizontal drag');
+    const count = Object.keys(require('../sd-garments-3d/models/store-index.json').files).length;
+    await until(stage+".dataset.textures === '"+count+"/"+count+"'");
     await evaluate(viewer+".querySelector('#btn-theme').click()");
     assert.equal(await evaluate(viewer+".querySelector('#btn-theme').textContent"),'Day');
+    await until(stage+".dataset.mode === 'night'");
+    await evaluate(viewer+".querySelector('#btn-theme').click()");
+    await until(stage+".dataset.mode === 'day'");
+    console.log('PASS complete textures and day/night/day rendering');
     await evaluate(viewer+".querySelector('#stage').dispatchEvent(new KeyboardEvent('keydown',{key:'Home'}))");
     console.log('PASS storefront model, mobile scroll policy, lighting and review title');
     const reel = "document.querySelector('#review-canvas-container')";

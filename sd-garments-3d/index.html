@@ -5,14 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SD Garments — 3D Storefront</title>
   <link rel="icon" href="data:," />
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "./vendor/three/build/three.module.js",
-        "three/examples/jsm/": "./vendor/three/examples/jsm/"
-      }
-    }
-  </script>
+  <link rel="preload" as="fetch" href="./stream/c5a8d0547ade4fc4/structure.glb" crossorigin>
+  <link rel="modulepreload" href="./vendor/three/store-controls.min.js?v=1">
+  <link rel="preload" href="./vendor/three/store-engine.min.js?v=blender1" as="script" crossorigin>
+  <link rel="preload" href="./view-tall.webp?v=1" as="image" media="(aspect-ratio < 1.35)">
+  <link rel="preload" href="./view-wide.webp?v=1" as="image" media="(min-aspect-ratio: 1.35)">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -88,9 +85,12 @@
 
     .loading {
       position: fixed; inset: 0; z-index: 6;
-      background: #8ca4bc url('./blender-preview.webp') center / cover no-repeat;
+      background: #a7b8ce url('./view-tall.webp?v=1') center / cover no-repeat;
       pointer-events: none;
       transition: opacity 0.45s ease;
+    }
+    @media (min-aspect-ratio: 1.35) {
+      .loading { background-image: url('./view-wide.webp?v=1'); }
     }
     .loading.done { opacity: 0; }
     @media (max-width: 768px) {
@@ -115,15 +115,8 @@
   <button id="btn-theme" type="button" aria-label="Toggle day and night lighting">Night</button>
 
   <script type="module">
-    import * as THREE from 'three';
-    import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-    import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-    import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
-    import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-    import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-    import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-    import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-
+    import * as THREE from './vendor/three/store-controls.min.js?v=1';
+    const { OrbitControls } = THREE;
     const canvas = document.getElementById('stage');
     const themeBtn = document.getElementById('btn-theme');
     const loadingEl = document.getElementById('loading');
@@ -132,23 +125,10 @@
     const abortCtrl = new AbortController();
     const { signal } = abortCtrl;
 
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const modelBase = './stream/c5a8d0547ade4fc4/';
     const pixelRatio = () => Math.min(window.devicePixelRatio, 2);
-    renderer.setPixelRatio(pixelRatio());
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = true;
-    // The building and sun are static; bake shadows once instead of every frame.
-    renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.98;
-
-    const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0x9cb0c4, 34, 96);
-
-    const camera = new THREE.PerspectiveCamera(35, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 180);
-    const controls = new OrbitControls(camera, renderer.domElement);
+    const camera = new THREE.PerspectiveCamera(35, innerWidth / Math.max(1,innerHeight),0.1,180);
+    const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = !prefersReducedMotion;
     controls.dampingFactor = 0.08;
     controls.enableRotate = true;
@@ -197,111 +177,25 @@
     }
 
     const shouldAutoRotate = !prefersReducedMotion;
+    let interacting = false;
     controls.autoRotate = shouldAutoRotate;
     controls.autoRotateSpeed = 1.15;
     let resumeTimer = null;
     let userMoved = false;
     controls.addEventListener('start', () => {
+      interacting = true;
       userMoved = true;
       if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
       controls.autoRotate = false;
     });
     controls.addEventListener('end', () => {
+      if (!interacting) return;
+      interacting = false;
       if (!shouldAutoRotate) return;
       if (resumeTimer) clearTimeout(resumeTimer);
-      resumeTimer = setTimeout(() => { controls.autoRotate = true; }, 2800);
+      resumeTimer = setTimeout(() => { controls.autoRotate = true; invalidate(); }, 2800);
     });
 
-    const composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.0, 0.34, 1.10);
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
-
-    const hdrLoader = new HDRLoader();
-    const texLoader = new THREE.TextureLoader();
-    const gltfLoader = new GLTFLoader();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    pmrem.compileEquirectangularShader();
-
-    let envDayRT = null, envDayTex = null, envNightRT = null, envNightTex = null;
-    let envNightPromise = null;
-    const loadHDR = (file) => new Promise((res, rej) => {
-      hdrLoader.load('./assets/scanned/' + file, (tex) => {
-        tex.mapping = THREE.EquirectangularReflectionMapping;
-        res({ tex, rt: pmrem.fromEquirectangular(tex) });
-      }, undefined, rej);
-    });
-    function ensureNightEnv() {
-      if (envNightRT) return Promise.resolve();
-      return (envNightPromise ??= loadHDR('env_night.hdr').then((nightEnv) => {
-        envNightTex = nightEnv.tex;
-        envNightRT = nightEnv.rt;
-        if (currentMode === 'night') {
-          scene.environment = envNightRT.texture;
-          scene.background = envNightTex;
-          composer.render();
-        }
-      }).catch(() => { envNightPromise = null; }));
-    }
-
-    const aspDiff = texLoader.load('./assets/scanned/asphalt_02_diff.jpg');
-    aspDiff.colorSpace = THREE.SRGBColorSpace;
-    const aspNor = texLoader.load('./assets/scanned/asphalt_02_nor.jpg');
-    const aspRough = texLoader.load('./assets/scanned/asphalt_02_rough.jpg');
-    for (const t of [aspDiff, aspNor, aspRough]) {
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.repeat.set(22, 22);
-      t.anisotropy = 8;
-    }
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(140, 140),
-      new THREE.MeshStandardMaterial({
-        color: 0xa4a09a, map: aspDiff, normalMap: aspNor, normalScale: new THREE.Vector2(0.85, 0.85),
-        roughnessMap: aspRough, roughness: 0.94, metalness: 0.02,
-      })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.02;
-    ground.receiveShadow = true;
-    scene.add(ground);
-
-    const hemi = new THREE.HemisphereLight(0xc8dcf2, 0x5c544c, 0.42);
-    scene.add(hemi);
-
-    const sun = new THREE.DirectionalLight(0xfff2d8, 2.85);
-    sun.position.set(10.5, 14.5, 12.0);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 1; sun.shadow.camera.far = 52;
-    const d = 13.5;
-    sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
-    sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
-    sun.shadow.bias = -0.00035; sun.shadow.normalBias = 0.024;
-    scene.add(sun);
-
-    const fillL = new THREE.DirectionalLight(0xd4e6fa, 0.50);
-    fillL.position.set(-12, 8, 6);
-    scene.add(fillL);
-
-    const wingLights = [];
-    const addWingLights = (rotY) => {
-      const g = new THREE.Group(); g.rotation.y = rotY; scene.add(g);
-      const alc = new THREE.PointLight(0xffd27a, 1.8, 4.6, 1.5);
-      alc.position.set(-2.03, 2.66, 3.85); g.add(alc);
-      wingLights.push({ l: alc, day: 1.8, night: 5.2 });
-      const intL = new THREE.PointLight(0xfff0d4, 2.1, 7.2, 1.4);
-      intL.position.set(1.15, 2.75, 2.95); g.add(intL);
-      wingLights.push({ l: intL, day: 2.1, night: 5.6 });
-      const spill = new THREE.PointLight(0xffd286, 0.0, 9.2, 1.5);
-      spill.position.set(0.0, 4.55, 5.85); g.add(spill);
-      wingLights.push({ l: spill, day: 0.0, night: 3.8 });
-    };
-    addWingLights(0);
-    addWingLights(-Math.PI / 2);
-    addWingLights(Math.PI / 2);
-
-    const emissiveMats = { halo: [], led: [], om: [] };
     let currentMode = new URLSearchParams(location.search).get('mode') === 'night' ? 'night' : 'day';
 
     function frameInitialView(keepPose = false) {
@@ -332,41 +226,10 @@
       currentMode = mode === 'night' ? 'night' : 'day';
       const isNight = currentMode === 'night';
       themeBtn.textContent = isNight ? 'Day' : 'Night';
-      document.body.classList.toggle('night', isNight);
+      if (!ready) document.body.classList.toggle('night', isNight);
       document.body.style.background = isNight ? '#0b0e16' : '#8ca4bc';
-      scene.fog.color.setHex(isNight ? 0x0b0f18 : 0x9cb0c4);
-      scene.fog.near = isNight ? 28 : 38;
-      scene.fog.far = isNight ? 88 : 112;
-
-      if (isNight) {
-        if (envNightRT) scene.environment = envNightRT.texture;
-        if (envNightTex) scene.background = envNightTex;
-        else ensureNightEnv();
-        scene.environmentIntensity = 0.28;
-        sun.intensity = 0.16; sun.color.setHex(0x88a8dc);
-        hemi.intensity = 0.12; fillL.intensity = 0.08;
-        renderer.toneMappingExposure = 1.08;
-        bloomPass.strength = 0.24;
-      } else {
-        if (envDayRT) scene.environment = envDayRT.texture;
-        if (envDayTex) scene.background = envDayTex;
-        scene.environmentIntensity = 0.92;
-        sun.intensity = 2.85; sun.color.setHex(0xfff2d8);
-        hemi.intensity = 0.42; fillL.intensity = 0.50;
-        renderer.toneMappingExposure = 0.98;
-        bloomPass.strength = 0.0;
-      }
-      for (const wl of wingLights) wl.l.intensity = isNight ? wl.night : wl.day;
-      for (const mat of emissiveMats.halo) {
-        mat.emissive.setHex(0xffc966);
-        mat.emissiveIntensity = isNight ? 3.2 : 0.0;
-      }
-      for (const mat of emissiveMats.led) {
-        mat.emissiveIntensity = isNight ? 3.4 : 1.3;
-      }
-      for (const mat of emissiveMats.om) {
-        mat.emissiveIntensity = isNight ? 2.6 : 1.1;
-      }
+      send('theme',currentMode);
+      invalidate();
     }
 
     const resetView = () => {
@@ -401,118 +264,155 @@
       const w = window.innerWidth, h = Math.max(1, window.innerHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(pixelRatio());
-      renderer.setSize(w, h);
-      composer.setSize(w, h);
-      bloomPass.resolution.set(w, h);
       frameInitialView(userMoved);
       describeZoom();
+      invalidate();
     }
     window.addEventListener('resize', syncSize, { signal, passive: true });
 
-    let rafId = 0;
-    let visible = true;
-    let ready = false;
+    let rafId = 0, previous = 0, resumeScroll = 0, scrollTimer;
+    let visible = !('IntersectionObserver' in window), ready = false, dirty = true;
     function schedule() {
-      if (ready && visible && !document.hidden && !rafId) rafId = requestAnimationFrame(animate);
+      if (ready && !drawing && visible && !document.hidden && !signal.aborted && !rafId) {
+        rafId = requestAnimationFrame(animate);
+      }
     }
-    function animate() {
+    function invalidate() { dirty = true; schedule(); }
+    function stop() {
+      cancelAnimationFrame(rafId);
+      clearTimeout(scrollTimer);
+      rafId = previous = 0;
+    }
+    function animate(now) {
       rafId = 0;
-      if (!visible || document.hidden) return;
-      controls.update();
-      composer.render();
-      schedule();
+      if (!visible || document.hidden || !ready) return;
+      if (now < resumeScroll && !interacting) {
+        clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(schedule,resumeScroll-now+1);
+        return;
+      }
+      const elapsed = now-previous;
+      if (elapsed < 15) {schedule(); return;}
+      previous = now;
+      const changed = controls.update(Math.min(elapsed/1000,0.06));
+      if ((dirty || changed) && !drawing) {
+        drawing = true;
+        dirty = false;
+        send('frame',view());
+      }
+      if (!drawing && (changed || controls.autoRotate)) schedule();
     }
+    controls.addEventListener('change',invalidate);
+    try {
+      window.parent.addEventListener('scroll',() => {
+        if (visible) resumeScroll = performance.now()+105;
+      },{passive:true,signal});
+    } catch {}
+    let observer;
     if ('IntersectionObserver' in window) {
-      const observer = new IntersectionObserver(([entry]) => {
-        visible = entry.isIntersecting;
-        if (visible) schedule();
-        else if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-      });
+      observer = new IntersectionObserver(entries => {
+        const last = entries[entries.length-1];
+        visible = last.isIntersecting && last.intersectionRatio >= 0.16;
+        if (visible) invalidate(); else stop();
+      },{threshold:[0,0.16]});
       observer.observe(canvas);
-      window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
     }
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) schedule();
-      else if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-    }, { signal });
+      if (document.hidden) stop(); else invalidate();
+    },{signal});
+    window.addEventListener('pageshow',invalidate,{signal});
+    function view() {
+      return {
+        width:Math.max(1,innerWidth), height:Math.max(1,innerHeight), dpr:pixelRatio(),
+        position:camera.position.toArray(), rotation:camera.quaternion.toArray()
+      };
+    }
 
-    window.addEventListener('pagehide', () => {
+    let drawing = false, worker, receive;
+    function send(type,value,transfer = []) {
+      if (worker) worker.postMessage({type,value},transfer);
+      else return receive?.({type,value});
+    }
+    function notify(type,value) {
+      if (signal.aborted) return;
+      if (type === 'frame') {
+        drawing = false;
+        if (value && canvas.dataset.mode !== value) {
+          canvas.dataset.mode = value;
+          document.body.classList.toggle('night',value === 'night');
+        }
+        if (dirty || controls.autoRotate || controls.enableDamping) schedule();
+      } else if (type === 'ready') {
+        ready = true;
+        loadingEl.classList.add('done');
+        invalidate();
+      } else if (type === 'textures') canvas.dataset.textures = value;
+      else if (type === 'lost') {
+        ready = drawing = false;
+        stop();
+        loadingEl.classList.remove('done');
+      } else if (type === 'invalidate') invalidate();
+      else if (type === 'fallback') fallback();
+    }
+    function fallback() {
+      if (signal.aborted) return;
+      // A transferred canvas cannot be reclaimed. Retry just this iframe
+      // once using the same renderer on browsers without worker WebGL.
+      const url = new URL(location.href);
+      if (!url.searchParams.has('compat')) {
+        url.searchParams.set('compat','1');
+        url.searchParams.set('mode',currentMode);
+        location.replace(url);
+      } else {
+        themeBtn.hidden = true;
+        canvas.setAttribute('aria-label','SD Garments storefront. Interactive view unavailable.');
+      }
+    }
+    window.addEventListener('pagehide', event => {
+      stop();
+      if (event.persisted) return;
+      observer?.disconnect();
       abortCtrl.abort();
-      if (resumeTimer) clearTimeout(resumeTimer);
-      if (rafId) cancelAnimationFrame(rafId);
-      envDayRT?.dispose();
-      envNightRT?.dispose();
-      envDayTex?.dispose();
-      envNightTex?.dispose();
+      clearTimeout(resumeTimer);
       controls.dispose();
-      pmrem.dispose();
-      composer.dispose?.();
-      renderer.dispose();
-    }, { once: true });
+      worker?.terminate();
+      receive?.({type:'dispose'});
+    },{signal});
 
     async function boot() {
       frameInitialView(false);
       controls.saveState();
       describeZoom();
-      const firstHdr = currentMode === 'night' ? 'env_night.hdr' : 'env_day_2k.hdr';
-      const [firstEnv, gltf] = await Promise.all([
-        loadHDR(firstHdr),
-        gltfLoader.loadAsync('./models/sd_garments_3sided_photoreal.glb'),
-      ]);
-      if (currentMode === 'night') { envNightTex = firstEnv.tex; envNightRT = firstEnv.rt; }
-      else { envDayTex = firstEnv.tex; envDayRT = firstEnv.rt; }
-
-      const root = gltf.scene;
-      const seenMats = new Set();
-      root.traverse((obj) => {
-        if (!obj.isMesh) return;
-        const mat = obj.material;
-        const mName = (mat && mat.name) || '';
-        const isGlass = mName.includes('Glass_Transparent');
-        obj.castShadow = !isGlass && !mName.includes('LED_') && !mName.includes('Om_Plaque');
-        obj.receiveShadow = !isGlass;
-
-        if (mat && !seenMats.has(mat)) {
-          seenMats.add(mat);
-          if (isGlass) {
-            mat.transparent = true;
-            mat.opacity = 0.13;
-            mat.depthWrite = false;
-            mat.roughness = 0.04;
-            mat.metalness = 0.06;
-            mat.side = THREE.DoubleSide;
-            mat.envMapIntensity = 1.45;
-          } else if (mName === 'Om_Plaque_Glow') {
-            mat.transparent = true;
-            mat.alphaTest = 0.05;
-            mat.side = THREE.DoubleSide;
-            emissiveMats.om.push(mat);
-          } else if (mName === 'Gold_Halo_Acrylic') {
-            emissiveMats.halo.push(mat);
-          } else if (mName.startsWith('LED_')) {
-            emissiveMats.led.push(mat);
-          } else if (mat.isMeshStandardMaterial) {
-            mat.envMapIntensity = mName.includes('Gold') ? 1.15 : mName.includes('ACP') ? 0.95 : 0.72;
-          }
-          if (mat.map) mat.map.anisotropy = 8;
-        }
-      });
-
-      scene.add(root);
       applyTheme(currentMode);
-      renderer.shadowMap.needsUpdate = true;
-      composer.render();
-      ready = true;
-      loadingEl.classList.add('done');
-      schedule();
-      if (currentMode === 'day') {
-        setTimeout(() => { ensureNightEnv(); }, 1500);
+      const base = new URL('./',location.href).href;
+      const model = fetch(modelBase+'structure.glb',{signal})
+        .then(res => res.ok ? res.arrayBuffer() : null).catch(() => null);
+      const options = {
+        mode:currentMode, view:view(), base, modelBase:new URL(modelBase,base).href,
+        original:new URL('./models/sd_garments_3sided_photoreal.glb',base).href
+      };
+      const canTransfer = canvas.transferControlToOffscreen && window.Worker &&
+          window.createImageBitmap && !new URLSearchParams(location.search).has('compat');
+      if (canTransfer) {
+        worker = new Worker('./scene/render.js?v=1',{type:'module'});
+        worker.onmessage = ({data}) => notify(data.type,data.value);
+        worker.onerror = fallback;
+        options.canvas = canvas.transferControlToOffscreen();
+        send('init',options,[options.canvas]);
+      } else {
+        const {createStore} = await import('./scene/render.js?v=1');
+        if (signal.aborted) return;
+        receive = createStore({...options,canvas,mode:currentMode,view:view()},notify);
       }
+      let bytes = await model;
+      if (!bytes || bytes.byteLength < 20 || new DataView(bytes).getUint32(0,true) !== 0x46546c67) bytes = null;
+      if (signal.aborted) return;
+      if (!bytes && worker) return fallback();
+      await send('build',bytes,bytes ? [bytes] : []);
     }
-
-    boot().catch((err) => {
-      console.error('3D storefront load failed:', err);
+    boot().catch(error => {
+      console.error('3D storefront load failed:',error);
+      fallback();
     });
   </script>
 </body>

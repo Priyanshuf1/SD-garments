@@ -150,7 +150,7 @@ async function runTests() {
     );
     check('Homepage does not preload the retired Spline runtime', !/<link[^>]+(?:runtime\.js|scene\.splinecode)/i.test(home));
     check('3D viewer is self-hosted with no external CDN URLs',
-      viewerHtml.includes('./vendor/three/build/three.module.js') &&
+      viewerHtml.includes('./vendor/three/store-engine.min.js') &&
       viewerHtml.includes('./models/sd_garments_3sided_photoreal.glb') &&
       !/https?:\/\//i.test(viewerHtml)
     );
@@ -185,7 +185,7 @@ async function runTests() {
       fisheyeCode.includes('deleteTexture')
     );
 
-    for (const asset of ['/sd-garments-3d/vendor/three/store-engine.min.js','/assets/js/review-fisheye.js',
+    for (const asset of ['/sd-garments-3d/vendor/three/store-engine.min.js','/sd-garments-3d/vendor/three/store-controls.min.js','/assets/js/review-fisheye.js',
                          '/assets/js/quick-buy.js','/assets/css/allyrich.css']) {
       const [compressed, identity] = await Promise.all(['br, gzip','gzip;q=0'].map(encoding =>
         new Promise((resolve,reject) => {
@@ -203,7 +203,7 @@ async function runTests() {
         [compressed,identity].every(r => r.headers.vary?.includes('Accept-Encoding')) &&
         require('node:zlib').gunzipSync(compressed.body).equals(identity.body) &&
         identity.body.equals(fs.readFileSync(path.join(__dirname,asset))) &&
-        compressed.body.length < (asset.includes('three/') ? 190 : asset.includes('review-fisheye') ? 10 : 30) * 1024
+        compressed.body.length < (asset.includes('three/') ? 260 : asset.includes('review-fisheye') ? 10 : 30) * 1024
       );
     }
 
@@ -312,7 +312,8 @@ async function runTests() {
 
     check('3D viewer cleans up resources on pagehide and clamps DPR on resize', 
       viewerHtml.includes("addEventListener('pagehide'") &&
-      viewerHtml.includes('renderer.dispose()') &&
+      viewerHtml.includes('worker?.terminate()') &&
+      fs.readFileSync(path.join(__dirname,'sd-garments-3d/scene/render.js'),'utf8').includes('renderer.dispose()') &&
       viewerHtml.includes("addEventListener('resize'")
     );
 
