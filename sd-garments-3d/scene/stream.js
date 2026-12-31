@@ -1,4 +1,4 @@
-import * as THREE from '../vendor/three/store-engine.min.js?v=blender1';
+import * as THREE from '../vendor/three/store-engine.min.js?v=blender2';
 const {mergeGeometries} = THREE;
 
 // The initial glTF has the complete mesh and original materials. Start each

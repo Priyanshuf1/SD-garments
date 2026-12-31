@@ -155,7 +155,8 @@ async function runTests() {
       !/https?:\/\//i.test(viewerHtml)
     );
     check('3D viewer caps pixelRatio and honors prefers-reduced-motion',
-      viewerHtml.includes('Math.min(window.devicePixelRatio, 2)') &&
+      viewerHtml.includes('Math.min(3,Math.max(window.devicePixelRatio,1.5)') &&
+      viewerHtml.includes('1900000 / Math.max(1, innerWidth * innerHeight)') &&
       viewerHtml.includes('prefers-reduced-motion: reduce')
     );
     const viewerRes = await get('/sd-garments-3d/index.html');

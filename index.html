@@ -13,7 +13,11 @@
       ALLEYRICH | High-End Streetwear &amp; Apparel
     </title><meta name="description" content="Explore ALLEYRICH: high-end streetwear, tailored baggy pants, boxy oversized silhouettes, and architectural aesthetic drops. Free shipping in India.">
 <link rel="canonical" href="https://alleyrich.com/">
-    <!-- High-Performance Edge Preloads for 3D Hero and Fisheye Review Slider -->
+    <!-- Fetch only the matching storefront view, at a lower priority than the hero. -->
+    <link rel="preload" as="image" fetchpriority="low" href="/sd-garments-3d/view-tall.webp?v=cycles1"
+          media="(width < 392px), (width < 513px) and (aspect-ratio < 567/1000)">
+    <link rel="preload" as="image" fetchpriority="low" href="/sd-garments-3d/view-wide.webp?v=cycles1"
+          media="(min-width: 513px), (min-width: 392px) and (min-aspect-ratio: 567/1000)">
     <link rel="preload" href="/assets/photo-pending.svg" as="image"><link rel="shortcut icon" href="/assets/ar-logo.png">
       <link rel="apple-touch-icon" href="/assets/ar-logo.png"><meta property="og:type" content="website">
 <meta property="og:title" content="ALLEYRICH | High-End Streetwear &amp; Apparel">
@@ -652,7 +656,7 @@
 <section id="sd-garments-showcase" class="store-section">
   <iframe
     id="sd-garments-iframe"
-    src="/sd-garments-3d/index.html?v=store3d14"
+    src="/sd-garments-3d/index.html?v=store3d15"
     title="SD Garments 3D Storefront"
     loading="lazy"
     allow="fullscreen"

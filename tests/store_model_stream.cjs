@@ -74,6 +74,14 @@ async function run() {
       assert.match(asset.headers['cache-control'],/immutable/);
       assert.ok(asset.body.equals(old.read(image.bufferView)),image.name);
     }
+    const lighting = await fetchPart('ambient-v1.bin','gzip');
+    assert.equal(lighting.status,200);
+    assert.equal(lighting.headers['content-type'],'application/octet-stream');
+    assert.equal(lighting.headers['content-encoding'],'gzip');
+    const volume = gunzipSync(lighting.body);
+    assert.equal(volume.length,192*128*192);
+    assert.ok(volume.some(n=>n>128) && volume.some(n=>n===0));
+    assert.ok(volume.equals((await fetchPart('ambient-v1.bin')).body));
     assert.equal((await fetchPart('missing.jpg')).status,404);
     assert.equal((await fetchPart('structure.glb','gzip','POST')).status,405);
     console.log('PASS',old.model.accessors.length,'exact geometry references,',old.model.images.length,

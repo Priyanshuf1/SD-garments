@@ -1,5 +1,5 @@
-import * as THREE from '../vendor/three/store-engine.min.js?v=blender1';
-import { progressiveLoader, batchBuilding, loadImage } from './stream.js?v=1';
+import * as THREE from '../vendor/three/store-engine.min.js?v=blender2';
+import { progressiveLoader, batchBuilding, loadImage } from './stream.js?v=2';
 const { GLTFLoader, HDRLoader, EffectComposer, RenderPass, UnrealBloomPass, OutputPass } = THREE;
 
 // This same renderer runs on the main thread when OffscreenCanvas is unavailable.
@@ -19,13 +19,13 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMapping = THREE.AgXToneMapping;
     renderer.toneMappingExposure = 0.98;
 
     const scene = new THREE.Scene();
     scene.fog = new THREE.Fog(0x9cb0c4, 34, 96);
 
-    const camera = new THREE.PerspectiveCamera(35, width / Math.max(1, height), 0.1, 180);
+    const camera = new THREE.PerspectiveCamera(view.fov, width / Math.max(1, height), 0.25, 180);
 
     function syncView(v) {
       if (width !== v.width || height !== v.height || renderer.getPixelRatio() !== v.dpr) {
@@ -36,6 +36,8 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
         composer?.setPixelRatio(v.dpr);
         composer?.setSize(width,height);
       }
+      // Lens shift keeps the verticals parallel just like Cam_3Q_FrontRight.
+      camera.setViewOffset(width,height,0,-height*v.shift,width,height);
       camera.position.fromArray(v.position);
       camera.quaternion.fromArray(v.rotation);
       camera.updateMatrixWorld();
@@ -135,14 +137,14 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(0xfff2d8, 2.10);
-    sun.position.set(10.5, 14.5, 12.0);
+    sun.position.set(6.23,12.86,14.0);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 1; sun.shadow.camera.far = 52;
-    const d = 13.5;
+    const d = 9.75;
     sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
     sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
-    sun.shadow.bias = -0.00035; sun.shadow.normalBias = 0.024;
+    sun.shadow.bias = -0.00012; sun.shadow.normalBias = 0.009;
     scene.add(sun);
 
     const fillL = new THREE.DirectionalLight(0xd4e6fa, 0.38);
@@ -154,7 +156,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       const g = new THREE.Group(); g.rotation.y = rotY; scene.add(g);
       const alc = new THREE.PointLight(0xffd27a, 1.8, 4.6, 1.5);
       alc.position.set(-2.03, 2.66, 3.85); g.add(alc);
-      wingLights.push({ l: alc, day: 1.35, night: 5.2 });
+      wingLights.push({ l: alc, day: 0.68, night: 3.4 });
       const intL = new THREE.PointLight(0xfff0d4, 2.1, 7.2, 1.4);
       intL.position.set(1.15, 2.75, 2.95); g.add(intL);
       wingLights.push({ l: intL, day: 1.65, night: 5.6 });
@@ -178,12 +180,112 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
         }
       }`
     );
-    function useShopLighting(shader) {
-      shader.uniforms.storeLightCount = {value:wingLights.length};
-      shader.fragmentShader = 'uniform int storeLightCount;\n' +
-        shader.fragmentShader.replace('#include <lights_fragment_begin>',shopLighting);
+    // Values from the original Blender material graphs. The glTF exporter
+    // connects the source images directly, bypassing these tint and roughness nodes.
+    // Each tuple holds roughness scale, bias, saturation, value and linear RGB tint.
+    const finishes = {
+      ACP_Upper:[.60,.16], ACP_Lower:[.65,.18], ACP_Pillar:[.68,.18], ACP_Rear_Wall:[.66,.18],
+      Gold_Champagne_Letters:[.48,.08], Gold_Monogram:[.58,.12], Gold_Alcove_Frame:[.62,.14],
+      Gold_Alcove_Wall:[.72,.16,1.34,.86,[1.1,.86,.44]],
+      Concrete_Step_Tread:[.95,.06,.55,1.58,[1.04,.98,.88]],
+      Concrete_Step_Riser:[1,.08,.55,1.18,[1,.96,.87]],
+      Concrete_Sidewalk:[1,.08,.65,1.28,[1.04,.98,.88]],
+      Granite_Dark_Sill:[.52,.08,.55,.62], Solar_Monocrystalline:[1,0,.8,.64],
+      Interior_Marble_Floor:[.45,.06,.75,.95,[1.04,.96,.84]],
+      Interior_Warm_Plaster:[1,0,.35,.92,[1.02,.97,.90]],
+      Teak_Counter_Wood:[.72,.12,1,1,[1.05,.8,.56]],
+      Oak_Fluted_Slat:[.78,.10,.85,.92,[1.04,.94,.78]],
+      Mahogany_Focal_Wood:[.65,.12,1,1,[.75,.28,.18]],
+      Asphalt_Road:[1.05,.06,.65,.92]
+    };
+    const fabrics = {
+      cloth_red:[.58,.14,.16],cloth_navy:[.10,.16,.30],cloth_cream:[.82,.76,.66],
+      cloth_teal:[.12,.38,.42],cloth_mustard:[.68,.48,.14],cloth_pink:[.70,.32,.46],
+      cloth_maroon:[.42,.08,.14],cloth_emerald:[.09,.34,.24],cloth_royal:[.14,.24,.56],
+      Boy_Olive_Shorts:[.45,.46,.36],Boy_Black_Polo:[.06,.065,.075],
+      Boy_Denim_Jeans:[.56,.68,.84],Girl_Cream_Bodice:[.94,.88,.78]
+    };
+
+    // One trilinear lookup per fragment. This field follows the building, so
+    // the soft contact shadows do not flicker or disappear near screen edges.
+    function occlusionTexture(bytes,w,h,d) {
+      const t = new THREE.Data3DTexture(bytes,w,h,d);
+      t.format = THREE.RedFormat;
+      t.minFilter = t.magFilter = THREE.LinearFilter;
+      t.needsUpdate = true;
+      return t;
     }
-    ground.material.onBeforeCompile = useShopLighting;
+    const ambient = {value:occlusionTexture(new Uint8Array([0]),1,1,1)};
+    fetch(modelBase+'ambient-v1.bin',{signal}).then(async res => {
+      if (!res.ok) return;
+      const data = new Uint8Array(await res.arrayBuffer());
+      if (signal.aborted || data.length !== 192*128*192) return;
+      ambient.value.dispose();
+      ambient.value = occlusionTexture(data,192,128,192);
+      invalidate();
+    }).catch(() => { /* The unmodified scene remains usable offline. */ });
+
+    function useShopLighting(shader) {
+      const [scale=1,bias=0,saturation=1] = finishes[this.name] || [];
+      shader.uniforms.storeFinish = {value:new THREE.Vector3(scale,bias,saturation)};
+      shader.uniforms.storeSurface = {value:this.name === 'ACP_Pillar_Rusted_Right' ? 1 :
+        this.name === 'Soffit_Dark' ? 2 : this.name.includes('Glass_Transparent') ? 3 : 0};
+      shader.uniforms.storeAmbient = ambient;
+      shader.uniforms.storeLightCount = {value:wingLights.length};
+      shader.fragmentShader = `
+        uniform int storeLightCount;
+        uniform vec3 storeFinish;
+        uniform int storeSurface;
+        uniform highp sampler3D storeAmbient;
+      ` + shader.fragmentShader
+        .replace('#include <lights_fragment_begin>',shopLighting)
+        .replace('#include <map_fragment>',`#include <map_fragment>
+          if (storeSurface == 1) {
+            // Original pillar paint only weathers at its foot. The exported
+            // map covers the entire column because the height mask was lost.
+            float height = cameraPosition.y - (vViewPosition * mat3(viewMatrix)).y;
+            float rust = 0.80 * (1.0 - smoothstep(0.62,1.46,height));
+            diffuseColor.rgb = mix(vec3(.168,.160,.146), diffuseColor.rgb, rust);
+          }
+          float peak = max(max(diffuseColor.r,diffuseColor.g),diffuseColor.b);
+          diffuseColor.rgb = max(vec3(0.),mix(vec3(peak),diffuseColor.rgb,storeFinish.z));
+        `)
+        .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+          #ifdef USE_ROUGHNESSMAP
+            roughnessFactor = clamp(roughnessFactor * storeFinish.x + storeFinish.y,0.04,1.0);
+          #endif
+        `)
+        .replace('#include <aomap_fragment>',`#include <aomap_fragment>
+          vec3 point = cameraPosition + ((0.095 * normal - vViewPosition) * mat3(viewMatrix));
+          vec3 uvw = (point + vec3(6.72,0.28,6.72)) / vec3(13.44,8.96,13.44);
+          float cavity = texture(storeAmbient,uvw).r;
+          float visibility = 1.0 - 0.76 * smoothstep(0.075,0.88,cavity);
+          if (storeSurface == 2) visibility *= 0.19;
+          reflectedLight.indirectDiffuse *= visibility;
+          reflectedLight.indirectSpecular *= visibility;
+          reflectedLight.directDiffuse *= mix(1.0,visibility,0.21);
+          if (storeSurface == 3) {
+            float facing = abs(dot(normal,normalize(vViewPosition)));
+            diffuseColor.a = 0.055 + 0.225 * pow(1.0-facing,3.0);
+          }
+        `)
+        .replace('#include <tonemapping_fragment>',`#include <tonemapping_fragment>
+          #ifdef TONE_MAPPING
+            // Approximate the source scene's Medium High Contrast AgX look.
+            gl_FragColor.rgb = 0.21 * pow(max(gl_FragColor.rgb/0.21,vec3(0.)),vec3(1.14));
+          #endif
+        `);
+    }
+    function finishMaterial(mat) {
+      const name = mat.name;
+      const values = finishes[name];
+      const tint = fabrics[name] || values?.[4];
+      if (tint && mat.map) mat.color.multiply(new THREE.Color(...tint));
+      if (mat.map) mat.color.multiplyScalar(name.startsWith('cloth_') ? 1.2 : (values?.[3] ?? 1));
+      mat.onBeforeCompile = useShopLighting;
+    }
+    ground.material.name = 'Asphalt_Road';
+    finishMaterial(ground.material);
 
     const emissiveMats = { halo: [], led: [], om: [] };
     // Slow or out-of-order HDR responses must never change the user's selection.
@@ -214,13 +316,14 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       const env = environments.get(currentMode);
       scene.background = env?.tex ?? new THREE.Color(isNight ? 0x0b0f18 : 0xa5bdd6);
       scene.environment = env?.rt.texture ?? null;
-      scene.backgroundIntensity = isNight ? 0.09 : 1;
-      scene.environmentIntensity = isNight ? 0.28 : 0.50;
-      sun.intensity = isNight ? 0.16 : 2.10;
+      scene.backgroundRotation.y = scene.environmentRotation.y = isNight ? 0 : 128*Math.PI/180;
+      scene.backgroundIntensity = isNight ? 0.065 : 1.08;
+      scene.environmentIntensity = isNight ? 0.30 : 0.77;
+      sun.intensity = isNight ? 0.17 : 5.45;
       sun.color.setHex(isNight ? 0x88a8dc : 0xfff2d8);
-      hemi.intensity = isNight ? 0.12 : 0.36;
-      fillL.intensity = isNight ? 0.08 : 0.38;
-      renderer.toneMappingExposure = isNight ? 1.08 : 0.90;
+      hemi.intensity = isNight ? 0.14 : 0.16;
+      fillL.intensity = isNight ? 0.09 : 0.12;
+      renderer.toneMappingExposure = isNight ? 1.10 : 1.01;
       invalidate();
       for (const wl of wingLights) wl.l.intensity = isNight ? wl.night : wl.day;
       for (const mat of emissiveMats.halo) {
@@ -252,7 +355,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       const mode = currentMode;
       const gl = renderer.getContext();
       const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-      if (!fence) return notify('frame');
+      if (!fence) return notify('frame',mode);
       gl.flush();
       const check = () => {
         if (signal.aborted || gl.isContextLost()) return;
@@ -269,6 +372,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     function dispose() {
       abortCtrl.abort();
       for (const {rt,tex} of environments.values()) {rt.dispose();tex.dispose();}
+      ambient.value.dispose();
       pmrem.dispose();
       bloomPass?.dispose();
       outputPass?.dispose();
@@ -302,13 +406,14 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
 
         if (mat && !seenMats.has(mat)) {
           seenMats.add(mat);
-          mat.onBeforeCompile = useShopLighting;
+          finishMaterial(mat);
           if (isGlass) {
             mat.transparent = true;
-            mat.opacity = 0.13;
+            mat.opacity = 0.055;
+            mat.color.setRGB(0.94,0.98,1);
             mat.depthWrite = false;
-            mat.roughness = 0.04;
-            mat.metalness = 0.06;
+            mat.roughness = 0.014;
+            mat.metalness = 1;
             mat.side = THREE.DoubleSide;
             mat.envMapIntensity = 1.45;
           } else if (mName === 'Om_Plaque_Glow') {
@@ -341,6 +446,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       if (signal.aborted) return;
       await compileScene();
       if (signal.aborted) return;
+      renderer.shadowMap.needsUpdate = true;
       renderScene();
       ready = true;
       notify('ready');
@@ -350,7 +456,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       if (streaming) {
         const {completed,total} = await loadTextures(seenMats,renderer,invalidate);
         notify('textures',completed+'/'+total);
-      }
+      } else notify('textures','original');
     }
 
     ensureEnv(currentMode);

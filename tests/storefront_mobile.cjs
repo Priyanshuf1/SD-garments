@@ -127,7 +127,7 @@ async function verify() {
     assert.equal(await evaluate("getComputedStyle("+viewer+".querySelector('#stage')).touchAction"),'pan-y');
     await until("((stage)=>stage.width/stage.clientWidth > 1)("+viewer+".querySelector('#stage'))");
     const density = await evaluate("((stage)=>stage.width / stage.clientWidth)("+viewer+".querySelector('#stage'))");
-    assert.ok(Math.abs(density-2) < 0.01, 'mobile render density '+density);
+    assert.ok(Math.abs(density-3) < 0.01, 'mobile render density '+density);
     const zoom = key => evaluate("((s)=>{s.dispatchEvent(new KeyboardEvent('keydown',{key:'"+key+"'}));return parseInt(s.getAttribute('aria-description'))})("+viewer+".querySelector('#stage'))");
     assert.equal(await zoom('-'),100);
     assert.ok(await zoom('+')>100);

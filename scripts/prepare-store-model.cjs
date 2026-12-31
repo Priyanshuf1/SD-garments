@@ -1,4 +1,5 @@
 // node scripts/prepare-store-model.cjs
+// Follow with node scripts/bake-store-light.cjs when replacing the Blender model.
 // Keep Blender's GLB intact. The first response shares repeated byte sequences
 // and links the original embedded images. No geometry or image is re-encoded.
 const fs = require('node:fs');

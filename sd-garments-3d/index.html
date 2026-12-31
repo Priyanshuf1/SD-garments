@@ -7,9 +7,9 @@
   <link rel="icon" href="data:," />
   <link rel="preload" as="fetch" href="./stream/c5a8d0547ade4fc4/structure.glb" crossorigin>
   <link rel="modulepreload" href="./vendor/three/store-controls.min.js?v=1">
-  <link rel="preload" href="./vendor/three/store-engine.min.js?v=blender1" as="script" crossorigin>
-  <link rel="preload" href="./view-tall.webp?v=1" as="image" media="(aspect-ratio < 1.35)">
-  <link rel="preload" href="./view-wide.webp?v=1" as="image" media="(min-aspect-ratio: 1.35)">
+  <link rel="preload" href="./vendor/three/store-engine.min.js?v=blender2" as="script" crossorigin>
+  <link rel="preload" href="./view-tall.webp?v=cycles1" as="image" media="(aspect-ratio < 1.35)">
+  <link rel="preload" href="./view-wide.webp?v=cycles1" as="image" media="(min-aspect-ratio: 1.35)">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -85,12 +85,12 @@
 
     .loading {
       position: fixed; inset: 0; z-index: 6;
-      background: #a7b8ce url('./view-tall.webp?v=1') center / cover no-repeat;
+      background: #a7b8ce url('./view-tall.webp?v=cycles1') center / cover no-repeat;
       pointer-events: none;
       transition: opacity 0.45s ease;
     }
     @media (min-aspect-ratio: 1.35) {
-      .loading { background-image: url('./view-wide.webp?v=1'); }
+      .loading { background-image: url('./view-wide.webp?v=cycles1'); }
     }
     .loading.done { opacity: 0; }
     @media (max-width: 768px) {
@@ -126,8 +126,11 @@
     const { signal } = abortCtrl;
 
     const modelBase = './stream/c5a8d0547ade4fc4/';
-    const pixelRatio = () => Math.min(window.devicePixelRatio, 2);
-    const camera = new THREE.PerspectiveCamera(35, innerWidth / Math.max(1,innerHeight),0.1,180);
+    // Supersample 1x screens and respect high-density phone displays, while
+    // bounding the size of the bloom targets on large desktop screens.
+    const pixelRatio = () => Math.max(1,Math.min(3,Math.max(window.devicePixelRatio,1.5),
+      Math.sqrt(1900000 / Math.max(1, innerWidth * innerHeight))));
+    const camera = new THREE.PerspectiveCamera(42.184679, innerWidth / Math.max(1,innerHeight),0.1,180);
     const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = !prefersReducedMotion;
     controls.dampingFactor = 0.08;
@@ -136,7 +139,7 @@
     controls.enablePan = false;
     controls.minDistance = 9;
     controls.minPolarAngle = Math.PI * 0.28;
-    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.maxPolarAngle = Math.PI * 0.519;
     controls.rotateSpeed = mobile ? 0.52 : 1;
     canvas.style.touchAction = 'pan-y';
 
@@ -163,8 +166,14 @@
         swipe.rotating = true;
         controls.dispatchEvent({ type: 'start' });
       }
+      // Vertical starts remain native page scroll. After a horizontal
+      // orbit has begun, a deliberate diagonal drag can show the roof.
+      const dy = event.clientY - swipe.y;
       swipe.x = event.clientX;
-      controls.rotateLeft(2 * Math.PI * dx * controls.rotateSpeed / Math.max(1, canvas.clientHeight));
+      swipe.y = event.clientY;
+      const turn = 2 * Math.PI * controls.rotateSpeed / Math.max(1, canvas.clientHeight);
+      controls.rotateLeft(dx * turn);
+      if (Math.abs(dy)>1) controls.rotateUp(dy * turn * 0.45);
     }, gestureOptions);
     const finishSwipe = (event) => {
       if (swipe?.id === event.pointerId) {
@@ -178,13 +187,14 @@
 
     const shouldAutoRotate = !prefersReducedMotion;
     let interacting = false;
-    controls.autoRotate = shouldAutoRotate;
+    controls.autoRotate = false;
     controls.autoRotateSpeed = 1.15;
     let resumeTimer = null;
     let userMoved = false;
     controls.addEventListener('start', () => {
       interacting = true;
       userMoved = true;
+      invalidate();
       if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
       controls.autoRotate = false;
     });
@@ -199,12 +209,11 @@
     let currentMode = new URLSearchParams(location.search).get('mode') === 'night' ? 'night' : 'day';
 
     function frameInitialView(keepPose = false) {
-      const target = new THREE.Vector3(0, 3.45, 0);
-      const offset = keepPose ? camera.position.clone().sub(controls.target) : new THREE.Vector3(1, 0.19, 1);
-      const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+      const target = new THREE.Vector3(0, 1.85, 0);
+      const offset = keepPose ? camera.position.clone().sub(controls.target) : new THREE.Vector3(1, 0, 1);
       const previousFit = controls.maxDistance || 20;
       const zoom = keepPose ? Math.min(1, offset.length() / previousFit) : 1;
-      const fit = Math.max(6.48 / tanV, 8.75 / (tanV * camera.aspect));
+      const fit = 12.6 * Math.SQRT2 * Math.max(camera.aspect >= 1.35 ? 1 : 1.115,1.064/camera.aspect);
       controls.maxDistance = fit;
       const dist = Math.max(controls.minDistance, fit * zoom);
       camera.position.copy(offset.normalize().multiplyScalar(dist).add(target));
@@ -273,6 +282,10 @@
     let rafId = 0, previous = 0, resumeScroll = 0, scrollTimer;
     let visible = !('IntersectionObserver' in window), ready = false, dirty = true;
     function schedule() {
+      // Stationary launches already show the full Cycles frame. Don't shade
+      // the whole building for each texture upload behind it.
+      if (!canvas.dataset.textures && !userMoved && currentMode === 'day' &&
+          !loadingEl.classList.contains('done')) return;
       if (ready && !drawing && visible && !document.hidden && !signal.aborted && !rafId) {
         rafId = requestAnimationFrame(animate);
       }
@@ -298,6 +311,7 @@
       if ((dirty || changed) && !drawing) {
         drawing = true;
         dirty = false;
+        fullFrame = Boolean(canvas.dataset.textures);
         send('frame',view());
       }
       if (!drawing && (changed || controls.autoRotate)) schedule();
@@ -324,10 +338,22 @@
     function view() {
       return {
         width:Math.max(1,innerWidth), height:Math.max(1,innerHeight), dpr:pixelRatio(),
+        fov:camera.fov, shift: (0.13*4/3) * (12.6*Math.SQRT2/controls.maxDistance) *
+          Math.sin(controls.getPolarAngle()),
         position:camera.position.toArray(), rotation:camera.quaternion.toArray()
       };
     }
 
+    // Hold the matching camera render through shader compilation and image
+    // uploads. A real gesture can take over as soon as the mesh is ready.
+    let fullFrame = false;
+    function reveal() {
+      if (loadingEl.classList.contains('done')) return;
+      loadingEl.classList.add('done');
+      if (!userMoved && shouldAutoRotate) {
+        resumeTimer = setTimeout(() => { controls.autoRotate = true; invalidate(); },500);
+      }
+    }
     let drawing = false, worker, receive;
     function send(type,value,transfer = []) {
       if (worker) worker.postMessage({type,value},transfer);
@@ -337,6 +363,7 @@
       if (signal.aborted) return;
       if (type === 'frame') {
         drawing = false;
+        if (value && (fullFrame || userMoved || currentMode === 'night')) reveal();
         if (value && canvas.dataset.mode !== value) {
           canvas.dataset.mode = value;
           document.body.classList.toggle('night',value === 'night');
@@ -344,11 +371,15 @@
         if (dirty || controls.autoRotate || controls.enableDamping) schedule();
       } else if (type === 'ready') {
         ready = true;
-        loadingEl.classList.add('done');
+        canvas.dataset.interactive = 'true';
         invalidate();
-      } else if (type === 'textures') canvas.dataset.textures = value;
+      } else if (type === 'textures') {
+        canvas.dataset.textures = value;
+        invalidate();
+      }
       else if (type === 'lost') {
         ready = drawing = false;
+        delete canvas.dataset.interactive;
         stop();
         loadingEl.classList.remove('done');
       } else if (type === 'invalidate') invalidate();
@@ -394,13 +425,13 @@
       const canTransfer = canvas.transferControlToOffscreen && window.Worker &&
           window.createImageBitmap && !new URLSearchParams(location.search).has('compat');
       if (canTransfer) {
-        worker = new Worker('./scene/render.js?v=1',{type:'module'});
+        worker = new Worker('./scene/render.js?v=2',{type:'module'});
         worker.onmessage = ({data}) => notify(data.type,data.value);
         worker.onerror = fallback;
         options.canvas = canvas.transferControlToOffscreen();
         send('init',options,[options.canvas]);
       } else {
-        const {createStore} = await import('./scene/render.js?v=1');
+        const {createStore} = await import('./scene/render.js?v=2');
         if (signal.aborted) return;
         receive = createStore({...options,canvas,mode:currentMode,view:view()},notify);
       }
