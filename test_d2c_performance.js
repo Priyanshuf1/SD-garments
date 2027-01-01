@@ -150,7 +150,8 @@ async function runTests() {
     );
     check('Homepage does not preload the retired Spline runtime', !/<link[^>]+(?:runtime\.js|scene\.splinecode)/i.test(home));
     check('3D viewer is self-hosted with no external CDN URLs',
-      viewerHtml.includes('./vendor/three/store-engine.min.js') &&
+      viewerHtml.includes('./vendor/three/store-controls.min.js') &&
+      fs.readFileSync(path.join(__dirname,'sd-garments-3d/scene/render.js'),'utf8').includes('../vendor/three/store-engine.min.js') &&
       viewerHtml.includes('./models/sd_garments_3sided_photoreal.glb') &&
       !/https?:\/\//i.test(viewerHtml)
     );

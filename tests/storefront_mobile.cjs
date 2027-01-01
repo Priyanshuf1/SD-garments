@@ -181,19 +181,24 @@ async function verify() {
     assert.equal(await getZoom(),100);
     console.log('PASS wheel scroll before and after zoom, Ctrl-wheel, vertical swipe, pinch and horizontal drag');
     const count = Object.keys(require('../sd-garments-3d/models/store-index.json').files).length;
-    await until(stage+".dataset.textures === '"+count+"/"+count+"'");
+    await until(stage+".dataset.stage === 'hd' && "+stage+".dataset.textures === '"+count+"/"+count+"'");
     await evaluate(viewer+".querySelector('#btn-theme').click()");
     assert.equal(await evaluate(viewer+".querySelector('#btn-theme').textContent"),'Day');
     await until(stage+".dataset.mode === 'night'");
     await evaluate(viewer+".querySelector('#btn-theme').click()");
     await until(stage+".dataset.mode === 'day'");
-    console.log('PASS complete textures and day/night/day rendering');
+    // While a lighting change is compiling, the final request must win.
+    await evaluate("for (let i=0;i<3;i++) "+viewer+".querySelector('#btn-theme').click()");
+    await until(stage+".dataset.mode === 'night' && "+viewer+".querySelector('#btn-theme').getAttribute('aria-busy') === 'false'");
+    await evaluate(viewer+".querySelector('#btn-theme').click()");
+    await until(stage+".dataset.mode === 'day'");
+    console.log('PASS complete HD textures, rapid toggles and day/night/day rendering');
     await evaluate(viewer+".querySelector('#stage').dispatchEvent(new KeyboardEvent('keydown',{key:'Home'}))");
     console.log('PASS storefront model, mobile scroll policy, lighting and review title');
     const reel = "document.querySelector('#review-canvas-container')";
     await evaluate(reel + ".scrollIntoView({block:'center',behavior:'instant'})");
     await until("window.__reviewGallery?.rendered && window.__reviewGallery?.isInViewport");
-    assert.equal(await evaluate("window.__reviewGallery.gl.getError()"), 0, 'reel GL error');
+    assert.equal(await evaluate("window.__reviewGallery.surface?.gl.getError() ?? window.__reviewGallery.firstDrawError"), 0, 'reel GL error');
     assert.equal(await evaluate("getComputedStyle(" + reel + ").touchAction"), 'pan-y');
     const key = k => evaluate(reel+".dispatchEvent(new KeyboardEvent('keydown',{key:"+JSON.stringify(k)+"}))");
     await key(' ');

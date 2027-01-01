@@ -98,7 +98,7 @@
   const viewer = document.getElementById('sd-garments-iframe');
   if (viewer && !conserve) {
     const prepareStore = () => { viewer.loading = 'eager'; };
-    const hero = [...document.querySelectorAll('video-media video')].find(v => v.offsetWidth);
+    const hero = document.getElementById('gallery-hero');
     if (hero?.paused) {
       hero.addEventListener('playing',prepareStore,{once:true});
       setTimeout(prepareStore,1200);
@@ -117,8 +117,8 @@
     stage.parentElement.hidden = false;
     const prepare = async () => {
       try {
-        const {mountReel} = await import('/assets/js/review-fisheye.js?v=fast1');
-        mountReel(photos);
+        const {mountReel} = await import('/assets/js/review-fisheye.js?v=fast2');
+        await mountReel(photos);
       } catch (error) {
         console.warn('WebGL reel unavailable',error);
         stage.replaceChildren();
@@ -131,9 +131,9 @@
         }
       }
     };
-    // Give the gallery a head start without competing with the hero on
-    // metered connections. The reel only draws when actually in view.
-    if (!conserve) {
+    // Creating a second GL context is expensive in Chrome, even without
+    // drawing. Only initialize the reel as its section approaches.
+    if (!('IntersectionObserver' in window)) {
       prepare();
       return;
     }
@@ -141,8 +141,9 @@
       const entry = entries[entries.length - 1];
       if (!entry.isIntersecting) return;
       observer.disconnect();
-      prepare();
-    }, {rootMargin:'550px 0px'});
+      if (entry.intersectionRatio > 0.1 || !window.requestIdleCallback) prepare();
+      else requestIdleCallback(prepare,{timeout:400});
+    }, {rootMargin:conserve ? '350px 0px' : '850px 0px'});
     observer.observe(stage);
   }
   async function loadReviews() {
@@ -179,6 +180,13 @@
       if (!Array.isArray(items)) throw Error('Invalid catalog');
       return items;
     }));
+    // Read all shelf widths together. Changing a previous row's disabled
+    // buttons before reading the next row forces a layout for every shelf.
+    const shelves = [];
+    const measure = new ResizeObserver(() => {
+      const sizes = shelves.map(({track}) => [track.scrollLeft,Math.max(0,track.scrollWidth-track.clientWidth)]);
+      shelves.forEach(({setLimits},i) => setLimits(...sizes[i]));
+    });
     for (const section of document.querySelectorAll('[data-shelf]')) {
       const track = section.querySelector('.shelf-track');
       const ranks = new Map(track.dataset.order.split(' ').map((h,i)=>[h,i]));
@@ -188,8 +196,7 @@
       section.hidden = !selected.length;
       const [left,right] = section.querySelectorAll('[data-step]');
       let lastPosition = 0;
-      function update() {
-        const position = track.scrollLeft;
+      function update(position) {
         const atStart = position <= 1;
         const atEnd = position >= lastPosition - 1;
         if (left.disabled !== atStart) left.disabled = atStart;
@@ -199,12 +206,11 @@
         const stride = track.children[1]?.offsetLeft - track.firstElementChild?.offsetLeft;
         track.scrollBy({left: Number(control.dataset.step)*(stride || track.clientWidth),behavior:'smooth'});
       };
-      track.addEventListener('scroll',update,{passive:true});
-      // Measure after layout, never between individual product shelf writes.
-      const measure = new ResizeObserver(() => {
-        lastPosition = Math.max(0, track.scrollWidth - track.clientWidth);
-        update();
-      });
+      track.addEventListener('scroll',() => update(track.scrollLeft),{passive:true});
+      shelves.push({track,setLimits(position,max) {
+        lastPosition = max;
+        update(position);
+      }});
       measure.observe(track);
       if (track.firstElementChild) measure.observe(track.firstElementChild);
     }

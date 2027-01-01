@@ -2,7 +2,7 @@
 // volume. The original geometry, UVs, material maps and GLB are never edited.
 const path = require('node:path');
 const fs = require('node:fs');
-const {gzipSync} = require('node:zlib');
+const { gzipSync, brotliCompressSync } = require('node:zlib');
 const assert = require('node:assert/strict');
 const dir = path.join(__dirname,'../sd-garments-3d/models');
 
@@ -83,6 +83,7 @@ async function bake() {
   }
   const bytes = Buffer.alloc(n);
   for (let i=0;i<n;i++) bytes[i] = Math.round(Math.min(1,Math.max(0,(field[i]-0.20)/0.62))*63)*4;
+  fs.writeFileSync(path.join(dir,'ambient.bin.br'),brotliCompressSync(bytes));
   const packed = gzipSync(bytes,{level:9});
   fs.writeFileSync(path.join(dir,'ambient.bin.gz'),packed);
   console.log('Baked store occlusion',asset.version,packed.length,'bytes');

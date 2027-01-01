@@ -5,11 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SD Garments — 3D Storefront</title>
   <link rel="icon" href="data:," />
-  <link rel="preload" as="fetch" href="./stream/c5a8d0547ade4fc4/structure.glb" crossorigin>
-  <link rel="preload" as="fetch" href="./assets/scanned/env_day_1k.hdr" crossorigin>
-  <link rel="preload" as="fetch" href="./stream/c5a8d0547ade4fc4/ambient-v1.bin" crossorigin>
   <link rel="modulepreload" href="./vendor/three/store-controls.min.js?v=1">
-  <link rel="preload" href="./vendor/three/store-engine.min.js?v=blender2" as="script" crossorigin>
   <link rel="preload" href="./view-tall.webp?v=cycles1" as="image" media="(aspect-ratio < 1.35)">
   <link rel="preload" href="./view-wide.webp?v=cycles1" as="image" media="(min-aspect-ratio: 1.35)">
   <style>
@@ -93,6 +89,13 @@
     @media (min-aspect-ratio: 1.35) {
       .loading { background-image: url('./view-wide.webp?v=cycles1'); }
     }
+    .loading.night-preview { background: #0b0e16 url('./night-phone.webp?v=1') center / cover no-repeat; }
+    @media (min-aspect-ratio: 1.27) {
+      .loading.night-preview { background-image: url('./night-tall.webp?v=1'); }
+    }
+    @media (min-aspect-ratio: 2.05) {
+      .loading.night-preview { background-image: url('./night-wide.webp?v=1'); }
+    }
     .loading.done { opacity: 0; }
     @media (max-width: 768px) {
       #brand-header { top: 14px; max-width: calc(100% - 140px); }
@@ -126,6 +129,7 @@
     const abortCtrl = new AbortController();
     const { signal } = abortCtrl;
 
+    const meshFallback = './stream/c5a8d0547ade4fc4/structure.glb';
     const modelBase = './stream/c5a8d0547ade4fc4/';
     // Supersample 1x screens and respect high-density phone displays, while
     // bounding the size of the bloom targets on large desktop screens.
@@ -186,14 +190,15 @@
       canvas.addEventListener(type, finishSwipe, gestureOptions);
     }
 
-    const shouldAutoRotate = !prefersReducedMotion;
+    let software = false, slowFrames = 0;
+    let shouldAutoRotate = !prefersReducedMotion;
     let interacting = false;
     controls.autoRotate = false;
     controls.autoRotateSpeed = 1.15;
     let resumeTimer = null;
     let userMoved = false;
     let parentScrolling = false, parentScrollEnd = 0;
-    const syncGate = () => send('interacting', interacting || parentScrolling);
+    const syncGate = () => send('interacting', interacting || parentScrolling || !visible || document.hidden || !loadingEl.classList.contains('done'));
     controls.addEventListener('start', () => {
       interacting = true;
       userMoved = true;
@@ -211,6 +216,14 @@
       resumeTimer = setTimeout(() => { controls.autoRotate = true; invalidate(); }, 2800);
     });
 
+    const cancelGesture = () => {
+      swipe = null;
+      if (interacting) controls.dispatchEvent({type:'end'});
+    };
+    canvas.addEventListener('pointercancel', cancelGesture, gestureOptions);
+    window.addEventListener('blur', cancelGesture, {signal});
+
+    let stillOnly = false;
     let currentMode = new URLSearchParams(location.search).get('mode') === 'night' ? 'night' : 'day';
 
     function frameInitialView(keepPose = false) {
@@ -241,7 +254,9 @@
       const isNight = currentMode === 'night';
       themeBtn.textContent = isNight ? 'Day' : 'Night';
       document.body.classList.toggle('night', isNight);
+      if (!loadingEl.classList.contains('done')) loadingEl.classList.toggle('night-preview',isNight);
       document.body.style.background = isNight ? '#0b0e16' : '#8ca4bc';
+      themeBtn.setAttribute('aria-busy', String(!stillOnly && canvas.dataset.mode !== currentMode));
       send('theme',currentMode);
       invalidate();
     }
@@ -289,13 +304,26 @@
     function schedule() {
       // Stationary launches already show the full Cycles frame. Don't shade
       // the whole building for each texture upload behind it.
-      if (!canvas.dataset.textures && !userMoved && currentMode === 'day' &&
+      if (!canvas.dataset.textures && !userMoved &&
           !loadingEl.classList.contains('done')) return;
       if (ready && !drawing && visible && !document.hidden && !signal.aborted && !rafId) {
         rafId = requestAnimationFrame(animate);
       }
     }
-    function invalidate() { dirty = true; schedule(); }
+    let warmed = false;
+    function invalidate() {
+      dirty = true;
+      // Warm one fully textured frame on hardware while the shopper is
+      // above the viewer. Do not start an offscreen animation loop.
+      if (!warmed && worker && !software && !visible && !document.hidden &&
+          !drawing && ready && canvas.dataset.textures && !signal.aborted) {
+        warmed = fullFrame = drawing = true;
+        dirty = false;
+        send('frame',view());
+        return;
+      }
+      schedule();
+    }
     function stop() {
       cancelAnimationFrame(rafId);
       clearTimeout(scrollTimer);
@@ -310,7 +338,7 @@
         return;
       }
       const elapsed = now-previous;
-      const minGap = interacting ? 15 : Math.min(50, Math.max(24, lastFrameMs * 1.4));
+      const minGap = interacting ? 15 : Math.min(32, Math.max(24, lastFrameMs));
       if (elapsed < minGap) {schedule(); return;}
       previous = now;
       const changed = controls.update(Math.min(elapsed/1000,0.06));
@@ -336,11 +364,13 @@
       observer = new IntersectionObserver(entries => {
         const last = entries[entries.length-1];
         visible = last.isIntersecting && last.intersectionRatio >= 0.16;
+        syncGate();
         if (visible) invalidate(); else stop();
       },{threshold:[0,0.16]});
       observer.observe(canvas);
     }
     document.addEventListener('visibilitychange', () => {
+      syncGate();
       if (document.hidden) stop(); else invalidate();
     },{signal});
     window.addEventListener('pageshow',invalidate,{signal});
@@ -359,6 +389,7 @@
     function reveal() {
       if (loadingEl.classList.contains('done')) return;
       loadingEl.classList.add('done');
+      syncGate();
       if (!userMoved && shouldAutoRotate) {
         resumeTimer = setTimeout(() => { controls.autoRotate = true; invalidate(); },500);
       }
@@ -374,14 +405,28 @@
         drawing = false;
         const mode = typeof value === 'string' ? value : value?.mode;
         if (value && typeof value === 'object' && Number.isFinite(value.ms)) lastFrameMs = value.ms;
-        if (mode === currentMode && (fullFrame || userMoved || currentMode === 'night')) reveal();
+        if (software && shouldAutoRotate) {
+          slowFrames = lastFrameMs > 100 ? slowFrames + 1 : 0;
+          // Preserve resolution and interaction on CPU-only WebGL. Stop
+          // idle rotation only when it cannot sustain even ten frames/sec.
+          if (slowFrames >= 3) {
+            shouldAutoRotate = controls.autoRotate = false;
+            clearTimeout(resumeTimer);
+          }
+        }
+        if (mode === currentMode) {
+          if (fullFrame || userMoved) reveal();
+          if (themeBtn.getAttribute('aria-busy') !== 'false') themeBtn.setAttribute('aria-busy','false');
+        }
         if (mode === currentMode && canvas.dataset.mode !== mode) {
           canvas.dataset.mode = mode;
           document.body.classList.toggle('night',mode === 'night');
         }
-        if (dirty || controls.autoRotate || controls.enableDamping) schedule();
+        if (mode && (dirty || controls.autoRotate || controls.enableDamping)) schedule();
       } else if (type === 'ready') {
         ready = true;
+        software = !!value?.software;
+        syncGate();
         canvas.dataset.interactive = 'true';
         invalidate();
       } else if (type === 'textures') {
@@ -396,6 +441,7 @@
         delete canvas.dataset.interactive;
         stop();
         loadingEl.classList.remove('done');
+        loadingEl.classList.toggle('night-preview',currentMode === 'night');
       } else if (type === 'invalidate') invalidate();
       else if (type === 'fallback') fallback();
     }
@@ -409,7 +455,8 @@
         url.searchParams.set('mode',currentMode);
         location.replace(url);
       } else {
-        themeBtn.hidden = true;
+        themeBtn.setAttribute('aria-busy','false');
+        stillOnly = true;
         canvas.setAttribute('aria-label','SD Garments storefront. Interactive view unavailable.');
       }
     }
@@ -424,33 +471,60 @@
       receive?.({type:'dispose'});
     },{signal});
 
+    // The iframe is already lazy. Start fetching geometry once, without
+    // asking both the host page and worker to preload the same resources.
+    async function mesh() {
+      for (const url of [modelBase+'mesh-v1.bin', meshFallback]) {
+        try {
+          const res = await fetch(url,{signal,priority:'high'});
+          if (!res.ok) continue;
+          const bytes = await res.arrayBuffer();
+          if (bytes.byteLength >= 20 && new DataView(bytes).getUint32(0,true) === 0x46546c67) return bytes;
+        } catch { if (signal.aborted) break; }
+      }
+      return null;
+    }
+
     async function boot() {
       frameInitialView(false);
       controls.saveState();
       describeZoom();
       applyTheme(currentMode);
       const base = new URL('./',location.href).href;
-      const model = fetch(modelBase+'structure.glb',{signal})
-        .then(res => res.ok ? res.arrayBuffer() : null).catch(() => null);
+      const canTransfer = canvas.transferControlToOffscreen && window.Worker &&
+          window.createImageBitmap && !new URLSearchParams(location.search).has('compat');
+      const conserve = navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType);
+      // On normal connections the host opens this iframe after the hero
+      // starts. Let the worker prepare while shoppers browse the shelves.
+      // Avoid eager data use and main-thread WebGL on constrained devices.
+      if ((conserve || !canTransfer) && window.frameElement && window.parent.IntersectionObserver) {
+        await new Promise(resolve => {
+          const near = new window.parent.IntersectionObserver(entries => {
+            if (entries.some(e => e.isIntersecting)) start();
+          }, {rootMargin: navigator.connection?.saveData ? '0px' : '1000px 0px'});
+          function start() { near.disconnect(); resolve(); }
+          near.observe(window.frameElement);
+          signal.addEventListener('abort',start,{once:true});
+        });
+        if (signal.aborted) return;
+      }
+      const model = mesh();
       const options = {
         mode:currentMode, view:view(), base, modelBase:new URL(modelBase,base).href,
         original:new URL('./models/sd_garments_3sided_photoreal.glb',base).href
       };
-      const canTransfer = canvas.transferControlToOffscreen && window.Worker &&
-          window.createImageBitmap && !new URLSearchParams(location.search).has('compat');
       if (canTransfer) {
-        worker = new Worker('./scene/render.js?v=6',{type:'module'});
+        worker = new Worker('./scene/render.js?v=7',{type:'module'});
         worker.onmessage = ({data}) => notify(data.type,data.value);
         worker.onerror = fallback;
         options.canvas = canvas.transferControlToOffscreen();
         send('init',options,[options.canvas]);
       } else {
-        const {createStore} = await import('./scene/render.js?v=6');
+        const {createStore} = await import('./scene/render.js?v=7');
         if (signal.aborted) return;
         receive = createStore({...options,canvas,mode:currentMode,view:view()},notify);
       }
-      let bytes = await model;
-      if (!bytes || bytes.byteLength < 20 || new DataView(bytes).getUint32(0,true) !== 0x46546c67) bytes = null;
+      const bytes = await model;
       if (signal.aborted) return;
       if (!bytes && worker) return fallback();
       await send('build',bytes,bytes ? [bytes] : []);

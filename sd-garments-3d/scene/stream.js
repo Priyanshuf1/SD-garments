@@ -37,8 +37,31 @@ export async function loadImage(url,signal,flip = false,priority = 'low') {
   return canvas;
 }
 
+// Each bundle contains [image id, little-endian byte count, original image]
+// records. A rolling deployment or cache miss can use the individual URLs.
+async function readBundle(url, signal, priority) {
+  if (typeof createImageBitmap !== 'function') return null;
+  try {
+    const response = await fetch(url, {signal, priority});
+    if (!response.ok) return null;
+    const data = new DataView(await response.arrayBuffer());
+    const images = new Map();
+    for (let pos = 0; pos < data.byteLength;) {
+      const id = data.getUint8(pos);
+      const length = data.getUint32(pos + 1, true);
+      pos += 5;
+      if (!length || pos + length > data.byteLength || images.has(id)) return null;
+      const type = data.getUint8(pos) === 0x89 ? 'image/png' : 'image/webp';
+      images.set(id, new Blob([new Uint8Array(data.buffer, pos, length)], {type}));
+      pos += length;
+    }
+    return images;
+  } catch { return null; }
+}
+
 export function progressiveLoader(loader,base,signal,optBase = '',optIds = null,fastBase = '') {
   const maps = new Map();
+  const preview = fastBase && readBundle(base + 'fast-v1.bin', signal, 'high');
   loader.register(parser => ({
     name:'StoreTextures',
     loadTexture(index) {
@@ -61,16 +84,6 @@ export function progressiveLoader(loader,base,signal,optBase = '',optIds = null,
         const url = optBase && optIds?.has(id) ? optBase + id + '.webp' : fallbackUrl;
         const fastUrl = fastBase ? fastBase + id + '.webp' : '';
         record = {texture, url, fastUrl, fallbackUrl, targets:new Set(), id};
-        // Decode the sign and solar cells during geometry preparation so
-        // these small, highly visible details are ready for the first draw.
-        if (image.name === 'blade_sign_real' || image.name === 'solar_panel_real') {
-          const earlyUrl = fastUrl || record.url;
-          record.early = loadImage(earlyUrl,signal).then(bitmap => {
-            texture.image = bitmap;
-            texture.needsUpdate = true;
-            return bitmap;
-          }).catch(() => null);
-        }
         maps.set(id,record);
       }
       const texture = record.texture.clone();
@@ -83,7 +96,7 @@ export function progressiveLoader(loader,base,signal,optBase = '',optIds = null,
     const first = item.targets.values().next().value;
     const prevSource = first?.source;
     const prevData = prevSource?.data;
-    const source = new THREE.Source(image);
+    const source = new THREE.Texture(image).source;
     for (const texture of item.targets) {
       texture.dispose();
       texture.source = source;
@@ -95,42 +108,53 @@ export function progressiveLoader(loader,base,signal,optBase = '',optIds = null,
     }
   }
 
-  async function runStage(items, useFast, concurrency, renderer, invalidate, gate) {
-    const queue = items.map(item => ({
-      item,
-      url: useFast ? item.fastUrl : item.url,
-      early: useFast ? item.early : null,
-      retried: false
-    }));
-    const total = queue.length;
+  async function runStage(items, fast, renderer, invalidate, gate) {
+    const queue = items.slice();
+    const packs = new Map();
     let completed = 0;
+    async function decode(item) {
+      const group = Math.floor(item.id / 12);
+      if (!fast && !packs.has(group)) {
+        packs.set(group, readBundle(base + 'detail-' + group + '-v1.bin', signal, 'low'));
+      }
+      const images = await (fast ? preview : packs.get(group));
+      const blob = images?.get(item.id);
+      if (blob) {
+        images.delete(item.id);
+        try { return await createImageBitmap(blob, {imageOrientation:'none',colorSpaceConversion:'none'}); }
+        catch { /* Try the individual asset below. */ }
+      }
+      const url = fast ? item.fastUrl : item.url;
+      try { return await loadImage(url, signal, false, fast ? 'high' : 'low'); }
+      catch (err) {
+        if (signal.aborted || url === item.fallbackUrl) throw err;
+        return loadImage(item.fallbackUrl, signal);
+      }
+    }
     async function next() {
+      // Reserve work before waiting. Several decoders can wake on the same
+      // pointer release even if only one texture is left in the queue.
       while (queue.length && !signal.aborted) {
-        if (gate?.paused?.()) await gate.wait();
+        const item = queue.shift();
+        if (!fast && gate?.paused()) await gate.wait();
         if (signal.aborted) return;
-        const job = queue.shift();
         try {
-          const image = await job.early || await loadImage(job.url, signal, false, useFast ? 'high' : 'low');
-          if (gate?.paused?.()) await gate.wait();
-          await yieldTask();
-          if (signal.aborted) {
-            if (typeof image?.close === 'function') try { image.close(); } catch {}
-            return;
+          const image = await decode(item);
+          if (!fast) {
+            await yieldTask();
+            if (gate?.paused()) await gate.wait();
           }
-          applyBitmap(job.item, image, renderer);
+          if (signal.aborted) { image.close?.(); return; }
+          applyBitmap(item, image, renderer);
           completed++;
-          invalidate();
+          if (!fast && completed % 6 === 0) invalidate();
         } catch {
-          if (!job.retried && !signal.aborted) {
-            job.retried = true;
-            if (job.item.fallbackUrl && job.url !== job.item.fallbackUrl) job.url = job.item.fallbackUrl;
-            queue.push(job);
-          } else if (!signal.aborted) console.warn('Store texture unavailable', job.url);
+          if (!signal.aborted) console.warn('Store texture unavailable', item.id);
         }
       }
     }
-    await Promise.all(Array.from({length: concurrency}, next));
-    return { completed, total };
+    await Promise.all(Array.from({length: fast ? 6 : 3}, next));
+    return {completed, total:items.length};
   }
 
   async function finish(materials,renderer,invalidate,gate,onStage1) {
@@ -145,14 +169,12 @@ export function progressiveLoader(loader,base,signal,optBase = '',optIds = null,
     const items = [...maps.values()].filter(item=>item.targets.size)
       .sort((a,b)=>priority(a.id)-priority(b.id));
     if (fastBase) {
-      const stage1 = await runStage(items, true, 8, renderer, invalidate, gate);
+      const stage1 = await runStage(items, true, renderer, invalidate, gate);
       onStage1?.(stage1);
       // Let the user interact with Stage 1 immediately before Stage 2 swaps full HD silently.
       await yieldTask();
-      const stage2 = await runStage(items, false, 3, renderer, invalidate, gate);
-      return stage2;
     }
-    return runStage(items, false, 6, renderer, invalidate, gate);
+    return runStage(items, false, renderer, invalidate, gate);
   }
   return finish;
 }

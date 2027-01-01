@@ -282,6 +282,9 @@
   }
 
   function scrollToBottom() {
+    // The welcome message is added before opening. Measuring a hidden
+    // stream here forces a layout of the entire storefront on startup.
+    if (!isChatOpen) return;
     const stream = document.getElementById('ar-chat-messages');
     if (stream) stream.scrollTop = stream.scrollHeight;
   }

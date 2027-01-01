@@ -13,11 +13,6 @@
       ALLEYRICH | High-End Streetwear &amp; Apparel
     </title><meta name="description" content="Explore ALLEYRICH: high-end streetwear, tailored baggy pants, boxy oversized silhouettes, and architectural aesthetic drops. Free shipping in India.">
 <link rel="canonical" href="https://alleyrich.com/">
-    <!-- Fetch only the matching storefront view, at a lower priority than the hero. -->
-    <link rel="preload" as="image" fetchpriority="low" href="/sd-garments-3d/view-tall.webp?v=cycles1"
-          media="(width < 392px), (width < 513px) and (aspect-ratio < 567/1000)">
-    <link rel="preload" as="image" fetchpriority="low" href="/sd-garments-3d/view-wide.webp?v=cycles1"
-          media="(min-width: 513px), (min-width: 392px) and (min-aspect-ratio: 567/1000)">
     <link rel="preload" href="/assets/photo-pending.svg" as="image"><link rel="shortcut icon" href="/assets/ar-logo.png">
       <link rel="apple-touch-icon" href="/assets/ar-logo.png"><meta property="og:type" content="website">
 <meta property="og:title" content="ALLEYRICH | High-End Streetwear &amp; Apparel">
@@ -659,7 +654,7 @@
 <section id="sd-garments-showcase" class="store-section">
   <iframe
     id="sd-garments-iframe"
-    src="/sd-garments-3d/index.html?v=store3d20"
+    src="/sd-garments-3d/index.html?v=store3d21"
     title="SD Garments 3D Storefront"
     loading="lazy"
     allow="fullscreen"
@@ -856,7 +851,7 @@
  window.addEventListener('pointerdown',sync,{once:true,passive:true});
 })();
 </script>
-<script src="/assets/js/store-home.js?v=store36"></script>
+<script src="/assets/js/store-home.js?v=store37"></script>
 <script>(function(){var last='';new ResizeObserver(function(es){var h=es[0].target.getBoundingClientRect().height.toFixed(1)+'px';if(h!==last){last=h;document.documentElement.style.setProperty('--header-height',h);}}).observe(document.querySelector('.store-bar'));})();</script>
   <script>
 (function(){
@@ -894,7 +889,7 @@
 <script src="/assets/js/quick-buy.js?v=bag36"></script>
 <script src="/assets/js/chat-widget.js?v=mob4"></script>
   <script src="/assets/js/size-guide-modal.js" defer></script>
-  <script src="/assets/js/ai-support.js?v=mob5" defer></script>
+  <script src="/assets/js/ai-support.js?v=mob6" defer></script>
   <script src="/assets/js/alleyrich-motion.js?v=perf2" defer></script>
 <script src="/assets/js/cookie-consent.js" defer></script>
 
@@ -923,29 +918,6 @@
       } else {
         initHomeMegaHover();
       }
-    })();
-  </script>
-  <script>
-    (function() {
-      if (navigator.connection && navigator.connection.saveData) return;
-      function warm3D() {
-        ['/sd-garments-3d/stream/c5a8d0547ade4fc4/structure.glb',
-         '/sd-garments-3d/assets/scanned/env_day_1k.hdr',
-         '/sd-garments-3d/stream/c5a8d0547ade4fc4/ambient-v1.bin'].forEach(function(href) {
-          var link = document.createElement('link');
-          link.rel = 'prefetch';
-          link.as = 'fetch';
-          link.crossOrigin = 'anonymous';
-          link.href = href;
-          document.head.appendChild(link);
-        });
-      }
-      function schedule() {
-        if ('requestIdleCallback' in window) requestIdleCallback(warm3D, { timeout: 2200 });
-        else setTimeout(warm3D, 1600);
-      }
-      if (document.readyState === 'complete') schedule();
-      else window.addEventListener('load', schedule, { once: true });
     })();
   </script>
 

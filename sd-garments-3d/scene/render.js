@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three/store-engine.min.js?v=blender2';
-import { progressiveLoader, batchBuilding, loadImage } from './stream.js?v=5';
+import { progressiveLoader, batchBuilding, loadImage } from './stream.js?v=6';
 const { GLTFLoader, HDRLoader, EffectComposer, RenderPass, UnrealBloomPass, OutputPass } = THREE;
 const OPT_TEX_IDS = new Set([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,26,27,28,29,30,32,33,34,35,36,37,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56]);
 
@@ -9,9 +9,9 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     const {signal} = abortCtrl;
     let currentMode = mode, requested = mode, ready = false;
     let compiling = false;
-    let interacting = false;
+    let interacting = true;
     let waiters = [];
-    const isGatePaused = () => interacting || pending.has('night');
+    const isGatePaused = () => interacting;
     const wakeGate = () => {
       if (isGatePaused()) return;
       const list = waiters; waiters = [];
@@ -70,7 +70,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     // Daylight uses the canvas' native MSAA. Allocate the HDR bloom targets
     // only on the first visit to night mode, at the same pixel density.
     let composer, bloomPass, outputPass;
-    let composerFailed = false;
+    let composerFailed = !glCtx.getExtension('EXT_color_buffer_float') && !glCtx.getExtension('EXT_color_buffer_half_float');
     function nightComposer() {
       if (composerFailed) return null;
       if (!composer) {
@@ -108,8 +108,14 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
 
     function renderScene() {
       const nc = currentMode === 'night' ? nightComposer() : null;
-      if (nc) nc.render();
-      else renderer.render(scene,camera);
+      if (nc) {
+        try { nc.render(); return; }
+        catch {
+          composerFailed = true;
+          renderer.setRenderTarget(null);
+        }
+      }
+      renderer.render(scene,camera);
     }
 
     async function compileScene() {
@@ -182,15 +188,16 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       const file = mode === 'day'
         ? (desiredTier === '2k' ? 'env_day_2k.hdr' : 'env_day_1k.hdr')
         : 'env_night.hdr';
-      const job = hdrLoader.loadAsync(base+'assets/scanned/'+file).then(tex => {
+      const url = base+'assets/scanned/'+file;
+      const load = desiredTier === '2k' ? hdrLoader.loadAsync(url)
+        : hdrLoader.loadAsync(modelBase+'sky-'+mode+'-v1.bin').catch(() => hdrLoader.loadAsync(url));
+      const job = load.then(tex => {
         if (signal.aborted) {tex.dispose();return;}
         tex.mapping = THREE.EquirectangularReflectionMapping;
         const rt = pmrem.fromEquirectangular(tex);
         const prev = environments.get(mode);
         environments.set(mode,{tex,rt,tier:desiredTier});
-        if (currentMode === mode) {
-          applyTheme(mode);
-        }
+        if (ready && requested === mode) updateLighting();
         if (prev && prev.tex !== tex) {
           setTimeout(() => { try { prev.tex.dispose(); prev.rt.dispose(); } catch {} }, 500);
         }
@@ -378,39 +385,42 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     // Slow or out-of-order HDR responses must never change the user's selection.
     // Don't compile a second, temporary version of every night shader without reflections.
     async function updateLighting() {
-      if (!ready || compiling) return;
-      const target = requested;
-      if (signal.aborted) return;
+      if (!ready || compiling || signal.aborted) return;
       compiling = true;
+      const target = requested;
       try {
-        // Switch lighting, fog, fallback sky & glowing emissives immediately so the Night toggle feels instant.
+        // Reuse the current camera and compiled direct shaders to light
+        // the actual building immediately on the first Night switch.
+        // The final sky, reflections and bloom take over when ready.
+        if (target === 'night' && currentMode === 'day' && !composer && scene.environment) {
+          const reflection = scene.environment;
+          applyTheme(target);
+          scene.environment ??= reflection;
+          renderer.render(scene,camera);
+          glCtx.flush();
+          await new Promise(done => setTimeout(done,0));
+        }
+        // Wait briefly for the HDR so we usually compile just one variant.
+        // A slow sky must never block the lights or texture queue.
+        if (pending.has(target)) {
+          await Promise.race([pending.get(target),new Promise(done => setTimeout(done,350))]);
+        }
+        if (target !== requested || signal.aborted) return;
         applyTheme(target);
         await compileScene();
-        renderScene();
-        acknowledge(0);
       } catch (err) {
         console.warn('Theme compile fallback:', err);
       } finally {
         compiling = false;
-        if (target !== requested) return updateLighting();
-        invalidate();
-      }
-      // Once HDR reflections finish downloading (paused texture queue gives it full bandwidth), upgrade seamlessly.
-      const envJob = pending.get(target);
-      if (envJob) {
-        await envJob;
-        if (target === requested && !signal.aborted && environments.has(target) && !compiling) {
-          compiling = true;
-          try {
-            applyTheme(target);
-            await compileScene();
-          } finally {
-            compiling = false;
-            if (target !== requested) return updateLighting();
-            invalidate();
-          }
+        if (!signal.aborted) {
+          if (currentMode !== requested || needsEnvironment()) updateLighting();
+          else invalidate();
         }
       }
+    }
+    function needsEnvironment() {
+      const env = environments.get(requested);
+      return env && env.rt.texture !== scene.environment;
     }
 
     function applyTheme(mode) {
@@ -460,9 +470,9 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
     // input and let the next frame use the latest camera state.
     function acknowledge(renderMs = 0) {
       const mode = currentMode;
-      if (!isSoftware) {
-        return notify('frame', { mode, ms: renderMs });
-      }
+      // Submission time alone misses GPU saturation. Permit at most one
+      // outstanding model frame, without waiting on the browser UI thread.
+      const started = performance.now();
       const gl = renderer.getContext();
       const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
       if (!fence) return notify('frame', { mode, ms: renderMs });
@@ -474,7 +484,7 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
           return;
         }
         gl.deleteSync(fence);
-        notify('frame', { mode, ms: renderMs });
+        notify('frame', { mode, ms: renderMs + performance.now() - started });
       };
       setTimeout(check,0);
     }
@@ -555,32 +565,25 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
       }
       applyTheme(requested);
       if (signal.aborted) return;
+      // Decode the small maps during shader compilation. Hold HD uploads
+      // until the viewer is visible, and avoid a throwaway untextured draw.
+      let asphaltJob;
+      const textures = streaming && loadTextures(seenMats,renderer,invalidate,streamGate,({completed,total}) => {
+        notify('textures', completed+'/'+total);
+        notify('stage', '1');
+        asphaltJob = upgradeAsphalt();
+      });
       await compileScene();
       if (signal.aborted) return;
       renderer.shadowMap.needsUpdate = true;
-      renderScene();
       ready = true;
-      notify('ready');
-      if (currentMode !== requested || (!scene.environment && (pending.has(requested) || environments.has(requested)))) {
-        updateLighting().catch(error=>console.warn('Lighting could not be updated',error));
-      }
+      notify('ready',{software:isSoftware});
+      if (currentMode !== requested || needsEnvironment()) updateLighting();
       if (streaming) {
-        let asphaltJob = null;
-        // Silently upgrade full asphalt PBR and HD textures while the user interacts with Stage 1.
-        // Keep the energy-matched 1K Day HDRI (0.97 MB gz) active to avoid WebGLBackground swap stalls.
-        const onStage1 = ({completed, total}) => {
-          notify('textures', completed+'/'+total);
-          notify('stage', '1');
-          asphaltJob = upgradeAsphalt();
-        };
-        const {completed,total} = await loadTextures(seenMats,renderer,invalidate,streamGate,onStage1);
+        const {completed,total} = await textures;
         notify('textures',completed+'/'+total);
         await asphaltJob;
         notify('stage', 'hd');
-        // Gently cache night HDR in background after HD Day finishes so Night clicks later are instant.
-        if (currentMode === 'day' && !environments.has('night') && !pending.has('night')) {
-          ensureEnv('night');
-        }
       } else {
         upgradeAsphalt();
         notify('textures','original');
@@ -604,8 +607,8 @@ export function createStore({canvas,base,modelBase,mode,view,original},notify) {
         return updateLighting();
       }
       if (type === 'frame') {
-        syncView(value);
         if (ready && !compiling) {
+          syncView(value);
           const t0 = performance.now();
           renderScene();
           acknowledge(performance.now() - t0);

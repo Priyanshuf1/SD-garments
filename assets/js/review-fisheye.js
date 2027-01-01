@@ -29,7 +29,8 @@ const fragment = `
     gl_FragColor = vec4(sqrt(mix(vec3(0.004, 0.00444, 0.004), color, fade.y * tex.a)), 1.0);
   }`;
 
-function setup(gl) {
+async function setup(gl) {
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]) {
     const shader = gl.createShader(type);
@@ -39,6 +40,11 @@ function setup(gl) {
     gl.deleteShader(shader);
   }
   gl.linkProgram(program);
+  // A synchronous LINK_STATUS query can stall scrolling behind the 3D
+  // viewer's shader queue. Poll for completion without blocking the UI.
+  while (parallel && !gl.isContextLost() && !gl.getProgramParameter(program,parallel.COMPLETION_STATUS_KHR)) {
+    await new Promise(done => setTimeout(done,16));
+  }
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
 
@@ -68,7 +74,8 @@ function setup(gl) {
 }
 
 function upload(gl, image, maxEdge) {
-  const scale = Math.min(1, maxEdge / Math.max(image.naturalWidth,image.naturalHeight));
+  const w = image.naturalWidth || image.width, h = image.naturalHeight || image.height;
+  const scale = Math.min(1, maxEdge / Math.max(w,h));
   let pixels = image;
   if (scale < 1) {
     pixels = document.createElement('canvas');
@@ -82,7 +89,78 @@ function upload(gl, image, maxEdge) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
-  return {texture, aspect:image.naturalWidth/image.naturalHeight};
+  return {texture, aspect:w/h};
+}
+
+// One graphics implementation for both worker WebGL and the DOM fallback.
+// Keep input, scroll handling, image URLs and audio in the page.
+class ReelSurface {
+  async init(canvas,antialias,notify) {
+    this.canvas = canvas;
+    this.photos = new Map();
+    const gl = this.gl = canvas.getContext('webgl',{alpha:false,depth:false,antialias});
+    if (!gl) throw Error('WebGL unavailable');
+    this.uniforms = await setup(gl);
+    canvas.addEventListener('webglcontextlost', event => {
+      event.preventDefault();
+      notify('lost');
+    });
+    canvas.addEventListener('webglcontextrestored', async () => {
+      this.photos.clear();
+      this.uniforms = await setup(gl);
+      notify('restored');
+    });
+  }
+
+  update({type,url,image,maxEdge,w,h,ratio,cards}) {
+    const gl = this.gl, u = this.uniforms;
+    if (type === 'size') {
+      this.canvas.width = Math.round(w*ratio);
+      this.canvas.height = Math.round(h*ratio);
+      gl.viewport(0,0,this.canvas.width,this.canvas.height);
+      gl.uniform2f(u.viewport,w,h);
+      const cardHeight = 20 * Math.tan(24*Math.PI/180) * (w <= 760 ? 0.66 : 0.88) * 1.35;
+      gl.uniform2f(u.cardSize,cardHeight*ASPECT,cardHeight);
+    } else if (type === 'upload') {
+      try { this.photos.set(url,upload(gl,image,maxEdge)); }
+      finally { image.close?.(); }
+    } else if (type === 'remove') {
+      const photo = this.photos.get(url);
+      if (photo) gl.deleteTexture(photo.texture);
+      this.photos.delete(url);
+    } else if (type === 'draw') {
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      for (const [src,offset] of cards) {
+        const photo = this.photos.get(src);
+        if (!photo) continue;
+        const strength = Math.max(0,1 - Math.abs(offset) * 0.85);
+        gl.uniform1f(u.offset,offset);
+        gl.uniform2f(u.cover,Math.min(1,ASPECT/photo.aspect),Math.min(1,photo.aspect/ASPECT));
+        gl.uniform2f(u.fade,Math.pow(strength,1.2),0.42 + 0.58*strength);
+        gl.bindTexture(gl.TEXTURE_2D,photo.texture);
+        gl.drawElements(gl.TRIANGLES,u.count,gl.UNSIGNED_SHORT,0);
+      }
+    }
+  }
+}
+
+if (typeof document === 'undefined') {
+  const surface = new ReelSurface();
+  let first = true;
+  self.onmessage = async ({data}) => {
+    if (data.type === 'init') {
+      try {
+        await surface.init(data.canvas,data.antialias,type=>self.postMessage({type}));
+        self.postMessage({type:'ready'});
+      } catch { self.postMessage({type:'unavailable'}); }
+      return;
+    }
+    surface.update(data);
+    if (data.type === 'draw') {
+      self.postMessage({type:'drawn',error:first ? surface.gl.getError() : undefined});
+      first = false;
+    }
+  };
 }
 
 class ReviewReel {
@@ -90,14 +168,61 @@ class ReviewReel {
     this.stage = stage;
     this.sources = sources;
     this.canvas = document.createElement('canvas');
-    const gl = this.gl = this.canvas.getContext('webgl', {
-      alpha:false, depth:false, antialias:devicePixelRatio < 1.5
-    });
-    if (!gl) throw Error('WebGL unavailable');
-    this.uniforms = setup(gl);
-    this.audio = new ReelAudio();
-    this.photos = new Map();
+    this.photos = new Set();
     this.pending = new Set();
+  }
+
+  graphicsEvent(type) {
+    this.lost = type === 'lost';
+    this.stop();
+    if (!this.lost) {
+      this.photos.clear();
+      this.resize();
+      this.visibility();
+    }
+  }
+
+  async initGraphics() {
+    const antialias = devicePixelRatio < 1.5;
+    if (this.canvas.transferControlToOffscreen && window.Worker && window.createImageBitmap) {
+      try {
+        const worker = this.worker = new Worker(import.meta.url,{type:'module'});
+        const canvas = this.canvas.transferControlToOffscreen();
+        await new Promise((resolve,reject) => {
+          worker.onerror = reject;
+          worker.onmessage = ({data}) => {
+            if (data.type === 'ready') resolve();
+            else if (data.type === 'unavailable') reject();
+            else if (data.type === 'drawn') {
+              this.drawing = false;
+              this.rendered = true;
+              if (data.error != null) this.firstDrawError = data.error;
+              if (this.redraw) { this.redraw = false; this.schedule(); }
+            } else this.graphicsEvent(data.type);
+          };
+          worker.postMessage({type:'init',canvas,antialias},[canvas]);
+        });
+        window.addEventListener('pagehide',e=>{ if (!e.persisted) worker.terminate(); });
+        return;
+      } catch {
+        this.worker?.terminate();
+        this.worker = null;
+        this.canvas = document.createElement('canvas');
+      }
+    }
+    this.surface = new ReelSurface();
+    await this.surface.init(this.canvas,antialias,type=>this.graphicsEvent(type));
+  }
+
+  submit(data) {
+    if (this.worker) this.worker.postMessage(data,data.image ? [data.image] : []);
+    else this.surface.update(data);
+  }
+
+  async start() {
+    const {stage} = this;
+    await this.initGraphics();
+    this.audio = new ReelAudio();
     this.near = false;
     this.pos = this.targetPos = this.lastIntPos = this.lastDetent = 0;
     this.lastInteractionTime = this.scrollResumeAt = 0;
@@ -125,18 +250,6 @@ class ReviewReel {
     },{threshold:[0,0.22]}).observe(stage);
     document.addEventListener('visibilitychange', () => this.visibility());
     this.motion.addEventListener('change', () => this.visibility());
-    this.canvas.addEventListener('webglcontextlost', e => {
-      e.preventDefault();
-      this.lost = true;
-      this.stop();
-    });
-    this.canvas.addEventListener('webglcontextrestored', () => {
-      this.uniforms = setup(gl);
-      this.lost = false;
-      this.photos.clear();
-      this.resize();
-      this.visibility();
-    });
   }
 
   resize() {
@@ -144,12 +257,7 @@ class ReviewReel {
     if (!w || !h) return;
     this.width = w;
     const ratio = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(1600000 / (w*h)));
-    this.canvas.width = Math.round(w*ratio);
-    this.canvas.height = Math.round(h*ratio);
-    this.gl.viewport(0,0,this.canvas.width,this.canvas.height);
-    this.gl.uniform2f(this.uniforms.viewport,w,h);
-    const cardHeight = 20 * Math.tan(24*Math.PI/180) * (w <= 760 ? 0.66 : 0.88) * 1.35;
-    this.gl.uniform2f(this.uniforms.cardSize,cardHeight*ASPECT,cardHeight);
+    this.submit({type:'size',w,h,ratio});
     this.radius = w <= 760 && w/h < 1.25 ? 3 : 5;
     this.queuePhotos();
     this.schedule();
@@ -171,9 +279,9 @@ class ReviewReel {
       wanted.add(this.source(center + d));
       wanted.add(this.source(center - d));
     }
-    for (const [url,photo] of this.photos) {
+    for (const url of this.photos) {
       if (!wanted.has(url)) {
-        this.gl.deleteTexture(photo.texture);
+        this.submit({type:'remove',url});
         this.photos.delete(url);
       }
     }
@@ -194,7 +302,19 @@ class ReviewReel {
       image.src = url;
       await image.decode();
       if (!this.lost) {
-        this.photos.set(url,upload(this.gl,image,this.width <= 760 ? 768 : 1280));
+        const maxEdge = this.width <= 760 ? 768 : 1280;
+        let pixels = image;
+        if (this.worker) {
+          // ImageBitmap ignores UNPACK_FLIP_Y_WEBGL. Apply the same flip
+          // when decoding, then transfer ownership instead of copying pixels.
+          const scale = Math.min(1,maxEdge/Math.max(image.naturalWidth,image.naturalHeight));
+          pixels = await createImageBitmap(image,{imageOrientation:'flipY',resizeQuality:'high',
+            resizeWidth:Math.max(1,Math.round(image.naturalWidth*scale)),
+            resizeHeight:Math.max(1,Math.round(image.naturalHeight*scale))});
+        }
+        if (this.lost) { pixels.close?.(); return; }
+        this.submit({type:'upload',url,image:pixels,maxEdge});
+        this.photos.add(url);
         this.schedule();
       }
     } catch {
@@ -212,20 +332,14 @@ class ReviewReel {
   }
 
   draw() {
-    const gl = this.gl, u = this.uniforms;
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    const center = Math.round(this.pos);
+    if (this.drawing) { this.redraw = true; return; }
+    const center = Math.round(this.pos), cards = [];
     for (let i = center - this.radius; i <= center + this.radius; i++) {
-      const photo = this.photos.get(this.source(i));
-      if (!photo) continue;
-      const offset = i - this.pos;
-      const strength = Math.max(0,1 - Math.abs(offset) * 0.85);
-      gl.uniform1f(u.offset,offset);
-      gl.uniform2f(u.cover,Math.min(1,ASPECT/photo.aspect),Math.min(1,photo.aspect/ASPECT));
-      gl.uniform2f(u.fade,Math.pow(strength,1.2),0.42 + 0.58*strength);
-      gl.bindTexture(gl.TEXTURE_2D,photo.texture);
-      gl.drawElements(gl.TRIANGLES,u.count,gl.UNSIGNED_SHORT,0);
+      cards.push([this.source(i),i - this.pos]);
     }
+    this.submit({type:'draw',cards});
+    if (this.worker) this.drawing = true;
+    else this.rendered = true;
   }
 
   stop() {
@@ -284,7 +398,6 @@ class ReviewReel {
     }
     this.lastDetent = detent;
     this.draw();
-    this.rendered = true;
     if (auto || this.pos !== this.targetPos) this.schedule();
     else {
       this.lastFrame = 0;
@@ -373,10 +486,12 @@ class ReviewReel {
   }
 }
 
-export function mountReel(sources) {
+export async function mountReel(sources) {
   const stage = document.getElementById('review-canvas-container');
   if (!stage || !sources.length) return;
-  return window.__reviewGallery = new ReviewReel(stage,sources);
+  const reel = new ReviewReel(stage,sources);
+  await reel.start();
+  return window.__reviewGallery = reel;
 }
 
 class ReelAudio {

@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { gzipSync } = require('node:zlib');
+const { gzipSync, brotliCompressSync } = require('node:zlib');
 const assert = require('node:assert/strict');
 const dir = path.join(__dirname,'../sd-garments-3d/models');
 const file = 'sd_garments_3sided_photoreal.glb';
@@ -78,7 +78,13 @@ header.writeUInt32LE(28+padded.length+length,8);
 header.writeUInt32LE(padded.length,12);
 const binHeader = Buffer.from(master.subarray(jsonEnd,binStart));
 binHeader.writeUInt32LE(length,0);
-const packed = gzipSync(Buffer.concat([header,padded,binHeader,binary]),{level:9});
+const structure = Buffer.concat([header,padded,binHeader,binary]);
+const packed = gzipSync(structure,{level:9});
+fs.writeFileSync(path.join(dir,'structure.glb.br'),brotliCompressSync(structure));
+for (const name of ['env_day_1k.hdr','env_night.hdr']) {
+  const sky = path.join(dir,'../assets/scanned',name);
+  fs.writeFileSync(sky+'.br',brotliCompressSync(fs.readFileSync(sky)));
+}
 fs.writeFileSync(path.join(dir,'structure.glb.gz'),packed);
 fs.writeFileSync(path.join(dir,'store-index.json'),JSON.stringify({
   version, file, size:master.length, files
